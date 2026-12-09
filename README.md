@@ -1,10 +1,14 @@
 # Orbit · SDLC UI
 
-Orbit quan sát một session Claude Code trên máy cục bộ. Trong không gian làm việc 3D, Claude và các subagent di chuyển giữa khu đọc mã, chỉnh sửa, terminal, điều phối và khu nghỉ theo hoạt động ghi trong log. Chọn một agent để xem nhiệm vụ, công cụ đang gọi và các sự kiện gần nhất. Có thể xoay, thu phóng, chọn một khu hoặc bật camera theo dõi agent đã chọn. Chế độ danh sách cũng hỗ trợ chọn và xem chi tiết agent.
+Orbit quan sát một session Claude Code trên máy cục bộ. Trong không gian làm việc 3D, Claude và các subagent di chuyển giữa khu đọc mã, chỉnh sửa, terminal, điều phối và khu nghỉ theo hoạt động ghi trong log. Chọn một agent để xem nhiệm vụ, công cụ đang gọi và các sự kiện gần nhất. Có thể xoay, thu phóng, chọn một khu hoặc bật camera theo dõi agent đã chọn. Mỗi khu hiển thị tổng số agent. Khi session đông, bản đồ hiển thị các agent đại diện và ưu tiên agent đang được chọn. Dùng **Danh sách** để tìm theo tên, vai trò hoặc ID và lọc theo khu hoặc trạng thái.
 
-## Chạy trên máy có Claude Code
+## Theo dõi hội thoại
 
-Cần Node.js 20.19+ hoặc 22.12+ và trình duyệt hỗ trợ WebGL 2 để xem bản đồ 3D.
+Mở **Hội thoại** cạnh bản đồ để đọc tin nhắn của bạn và phản hồi của Claude trong session đang chọn. Có thể mở rộng bảng, tải tin nhắn cũ, sao chép khối mã và quay về tin nhắn mới nhất. Nội dung cập nhật khoảng mỗi hai giây theo những gì Claude đã ghi xuống transcript.
+
+## Chạy trên Windows, macOS và Linux
+
+Cài Git và Node.js 22 LTS (từ 22.12). Có thể chạy các lệnh dưới đây trong PowerShell, Terminal trên macOS hoặc shell Linux. Bản đồ 3D cần trình duyệt hỗ trợ WebGL 2. Danh sách agent và hội thoại cũng hoạt động với trình duyệt thiếu WebGL.
 
 ```sh
 git clone https://github.com/ngoclp2000/sdlc-ui.git
@@ -13,20 +17,30 @@ npm ci
 npm run dev
 ```
 
-Mở [http://127.0.0.1:3000](http://127.0.0.1:3000). Mở Claude Code và gửi một yêu cầu để tạo transcript, rồi chọn session trong Orbit. Session mới nhất được chọn mặc định. Có thể mở lại một session đã ghi hoặc chọn **Dữ liệu mẫu** để xem một lượt mô phỏng có thể tạm dừng và chạy lại.
+Mở [http://127.0.0.1:3000](http://127.0.0.1:3000). Mở Claude Code và gửi một yêu cầu để tạo transcript, rồi chọn session trong Orbit. Lần đầu mở, Orbit chọn session mới nhất và giữ lựa chọn đó khi có session khác xuất hiện. Có thể mở lại một session đã ghi hoặc chọn **Dữ liệu mẫu**, với hai kịch bản 5 và 96 agent.
 
 Để chạy bản build, dùng `npm run build` rồi `npm start`. Chạy kiểm thử đọc transcript bằng `npm test`.
 
+Nếu Claude Code dùng thư mục cấu hình riêng, đặt cùng biến `CLAUDE_CONFIG_DIR` trước khi chạy Orbit.
+
+```powershell
+$env:CLAUDE_CONFIG_DIR = 'C:\Work\Claude Config'
+npm run dev
+```
+
+```sh
+CLAUDE_CONFIG_DIR="$HOME/Claude Config" npm run dev
+```
+
+Nếu Claude Code chạy trong WSL, chạy Orbit trong cùng môi trường WSL để dùng chung thư mục log.
+
 ## Dữ liệu và trạng thái
 
-- Orbit đọc `~/.claude/projects/<project>/<session-id>.jsonl` và transcript trong `<session-id>/subagents/`. Nếu Claude Code dùng thư mục cấu hình khác, hãy chạy Orbit với cùng giá trị biến môi trường `CLAUDE_CONFIG_DIR`.
+- Orbit đọc `~/.claude/projects/<project>/<session-id>.jsonl` (Windows dùng `%USERPROFILE%\.claude\projects`) và transcript trong `<session-id>/subagents/`. Nếu Claude Code dùng thư mục cấu hình khác, hãy chạy Orbit với cùng giá trị biến môi trường `CLAUDE_CONFIG_DIR`.
 - Giao diện theo dõi một session mỗi lần và làm mới khoảng mỗi hai giây. Subagent được phát hiện từ log riêng hoặc lời gọi công cụ `Agent` và `Task` trong transcript của session. Agent Teams có session độc lập nằm ngoài phạm vi màn hình này.
 - Trạng thái phản ánh sự kiện đã ghi. **Đang hoạt động** biểu thị công việc được quan sát gần đây. **Chờ / nghỉ** biểu thị đã kết thúc lượt hoặc đã qua 90 giây kể từ tín hiệu hoạt động cuối. **Hoàn tất** và **Có lỗi** dựa vào kết quả hoặc thông báo của lượt chạy subagent.
 - Orbit chỉ đọc log. API session mặc định phục vụ qua loopback trên máy đang chạy ứng dụng. Bản xem giao diện trên máy khác có thể dùng chế độ mẫu, trong đó ứng dụng không truy cập thư mục log.
 
 ## Bản xem trước với dữ liệu mẫu
 
-```sh
-npm run build
-ORBIT_DEMO_ONLY=1 npm start -- --host 0.0.0.0
-```
+Chạy `npm run demo` để mở dữ liệu mẫu cục bộ. Để chạy bản build với dữ liệu mẫu, dùng `npm run build` rồi `npm run preview:demo`.

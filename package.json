@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "vite preview --strictPort",
-    "test": "node --test"
+    "test": "node --test",
+    "demo": "vite --mode orbit-demo",
+    "preview:demo": "vite preview --mode orbit-demo"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
@@ -19,6 +21,8 @@
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "three": "^0.183.0"
   },
   "devDependencies": {

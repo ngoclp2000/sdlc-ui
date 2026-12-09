@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Box, Crosshair, Focus, Minus, Plus } from 'lucide-react';
+import { Box, Crosshair, Focus, LayoutList, Minus, Plus } from 'lucide-react';
 import { agentColor } from './model';
 import { makeOffice } from './office';
 import { makeRobot } from './robot';
-import { walkingRoute, workSpot, workspaceActivity, zones } from './workspace';
+import { walkingRoute, workSpot, workspaceRoster, zones } from './workspace';
 
 function lighting(scene) {
   scene.add(new THREE.HemisphereLight('#dce7ff', '#4d5477', 2.44));
@@ -78,13 +78,14 @@ function animateRobot(unit, active, working, focused, ms, delta, reduced) {
   selectionRing.visible = focused;
 }
 
-export default function Scene({ agents, selected, onSelect }) {
+export default function Scene({ agents, selected, onSelect, openDirectory }) {
   const mount = useRef(null);
   const labels = useRef(new Map());
   const controlsRef = useRef(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [compact, setCompact] = useState(false);
   const [cameraMode, setCameraMode] = useState(null);
-  const roster = agents.map((agent, index) => ({ ...agent, index, work: workspaceActivity(agent) }));
+  const { visible: roster, counts } = workspaceRoster(agents, selected, Date.now(), compact);
   const state = useRef(null);
   const focusZone = (id) => setCameraMode(cameraMode === id ? null : id);
   state.current = { roster, selected, onSelect, cameraMode, focusZone };
@@ -92,6 +93,7 @@ export default function Scene({ agents, selected, onSelect }) {
     setCameraMode(null);
     controlsRef.current?.reset();
   };
+  const focusedZone = zones[cameraMode];
 
   useEffect(() => {
     const host = mount.current;
@@ -148,6 +150,7 @@ export default function Scene({ agents, selected, onSelect }) {
       const aspect = width / height;
       const span = Math.max(5.42, 17.25 / aspect / 2);
       narrow = width < 530;
+      setCompact(narrow);
       camera.top = span;
       camera.bottom = -span;
       camera.left = -span * aspect;
@@ -333,12 +336,18 @@ export default function Scene({ agents, selected, onSelect }) {
         <button type="button" title="Đặt lại góc nhìn" aria-label="Đặt lại góc nhìn" onClick={reset}><Focus size={16} /></button>
       </div>}
     </div>
-    {!unavailable && <div className="zone-bar" aria-label="Chọn khu làm việc">
+    <div className="zone-bar" aria-label="Chọn khu làm việc">
       {Object.entries(zones).map(([id, zone]) => (
-        <button key={id} type="button" style={{ '--zone-color': zone.color }} onClick={() => focusZone(id)} aria-pressed={cameraMode === id}>
-          <i />{zone.label}
+        <button key={id} type="button" style={{ '--zone-color': zone.color }}
+          aria-label={zone.label + ' · ' + counts[id] + ' agent'}
+          onClick={() => unavailable ? openDirectory(id) : focusZone(id)} aria-pressed={cameraMode === id}>
+          <i />{zone.label}<span className="zone-count">{counts[id]}</span>
         </button>
       ))}
+    </div>
+    {(focusedZone || roster.length < agents.length) && <div className="scene-directory">
+      <span>{focusedZone ? counts[cameraMode] + ' agent · ' + focusedZone.label : 'Đang hiện ' + roster.length + ' / ' + agents.length + ' agent'}</span>
+      <button type="button" onClick={() => openDirectory(focusedZone ? cameraMode : 'all')}><LayoutList size={14} />{focusedZone ? 'Xem agent trong khu' : 'Xem tất cả agent'}</button>
     </div>}
   </>;
 }

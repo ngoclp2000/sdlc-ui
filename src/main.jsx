@@ -1,8 +1,9 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Check, ChevronDown, ChevronRight, CircleAlert,
-  CircleDot, Clock3, Code2, Folder, LayoutList, MapPin, Network, Orbit, Pause, Play, Radio, RefreshCw, RotateCcw, Terminal, X,
+  Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
+  CircleDot, Clock3, Code2, Folder, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
+  Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, X,
 } from 'lucide-react';
 import '@fontsource/be-vietnam-pro/latin-400.css';
 import '@fontsource/be-vietnam-pro/latin-500.css';
@@ -15,9 +16,11 @@ import '@fontsource/be-vietnam-pro/vietnamese-700.css';
 import '@fontsource-variable/space-grotesk';
 import { advanceDemo, agentColor, createDemo, demoLength, statusLabels } from './model';
 import { workspaceActivity, zones } from './workspace';
+import { getJson } from './api';
 import './style.css';
 
 const Scene = lazy(() => import('./Scene.jsx'));
+const Conversation = lazy(() => import('./Conversation.jsx'));
 const dateFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const timeFormat = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const icons = { prompt: ArrowDownRight, tool: Code2, result: Check, message: Braces, error: CircleAlert };
@@ -26,14 +29,7 @@ function formatTime(time) {
   return time ? timeFormat.format(time) : '—';
 }
 
-async function getJson(url, signal) {
-  const response = await fetch(url, { signal });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Không đọc được dữ liệu session.');
-  return result;
-}
-
-function useSessions(id, refresh) {
+function useSessions(id, refresh, eventAgent) {
   const [catalog, setCatalog] = useState({ sessions: [], demoOnly: false, ready: false });
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
@@ -48,7 +44,8 @@ function useSessions(id, refresh) {
         setCatalog({ ...payload, ready: true });
         const selected = id && id !== 'demo' ? id : !id ? payload.sessions[0]?.id : null;
         if (selected) {
-          const next = await getJson('/api/sessions/' + selected, controller.signal);
+          const query = eventAgent === 'all' ? '' : '?agent=' + encodeURIComponent(eventAgent);
+          const next = await getJson('/api/sessions/' + selected + query, controller.signal);
           if (!controller.signal.aborted) setDetail(next);
         }
         if (!controller.signal.aborted) setError('');
@@ -63,7 +60,7 @@ function useSessions(id, refresh) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id, refresh]);
+  }, [id, refresh, eventAgent]);
 
   return { ...catalog, detail, error };
 }
@@ -100,26 +97,69 @@ function SourceDialog({ close, demoOnly, demo, choose }) {
   </dialog>;
 }
 
-function AgentList({ agents, selected, select }) {
-  return <div className="agent-list">{agents.map((agent, index) => (
+const agentsPerPage = 12;
+
+function searchText(value) {
+  return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd').trim();
+}
+
+function AgentList({ agents, selected, select, zone, setZone }) {
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('all');
+  const [page, setPage] = useState(0);
+  const needle = searchText(query);
+  const now = Date.now();
+  const matching = agents.map((agent, index) => ({ agent, index, area: workspaceActivity(agent, now).zone }))
+    .filter(({ agent, area }) => (zone === 'all' || area === zone) &&
+      (status === 'all' || agent.status === status) &&
+      (!needle || searchText([agent.name, agent.role, agent.id, agent.description].filter(Boolean).join(' ')).includes(needle)));
+  const pages = Math.max(1, Math.ceil(matching.length / agentsPerPage));
+  const current = Math.min(page, pages - 1);
+  const start = current * agentsPerPage;
+  const visible = matching.slice(start, start + agentsPerPage);
+  return <div className="agent-directory">
+    <div className="directory-filters">
+      <label className="directory-search"><Search size={15} /><input type="search" value={query} placeholder="Tìm tên, vai trò hoặc ID…"
+        aria-label="Tìm agent" onChange={(event) => { setQuery(event.target.value); setPage(0); }} /></label>
+      <label className="select-wrap">
+        <select aria-label="Lọc theo khu làm việc" value={zone} onChange={(event) => { setZone(event.target.value); setPage(0); }}>
+          <option value="all">Tất cả khu</option>
+          {Object.entries(zones).map(([id, area]) => <option key={id} value={id}>{area.label}</option>)}
+        </select><ChevronDown size={13} />
+      </label>
+      <label className="select-wrap">
+        <select aria-label="Lọc theo trạng thái" value={status} onChange={(event) => { setStatus(event.target.value); setPage(0); }}>
+          <option value="all">Tất cả trạng thái</option>
+          {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+        </select><ChevronDown size={13} />
+      </label>
+    </div>
+    <div className="agent-list">{visible.map(({ agent, index, area }) => (
     <button key={agent.id} className={'agent-row' + (agent.id === selected ? ' selected' : '')}
       aria-pressed={agent.id === selected} onClick={() => select(agent.id)}>
       <AgentAvatar index={index} compact />
       <span className="agent-row-main"><strong>{agent.name}</strong><small>{agent.current?.detail || agent.description || agent.role}</small></span>
+      <span className="directory-zone" style={{ '--zone-color': zones[area].color }}>{zones[area].label}</span>
       <Status status={agent.status} />
       <ChevronRight size={15} className="row-arrow" />
     </button>
-  ))}</div>;
+    ))}{!visible.length && <p className="no-events">Không tìm thấy agent phù hợp.</p>}</div>
+    <div className="directory-footer">
+      <span>{matching.length ? (start + 1) + '–' + (start + visible.length) + ' / ' + matching.length + ' agent' : '0 agent'}</span>
+      {pages > 1 && <div>
+        <button className="icon-button" type="button" aria-label="Trang agent trước" disabled={!current} onClick={() => setPage(current - 1)}><ChevronLeft size={15} /></button>
+        <span>{current + 1} / {pages}</span>
+        <button className="icon-button" type="button" aria-label="Trang agent sau" disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}><ChevronRight size={15} /></button>
+      </div>}
+    </div>
+  </div>;
 }
 
-function Inspector({ agent, index, openEvents }) {
+function Inspector({ agent, index, openEvents, openMap }) {
   const latest = agent.events[0];
   const activity = agent.current || (latest && { name: latest.title, detail: latest.detail });
   const zone = zones[workspaceActivity(agent).zone];
-  return <section className="panel inspector" aria-label="Chi tiết agent">
-    <div className="panel-heading inspector-heading">
-      <span className="section-icon"><CircleDot size={16} /></span><h2>Chi tiết agent</h2>
-    </div>
+  return <section className="inspector" aria-label="Chi tiết agent">
     <div className="inspector-content">
       <div className="agent-identity">
         <AgentAvatar index={index} />
@@ -141,6 +181,7 @@ function Inspector({ agent, index, openEvents }) {
       </div>
       <div className="last-seen"><Clock3 size={13} /><span>Cập nhật lúc</span><time>{formatTime(agent.lastAt)}</time></div>
     </div>
+    {openMap && <button className="inspector-footer" onClick={openMap}>Xem agent trên bản đồ 3D <Box size={15} /></button>}
     <button className="inspector-footer" onClick={openEvents}>Xem hoạt động của agent <ArrowUpRight size={15} /></button>
   </section>;
 }
@@ -186,16 +227,24 @@ function App() {
   const params = new URLSearchParams(window.location.search);
   const [chosen, setChosen] = useState(params.has('demo') ? 'demo' : params.get('session') || '');
   const [sample, setSample] = useState(createDemo);
+  const [sampleSize, setSampleSize] = useState(5);
   const [demoStep, setDemoStep] = useState(0);
   const [demoPlaying, setDemoPlaying] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState('claude');
   const [view, setView] = useState('map');
+  const [directoryZone, setDirectoryZone] = useState('all');
+  const [pane, setPane] = useState('agent');
+  const [expanded, setExpanded] = useState(false);
   const [section, setSection] = useState('session');
   const [filter, setFilter] = useState('all');
   const [source, setSource] = useState(false);
-  const live = useSessions(chosen, refresh);
+  const live = useSessions(chosen, refresh, filter);
   const demo = chosen === 'demo' || live.demoOnly;
+  const latestId = live.sessions[0]?.id;
+  useEffect(() => {
+    if (!chosen && !demo && latestId) setChosen(latestId);
+  }, [chosen, demo, latestId]);
   const demoFinished = demoStep === demoLength;
   useEffect(() => {
     if (!demo || !demoPlaying || demoFinished) return;
@@ -208,12 +257,21 @@ function App() {
   }, [demo, demoPlaying, demoFinished, demoStep]);
   const toggleDemo = () => {
     if (demoFinished) {
-      setSample(createDemo());
+      setSample(createDemo(sampleSize));
       setDemoStep(0);
       setDemoPlaying(true);
     } else {
       setDemoPlaying(!demoPlaying);
     }
+  };
+  const switchSample = (size) => {
+    setSampleSize(size);
+    setSample(createDemo(size));
+    setDemoStep(0);
+    setDemoPlaying(true);
+    setSelected('claude');
+    setFilter('all');
+    setDirectoryZone('all');
   };
   const session = demo ? sample : live.detail?.id === (chosen || live.sessions[0]?.id) ? live.detail : null;
   const selectedIndex = session ? Math.max(0, session.agents.findIndex((agent) => agent.id === selected)) : 0;
@@ -226,6 +284,7 @@ function App() {
     setChosen(id);
     setSelected('claude');
     setFilter('all');
+    setDirectoryZone('all');
     const url = new URL(window.location.href);
     url.searchParams.delete('demo');
     url.searchParams.delete('session');
@@ -234,12 +293,20 @@ function App() {
     window.history.replaceState(null, '', url);
   };
   const go = (destination) => {
-    setSection(destination === 'hoat-dong' ? 'activity' : 'session');
+    setSection(destination === 'hoat-dong' ? 'activity' : destination === 'hoi-thoai' ? 'conversation' : 'session');
+    if (destination === 'hoi-thoai') setPane('conversation');
+    if (destination === 'session') setExpanded(false);
     const target = document.getElementById(destination);
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
   };
-  const inspect = (id) => { setSelected(id); go('session'); };
+  const selectAgent = (id) => {
+    setSelected(id);
+    setPane('agent');
+    setExpanded(false);
+  };
+  const inspect = (id) => { selectAgent(id); go('session'); };
+  const openDirectory = (zone) => { setDirectoryZone(zone); setView('list'); };
 
   return <div className="shell">
     <aside className="sidebar">
@@ -251,6 +318,9 @@ function App() {
         <p className="nav-label">WORKSPACE</p>
         <button className={'nav-item' + (section === 'session' ? ' active' : '')} onClick={() => go('session')}>
           <Network size={17} /><span>Không gian làm việc</span>
+        </button>
+        <button className={'nav-item' + (section === 'conversation' ? ' active' : '')} disabled={!session} onClick={() => go('hoi-thoai')}>
+          <MessagesSquare size={17} /><span>Hội thoại</span>
         </button>
         <button className={'nav-item' + (section === 'activity' ? ' active' : '')} disabled={!session} onClick={() => go('hoat-dong')}>
           <Activity size={17} /><span>Nhật ký hoạt động</span>
@@ -282,6 +352,13 @@ function App() {
             </div>}
           </div>
           <div className="heading-actions">
+            {demo && <label className="select-wrap demo-picker">
+              <select aria-label="Kịch bản demo" value={sampleSize} onChange={(event) => switchSample(Number(event.target.value))}>
+                <option value={5}>Mẫu 5 agent</option>
+                <option value={96}>Mẫu 96 agent</option>
+              </select>
+              <ChevronDown size={14} />
+            </label>}
             {demo && <button className="button secondary demo-controls" onClick={toggleDemo}>
               {demoFinished ? <><RotateCcw size={15} /> Chạy lại demo</> : demoPlaying ? <><Pause size={15} /> Tạm dừng demo</> : <><Play size={15} /> Tiếp tục demo</>}
             </button>}
@@ -306,23 +383,43 @@ function App() {
             <Metric icon={Check} tone="blue" label="Subagent hoàn tất" value={done} />
             <Metric icon={Clock3} tone="amber" label="Sự kiện gần nhất" value={formatTime(session.events[0]?.time)} />
           </div>
-          <div className="dashboard">
+          <div className={'dashboard' + (expanded ? ' conversation-expanded' : '')}>
             <section className="panel visual-panel" aria-label="Không gian làm việc của agent">
               <div className="panel-heading map-heading">
                 <span className="section-icon"><Box size={17} /></span>
                 <div><h2>Không gian làm việc</h2><p>Chọn agent hoặc khu làm việc để quan sát</p></div>
                 <div className="segmented" aria-label="Chế độ hiển thị">
                   <button className={view === 'map' ? 'active' : ''} onClick={() => setView('map')} aria-pressed={view === 'map'}><Box size={14} />3D</button>
-                  <button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')} aria-pressed={view === 'list'}><LayoutList size={15} /> <span>Danh sách</span></button>
+                  <button className={view === 'list' ? 'active' : ''} onClick={() => openDirectory('all')} aria-pressed={view === 'list'}><LayoutList size={15} /> <span>Danh sách</span></button>
                 </div>
               </div>
               {view === 'map' ? <Suspense fallback={<div className="scene loading-scene">Đang dựng không gian…</div>}>
-                <Scene agents={session.agents} selected={agent.id} onSelect={setSelected} />
-              </Suspense> : <AgentList agents={session.agents} selected={agent.id} select={setSelected} />}
+                <Scene key={session.id} agents={session.agents} selected={agent.id} onSelect={selectAgent} openDirectory={openDirectory} />
+              </Suspense> : <AgentList key={session.id} agents={session.agents} selected={agent.id} select={selectAgent}
+                zone={directoryZone} setZone={setDirectoryZone} />}
               <div className="map-legend">{Object.entries(statusLabels).map(([status, label]) =>
                 <span key={status}><i className={'state-dot ' + status} />{label}</span>)}</div>
             </section>
-            <Inspector agent={agent} index={selectedIndex} openEvents={() => { setFilter(agent.id); go('hoat-dong'); }} />
+            <section id="hoi-thoai" tabIndex={-1} className="panel observer-panel" aria-label="Chi tiết session">
+              <div className="observer-toolbar">
+                <div className="observer-tabs" aria-label="Chọn nội dung chi tiết">
+                  <button type="button" aria-pressed={pane === 'agent'} onClick={() => { setPane('agent'); setExpanded(false); }}>
+                    <CircleDot size={15} />Agent
+                  </button>
+                  <button type="button" aria-pressed={pane === 'conversation'} onClick={() => setPane('conversation')}>
+                    <MessagesSquare size={15} />Hội thoại
+                  </button>
+                </div>
+                {pane === 'conversation' && <button type="button" className="icon-button conversation-expand"
+                  title={expanded ? 'Thu gọn hội thoại' : 'Mở rộng hội thoại'} aria-label={expanded ? 'Thu gọn hội thoại' : 'Mở rộng hội thoại'}
+                  onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>}
+              </div>
+              {pane === 'conversation' ? <Suspense fallback={<p className="no-events">Đang mở hội thoại…</p>}>
+                <Conversation key={session.id} sessionId={session.id} demoMessages={demo ? session.messages : undefined} />
+              </Suspense> : <Inspector agent={agent} index={selectedIndex}
+                openMap={view === 'list' ? () => setView('map') : undefined}
+                openEvents={() => { setFilter(agent.id); go('hoat-dong'); }} />}
+            </section>
           </div>
           <Timeline key={session.id} session={session} filter={filtered} setFilter={setFilter} select={inspect} />
         </> : <section className="panel empty">

@@ -16,7 +16,7 @@ const demoActions = [
 
 export const demoLength = demoActions.length;
 
-export function createDemo() {
+export function createDemo(size = 5) {
   const now = Date.now();
   const definitions = [
     ['claude', 'Claude', 'Agent chính', 'Điều phối phiên làm việc cho tính năng đăng nhập.', 'active', 'Agent', 'Tổng hợp kết quả từ các subagent'],
@@ -25,12 +25,25 @@ export function createDemo() {
     ['build', 'Forge', 'general-purpose', 'Tích hợp form đăng nhập với quản lý phiên.', 'active', 'Edit', 'src/features/auth/SignIn.tsx'],
     ['verify', 'Sentinel', 'general-purpose', 'Kiểm thử luồng đăng nhập, đăng xuất và hết hạn phiên.', 'active', 'Bash', 'npm run typecheck'],
   ];
+  const workerKinds = [
+    ['Explore', 'active', 'Grep', 'src/'],
+    ['Implementation', 'active', 'Edit', 'src/features/auth/session.ts'],
+    ['QA', 'active', 'Bash', 'npm run test -- auth'],
+    ['Review', 'active', 'Agent', 'Đối chiếu kết quả kiểm thử'],
+    ['Explore', 'done', 'Read', 'docs/session.md'],
+    ['QA', 'idle', 'Read', 'tests/auth/index.test.ts'],
+    ['Review', 'error', 'Bash', 'Kiểm thử yêu cầu xác thực thất bại'],
+  ];
+  for (let index = 5; index < size; index++) {
+    const [role, status, tool, detail] = workerKinds[(index - 5) % workerKinds.length];
+    definitions.push(['worker-' + index, role + ' ' + (index - 4), role, detail, status, tool, detail]);
+  }
   const offsets = [3, 72, 40, 15, 25];
   const agents = definitions.map(([id, name, role, description, status, tool, detail], index) => {
-    const lastAt = now - offsets[index] * 1_000;
-    const startedAt = now - (460 - index * 70) * 1_000;
+    const lastAt = now - (offsets[index] ?? (index % 32)) * 1_000;
+    const startedAt = now - Math.max(35, 460 - index * 70) * 1_000;
     const events = [
-      { kind: status === 'done' ? 'result' : 'tool', title: tool, detail, time: lastAt },
+      { kind: status === 'done' ? 'result' : status === 'error' ? 'error' : 'tool', title: tool, detail, time: lastAt },
       { kind: 'prompt', title: index === 0 ? 'Yêu cầu trong session' : 'Nhận công việc', detail: description, time: startedAt },
     ].map((event, eventIndex) => ({ ...event, id: id + ':' + eventIndex, agentId: id }));
     return { id, name, role, description, status, startedAt, lastAt, model: 'Claude Sonnet', current: status === 'active' ? { name: tool, detail } : null, events };
@@ -39,6 +52,18 @@ export function createDemo() {
     id: 'demo', sessionId: '8f2c9a41-demo', project: 'orbit-platform', title: 'Tích hợp luồng đăng nhập',
     createdAt: agents[0].startedAt, updatedAt: now,
     agents, events: agents.flatMap((agent) => agent.events).sort((a, b) => b.time - a.time),
+    messages: [
+      { id: 'demo:request', role: 'user', time: now - 104_000, text: 'Thêm luồng đăng nhập và làm mới phiên. Nhờ các agent khảo sát mã, cập nhật form và kiểm thử ca hết hạn phiên.' },
+      { id: 'demo:reply', role: 'assistant', time: now - 96_000, text: [
+        'Mình đã xác định điểm kiểm tra phiên và đang chia công việc giữa triển khai và kiểm thử.',
+        'Ví dụ kiểm tra phiên còn hiệu lực:',
+        '```ts',
+        'export function hasActiveSession(expiresAt: number) {',
+        '  return Date.now() < expiresAt;',
+        '}',
+        '```',
+      ].join('\n') },
+    ],
   };
 }
 
@@ -51,5 +76,14 @@ export function advanceDemo(session, step, time = Date.now()) {
     const event = { id: agent.id + ':step:' + step, agentId: agent.id, kind: status === 'active' ? 'tool' : 'result', title: name, detail, time };
     return { ...agent, status, current: status === 'active' ? { name, detail } : null, lastAt: time, events: [event, ...agent.events] };
   });
-  return { ...session, agents, updatedAt: time, events: agents.flatMap((agent) => agent.events).sort((a, b) => b.time - a.time) };
+  const updates = [
+    'Bộ kiểm thử xác thực đang chạy. Mình sẽ đối chiếu ca đăng xuất và hết hạn phiên.',
+    'Mình đang rà soát cách làm mới phiên trước khi nối vào form đăng nhập.',
+    'Đã xác định các điểm kiểm tra phiên cũ. Forge đang cập nhật phần quản lý phiên.',
+    'Mã đã sửa. Mình đang kiểm tra lại các ca đăng nhập và hết hạn phiên.',
+    'Các ca kiểm thử trong kịch bản mẫu đã đạt.',
+    '**Tóm tắt** Sử dụng thời điểm hết hạn để kiểm tra phiên và làm mới trước khi gọi API cần xác thực.',
+  ];
+  const messages = [...session.messages, { id: 'demo:reply:' + step, role: 'assistant', time, text: updates[step] }];
+  return { ...session, agents, messages, updatedAt: time, events: agents.flatMap((agent) => agent.events).sort((a, b) => b.time - a.time) };
 }

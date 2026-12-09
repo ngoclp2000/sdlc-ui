@@ -1,6 +1,7 @@
 const launchTools = new Set(['Agent', 'Task']);
 const activityWindow = 90_000;
 const maximumEvents = 120;
+const inspected = new WeakMap();
 
 export function excerpt(value, length = 180) {
   if (typeof value !== 'string') return '';
@@ -25,7 +26,8 @@ function findAgentId(result, output) {
   return /(?:agentId\s*:\s*|<agent[_-]?id>)([\w-]+)/i.exec(output)?.[1];
 }
 
-export function inspectTranscript(records) {
+function inspectTranscript(records) {
+  if (inspected.has(records)) return inspected.get(records);
   const events = [];
   const launches = new Map();
   const pendingTools = new Map();
@@ -111,11 +113,13 @@ export function inspectTranscript(records) {
   for (const launch of launches.values()) {
     launch.status = notifications.get(launch.agentId) || launch.status;
   }
-  return {
+  const snapshot = {
     firstPrompt, lastState, lastTime, model, launches: [...launches.values()], notifications,
     events: events.sort((a, b) => b.time - a.time).slice(0, maximumEvents),
     pending: [...pendingTools.values()].at(-1),
   };
+  if (Object.isFrozen(records)) inspected.set(records, snapshot);
+  return snapshot;
 }
 
 function observedStatus(log, now) {

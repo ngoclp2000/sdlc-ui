@@ -23,6 +23,29 @@ export function workspaceActivity(agent, now = Date.now()) {
   return { zone, label, working: Boolean(agent.current) };
 }
 
+export function workspaceRoster(agents, selected, now = Date.now(), compact = false) {
+  const groups = Object.fromEntries(Object.keys(zones).map((zone) => [zone, []]));
+  const counts = {};
+  const limit = agents.length > 12 ? (compact ? 1 : 2) : 3;
+  const priority = { error: 0, active: 1, idle: 2, done: 3 };
+  agents.forEach((agent, index) => {
+    const work = workspaceActivity(agent, now);
+    groups[work.zone].push({ ...agent, index, work });
+  });
+  const visible = [];
+  for (const [zone, members] of Object.entries(groups)) {
+    counts[zone] = members.length;
+    const promoted = [...members].sort((a, b) =>
+      Number(b.id === selected) - Number(a.id === selected) ||
+      Number(b.id === 'claude') - Number(a.id === 'claude') ||
+      priority[a.status] - priority[b.status] ||
+      a.index - b.index);
+    const keepLead = limit === 1 && promoted[0]?.id === selected && selected !== 'claude' && promoted[1]?.id === 'claude';
+    visible.push(...promoted.slice(0, keepLead ? 2 : limit));
+  }
+  return { visible: visible.sort((a, b) => a.index - b.index), counts };
+}
+
 export function workSpot(zone, slot) {
   const { x, z, dx, dz, yaw } = zones[zone];
   if (slot === 0) return { x: x + dx, z: z + dz, yaw };

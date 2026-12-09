@@ -4,7 +4,10 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { buildSession, excerpt } from './transcript.mjs';
+import { conversationPage } from './conversation.mjs';
 
+const maxCacheBytes = 64 * 1024 * 1024;
+const maxCachedFiles = 512;
 const sessionFile = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.jsonl$/i;
 
 async function entries(path) {
@@ -29,6 +32,7 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
   const projectsDir = resolve(configDir, 'projects');
   const transcripts = new Map();
   const pending = new Map();
+  let cacheBytes = 0;
   let catalog;
   let catalogAt = 0;
 
@@ -39,15 +43,38 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
     return pending.get(file);
   }
 
+  function forget(file) {
+    const saved = transcripts.get(file);
+    if (saved) cacheBytes -= saved.size;
+    transcripts.delete(file);
+  }
+
+  function remember(file, next) {
+    forget(file);
+    if (next.size > maxCacheBytes) return;
+    transcripts.set(file, next);
+    cacheBytes += next.size;
+    while (cacheBytes > maxCacheBytes || transcripts.size > maxCachedFiles) {
+      forget(transcripts.keys().next().value);
+    }
+  }
+
   async function readChanges(file) {
     const handle = await open(file, 'r');
     try {
       const info = await handle.stat();
-      let saved = transcripts.get(file);
-      if (!saved || saved.inode !== info.ino || saved.offset > info.size ||
-          (saved.offset === info.size && saved.updatedAt !== info.mtimeMs)) {
-        saved = { inode: info.ino, offset: 0, tail: '', decoder: new StringDecoder('utf8'), records: [] };
+      const prior = transcripts.get(file);
+      const sameFile = prior && prior.inode === info.ino && prior.createdAt === info.birthtimeMs;
+      if (sameFile && prior.offset === info.size && prior.updatedAt === info.mtimeMs) {
+        remember(file, prior);
+        return prior.snapshot;
       }
+      const appended = sameFile && prior.offset < info.size;
+      const saved = appended ? { ...prior, records: prior.records.slice() } : {
+        inode: info.ino, createdAt: info.birthtimeMs, offset: 0, tail: '',
+        decoder: new StringDecoder('utf8'), records: [],
+      };
+
       const buffer = Buffer.alloc(Math.min(64 * 1024, info.size - saved.offset));
       while (saved.offset < info.size) {
         const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, info.size - saved.offset), saved.offset);
@@ -60,14 +87,14 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
           if (record) saved.records.push(record);
         }
       }
-      saved.updatedAt = info.mtimeMs;
-      transcripts.delete(file);
-      transcripts.set(file, saved);
-      if (transcripts.size > 128) transcripts.delete(transcripts.keys().next().value);
       const tail = json(saved.tail);
-      return tail ? [...saved.records, tail] : saved.records.slice();
+      saved.snapshot = Object.freeze(tail ? [...saved.records, tail] : saved.records);
+      saved.updatedAt = info.mtimeMs;
+      saved.size = info.size;
+      remember(file, saved);
+      return saved.snapshot;
     } catch (error) {
-      transcripts.delete(file);
+      forget(file);
       throw error;
     } finally {
       await handle.close();
@@ -116,18 +143,27 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
     return session;
   }
 
+  async function find(id) {
+    return (await getCatalog()).find((item) => item.id === id);
+  }
+
   return {
+    async conversation(id, cursor) {
+      const session = await find(id);
+      return session ? conversationPage(await readTranscript(session.path), cursor) : null;
+    },
     async list() {
       return (await getCatalog()).map(summary);
     },
     async get(id) {
-      const session = (await getCatalog()).find((item) => item.id === id);
+      const session = await find(id);
       if (!session) return null;
       const subagents = join(session.folder, session.sessionId, 'subagents');
       const files = (await entries(subagents)).filter((file) => file.isFile() && /^agent-[\w-]+\.jsonl$/.test(file.name));
-      const [main, children] = await Promise.all([
-        readTranscript(session.path),
-        Promise.all(files.map(async ({ name }) => {
+      const main = await readTranscript(session.path);
+      const children = [];
+      for (let index = 0; index < files.length; index += 24) {
+        const batch = await Promise.all(files.slice(index, index + 24).map(async ({ name }) => {
           const stem = basename(name, '.jsonl');
           try {
             const [records, meta] = await Promise.all([
@@ -141,8 +177,9 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
             if (error.code !== 'ENOENT') throw error;
             return null;
           }
-        })),
-      ]);
+        }));
+        children.push(...batch.filter(Boolean));
+      }
       const workdir = main.find((item) => typeof item.cwd === 'string')?.cwd;
       const title = main.findLast((item) => item.customTitle)?.customTitle ||
         main.findLast((item) => item.type === 'summary' && item.summary)?.summary;
@@ -151,7 +188,7 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
         project: workdir?.split(/[/\\]/).filter(Boolean).at(-1) || session.project,
         title: excerpt(title),
         updatedAt: (await stat(session.path)).mtimeMs,
-      }, main, children.filter(Boolean).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)));
+      }, main, children.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)));
     },
   };
 }

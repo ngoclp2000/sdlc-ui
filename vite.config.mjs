@@ -1,10 +1,9 @@
 import { defineConfig } from 'vite';
 import { createSessionStore } from './server/sessions.mjs';
 
-const demoOnly = process.env.ORBIT_DEMO_ONLY === '1';
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-function sessionApi() {
+function sessionApi(demoOnly) {
   const store = demoOnly ? null : createSessionStore();
 
   const middleware = async (request, response, next) => {
@@ -30,9 +29,27 @@ function sessionApi() {
       if (url.pathname === '/api/sessions') {
         return send(200, { demoOnly, sessions: store ? await store.list() : [] });
       }
-      const id = /^\/api\/sessions\/([a-f\d]{20})$/.exec(url.pathname)?.[1];
-      const session = id && store ? await store.get(id) : null;
-      return session ? send(200, session) : send(404, { error: 'Không tìm thấy session.' });
+      const route = /^\/api\/sessions\/([a-f\d]{20})(\/conversation)?$/.exec(url.pathname);
+      if (route && store) {
+        const [, id, conversation] = route;
+        if (conversation) {
+          const before = url.searchParams.get('before');
+          const after = url.searchParams.get('after');
+          if ((before && after) || before?.length > 200 || after?.length > 200) {
+            return send(400, { error: 'Vị trí trong hội thoại không hợp lệ.' });
+          }
+          const page = await store.conversation(id, { before, after });
+          if (page) return send(200, page);
+        } else {
+          const session = await store.get(id);
+          const eventAgent = url.searchParams.get('agent');
+          if (session) {
+            session.agents = session.agents.map((agent) => agent.id === eventAgent ? agent : { ...agent, events: agent.events.slice(0, 3) });
+            return send(200, session);
+          }
+        }
+      }
+      return send(404, { error: 'Không tìm thấy session.' });
     } catch (error) {
       if (error.code === 'ENOENT') return send(404, { error: 'Session không còn trên máy.' });
       console.error('Claude transcript:', error.code || error.message);
@@ -50,8 +67,8 @@ function sessionApi() {
   };
 }
 
-export default defineConfig({
-  plugins: [sessionApi()],
+export default defineConfig(({ mode }) => ({
+  plugins: [sessionApi(mode === 'orbit-demo' || process.env.ORBIT_DEMO_ONLY === '1')],
   server: { host: '127.0.0.1', port: 3000, strictPort: true },
   preview: { host: '127.0.0.1', port: 3000, strictPort: true },
   build: {
@@ -63,4 +80,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
