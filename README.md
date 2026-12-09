@@ -2,6 +2,8 @@
 
 Orbit quan sát một session Claude Code trên máy cục bộ. Trong văn phòng pixel 2D, Claude và các subagent là nhân viên di chuyển qua hành lang giữa khu đọc mã, chỉnh sửa, terminal, điều phối và phòng nghỉ theo hoạt động trong log. Chọn một nhân viên để xem nhiệm vụ, công cụ đang gọi và các sự kiện gần nhất. Chọn tên phòng để phóng to hoặc dùng **Theo dõi** để đi theo agent sang phòng họ đang làm việc. Mỗi phòng hiển thị tổng số agent và ưu tiên chỗ cho agent đang chọn. Dùng **Danh sách** để tìm theo tên, vai trò hoặc ID và lọc theo phòng hoặc trạng thái.
 
+Nhãn trên đầu nhân viên hiển thị tác vụ và tệp hoặc lệnh liên quan. Từ 9 agent trở lên, nhãn chỉ hiện khi rê chuột, dùng bàn phím để lấy tiêu điểm hoặc chọn một nhân viên. Nhãn mở rộng có token, context, thời lượng từ lúc agent bắt đầu và thời gian của lần gọi tool hiện tại. Khi phát lại, các chỉ số dừng tại mốc đang xem.
+
 ## Ứng dụng desktop
 
 Mở lần chạy thành công của [Build Orbit desktop](https://github.com/ngoclp2000/sdlc-ui/actions/workflows/desktop.yml). Trong **Artifacts**, tải gói phù hợp và giải nén tệp tải về.

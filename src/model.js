@@ -59,7 +59,7 @@ export function createDemo(size = 5) {
       { kind: status === 'done' ? 'result' : status === 'error' ? 'error' : 'tool', title: tool, detail, time: lastAt },
       { kind: 'prompt', title: index === 0 ? 'Yêu cầu trong session' : 'Nhận công việc', detail: description, time: startedAt },
     ].map((event, eventIndex) => ({ ...event, id: id + ':' + eventIndex, agentId: id }));
-    return { id, name, role, description, status, startedAt, lastAt, model: 'Claude Sonnet', current: status === 'active' ? { name: tool, detail } : null, events };
+    return { id, name, role, description, status, startedAt, lastAt, model: 'Claude Sonnet', current: status === 'active' ? { name: tool, detail, startedAt: lastAt } : null, events };
   });
   return {
     id: 'demo', sessionId: '8f2c9a41-demo', project: 'orbit-platform', title: 'Tích hợp luồng đăng nhập',
@@ -87,7 +87,7 @@ export function advanceDemo(session, step, time = Date.now()) {
     if (!change) return agent;
     const { status, name, detail } = change;
     const event = { id: agent.id + ':step:' + step, agentId: agent.id, kind: status === 'active' ? 'tool' : 'result', title: name, detail, time };
-    return { ...agent, status, current: status === 'active' ? { name, detail } : null, lastAt: time, events: [event, ...agent.events] };
+    return { ...agent, status, current: status === 'active' ? { name, detail, startedAt: time } : null, lastAt: time, events: [event, ...agent.events] };
   });
   const updates = [
     'Bộ kiểm thử xác thực đang chạy. Mình sẽ đối chiếu ca đăng xuất và hết hạn phiên.',

@@ -20,7 +20,8 @@ function textContent(content) {
 
 function toolDetail(name, input = {}) {
   if (launchTools.has(name)) return excerpt(input.description || input.prompt);
-  return excerpt(input.file_path || input.path || input.pattern || input.description || input.command || input.query || input.url);
+  return excerpt(input.file_path || input.notebook_path || input.path || input.pattern || input.command ||
+    input.skill || input.description || input.query || input.url);
 }
 
 function findAgentId(result, output) {
@@ -93,7 +94,7 @@ function inspectTranscript(records, replay = false) {
         if (part?.type !== 'tool_use' || typeof part.name !== 'string') continue;
         const detail = toolDetail(part.name, part.input || {});
         event('tool', part.name, detail, '-' + partIndex);
-        pendingTools.set(part.id, { name: part.name, detail });
+        pendingTools.set(part.id, { name: part.name, detail, startedAt: pendingTools.get(part.id)?.startedAt ?? time });
         if (launchTools.has(part.name)) {
           const input = part.input || {};
           launches.set(part.id, {
@@ -192,9 +193,10 @@ function observedStatus(log, now) {
   return 'idle';
 }
 
-function describeAgent(id, name, role, description, log, status, startedAt) {
+function describeAgent({ id, name, role, description, log, status, startedAt, outcome }) {
+  const lastAt = log.lastTime || startedAt;
   return {
-    id, name, role, description, status, startedAt, lastAt: log.lastTime || startedAt,
+    id, name, role, description, status, startedAt, lastAt: outcome?.time > (lastAt ?? -Infinity) ? outcome.time : lastAt,
     model: log.model, current: status === 'active' ? log.pending || null : null,
     events: log.events.map((event) => ({ ...event, id: id + ':' + event.id, agentId: id })),
   };
@@ -284,8 +286,7 @@ export function sessionAttention(session, main, children, now = Date.now()) {
 }
 
 export function buildSession(session, main, children, now = Date.now()) {
-  const agents = agentObservations(session, main, children, now).map((agent) =>
-    describeAgent(agent.id, agent.name, agent.role, agent.description, agent.log, agent.status, agent.startedAt));
+  const agents = agentObservations(session, main, children, now).map(describeAgent);
   return {
     ...session,
     agents,

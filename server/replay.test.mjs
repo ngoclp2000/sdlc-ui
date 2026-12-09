@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildReplay } from './replay.mjs';
+import { buildSession } from './transcript.mjs';
 import { indexReplay, projectReplay, replayNeighbor } from '../src/replay.js';
-import { workspaceActivity } from '../src/workspace.js';
+import { officeActivityDetail, workspaceActivity } from '../src/workspace.js';
 
 const start = Date.parse('2026-01-01T08:00:00.000Z');
 
@@ -79,4 +80,23 @@ test('retains early activity beyond the live limit and bases idle on the selecte
   assert.equal(projectReplay(replay, start + 270_000).agents[0].current.name, 'Grep');
   assert.equal(projectReplay(replay, start + 410_000).agents[0].status, 'idle');
   assert.equal(projectReplay(replay, start + 100).messages[0].text, 'Prompt 0');
+});
+
+test('keeps the command and original tool start in the live and historical agent activity', () => {
+  const shell = [{ type: 'tool_use', id: 'job', name: 'Bash', input: { command: 'npm run typecheck', description: 'Check types' } }];
+  const main = [
+    turn('user', 'work', 0, 'Check app'),
+    turn('assistant', 'first', 1_000, shell),
+    turn('assistant', 'stream', 2_000, shell),
+  ];
+  const session = { id: 'work', createdAt: start };
+  const now = start + 3_000;
+  const replay = indexReplay(buildReplay(session, main, []));
+  for (const projection of [buildSession(session, main, [], now), projectReplay(replay, now)]) {
+    const agent = projection.agents[0];
+    assert.deepEqual(agent.current, { name: 'Bash', detail: 'npm run typecheck', startedAt: start + 1_000 });
+    assert.equal(officeActivityDetail({ ...agent, work: workspaceActivity(agent, now) }), 'npm run typecheck');
+  }
+  const reader = { status: 'active', current: { name: 'Read', detail: 'C:\\project\\index.ts' }, events: [] };
+  assert.equal(officeActivityDetail({ ...reader, work: workspaceActivity(reader, now) }), 'index.ts');
 });

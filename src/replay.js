@@ -59,7 +59,9 @@ export function replayNeighbor(times, cursor, direction) {
 export function createDemoRecording(size) {
   let demo = createDemo(size);
   const start = demo.updatedAt - 40_000;
-  const frame = (agent, time) => ({ time, status: agent.status, model: agent.model, current: agent.current });
+  const frame = (agent, time) => ({
+    time, status: agent.status, model: agent.model, current: agent.current && { ...agent.current, startedAt: time },
+  });
   const agents = demo.agents.map((agent, index) => {
     const connectedAt = start + (index === 0 ? 0 : 800 + index % 5 * 650);
     return {

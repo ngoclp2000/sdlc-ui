@@ -28,7 +28,17 @@ export function workspaceActivity(agent, now = Date.now()) {
   const normalized = tool.toLowerCase().replaceAll('_', '');
   const zone = Object.keys(toolZones).find((key) => toolZones[key].has(normalized)) || 'sync';
   const label = agent.current ? tool : recentResult ? 'Vừa dùng ' + tool : 'Đang xử lý';
-  return { zone, label, working: Boolean(agent.current) };
+  const detail = agent.current?.detail || (recentResult ? last.detail : '');
+  return { zone, label, detail, working: Boolean(agent.current) };
+}
+
+const fileTools = new Set(['read', 'edit', 'multiedit', 'write', 'notebookread', 'notebookedit']);
+
+export function officeActivityDetail(agent) {
+  const { detail, label } = agent.work;
+  if (!detail || detail === label) return '';
+  const tool = (agent.current?.name || agent.events[0]?.title || '').toLowerCase().replaceAll('_', '');
+  return fileTools.has(tool) ? detail.split(/[/\\]/).filter(Boolean).at(-1) || detail : detail;
 }
 
 export function workspaceRoster(agents, selected, now = Date.now()) {

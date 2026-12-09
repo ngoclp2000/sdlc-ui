@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
@@ -13,6 +13,7 @@ import { preferencesKey, readAttentionPreferences } from './attention';
 import Overview from './Overview.jsx';
 import SourceDialog from './SourceDialog.jsx';
 import Usage from './Usage.jsx';
+import AgentMetrics from './AgentMetrics.jsx';
 import Library from './Library.jsx';
 import { summarizeUsage } from '../server/usage.mjs';
 import ReplayControls, { useReplay } from './ReplayControls.jsx';
@@ -153,7 +154,7 @@ function AgentList({ agents, selected, select, zone, setZone, asOf = Date.now() 
   </div>;
 }
 
-function Inspector({ agent, index, openEvents, openMap, asOf }) {
+function Inspector({ agent, index, openEvents, openMap, asOf, usage, now }) {
   const latest = agent.events[0];
   const activity = agent.current || (latest && { name: latest.title, detail: latest.detail });
   const zone = zones[workspaceActivity(agent, asOf).zone];
@@ -177,6 +178,8 @@ function Inspector({ agent, index, openEvents, openMap, asOf }) {
           {activity?.detail && <span>{activity.detail}</span>}
         </div>
       </div>
+      <AgentMetrics agent={agent} usage={usage?.agents.find((entry) => entry.id === agent.id)}
+        context={usage?.context[agent.id]} now={now} />
       <div className="last-seen"><Clock3 size={13} /><span>Cập nhật lúc</span><time>{formatTime(agent.lastAt)}</time></div>
     </div>
     {openMap && <button className="inspector-footer" onClick={openMap}>Xem agent trong văn phòng <Building2 size={15} /></button>}
@@ -337,6 +340,9 @@ function App() {
   const liveSession = demo ? sample : chosen && live.detail?.id === chosen ? live.detail : null;
   const session = replaying ? liveSession && replay.snapshot ? { ...liveSession, ...replay.snapshot } : null : liveSession;
   const asOf = replaying ? replay.cursor : undefined;
+  const demoUsage = useMemo(() => demo ? summarizeUsage(demoUsageEvents(sample)) : null, [demo, sample]);
+  const usage = demo && !replaying ? demoUsage : session?.usage;
+  const now = asOf ?? (demo && !demoPlaying ? sample.updatedAt : Date.now());
   const loadedId = session?.id;
   useEffect(() => {
     if (library || replaying || !loadedId || (!target.agent && !target.message)) return;
@@ -506,7 +512,7 @@ function App() {
               </div>
               {view === 'map' ? <Suspense fallback={<div className="office-loading" role="status">Đang mở văn phòng…</div>}>
                 <PixelOffice key={session.id} agents={session.agents} selected={agent.id} onSelect={selectAgent}
-                  openDirectory={openDirectory} asOf={asOf} snapPositions={replaying && !replay.playing} />
+                  openDirectory={openDirectory} asOf={asOf} snapPositions={replaying && !replay.playing} usage={usage} now={now} />
               </Suspense> : <AgentList key={session.id} agents={session.agents} selected={agent.id} select={selectAgent}
                 zone={directoryZone} setZone={setDirectoryZone} asOf={asOf} />}
               <div className="map-legend">{Object.entries(statusLabels).map(([status, label]) =>
@@ -534,12 +540,12 @@ function App() {
                     demoMessages={demo && !replaying ? session.messages : undefined}
                     replayMessages={replaying ? session.messages : undefined} />
                 </Suspense>
-              </> : <Inspector agent={agent} index={agent.colorIndex ?? selectedIndex} asOf={asOf}
+              </> : <Inspector agent={agent} index={agent.colorIndex ?? selectedIndex} asOf={asOf} usage={usage} now={now}
                 openMap={view === 'list' ? () => setView('map') : undefined}
                 openEvents={() => { setFilter(agent.id); go('hoat-dong'); }} />}
             </section>
           </div>
-          <Usage agents={session.agents} usage={demo && !replaying ? summarizeUsage(demoUsageEvents(sample)) : session.usage} />
+          <Usage agents={session.agents} usage={usage} />
           <Timeline key={session.id} session={session} filter={filtered} setFilter={setFilter} select={inspect}
             seek={replaying ? replay.seek : undefined} />
         </> : !replaying && <section className="panel empty">

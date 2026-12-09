@@ -136,6 +136,16 @@ h1 { color: #f4f5f7; font-weight: 600; line-height: 1.2; font-size: clamp(22px, 
 .inspector { display: flex; flex-direction: column; }
 .inspector-heading { border-bottom: 1px solid var(--line-soft); }
 .inspector-content { flex: 1; min-width: 0; padding: 15px; }
+.agent-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 12px;
+  margin-top: 13px;
+  padding-block: 8px;
+  border-block: 1px solid var(--line-soft);
+}
+.agent-metrics .agent-metric { display: grid; min-width: 0; gap: 1px; color: var(--muted); font-size: 11px; }
+.agent-metrics strong { color: var(--text); font: 600 12px var(--mono); overflow-wrap: anywhere; }
 .agent-identity { display: flex; align-items: center; gap: 12px; margin-bottom: 13px; }
 .identity-text { min-width: 0; }
 .agent-identity h3 { overflow-wrap: anywhere; font: 700 26px/1.1 var(--display); letter-spacing: -.045em; }
