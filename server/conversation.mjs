@@ -83,6 +83,27 @@ export function latestClaudeReply(records) {
   }, null);
 }
 
+export function replayConversation(records) {
+  const messages = new Map();
+  const ordered = [...records.entries()].sort((a, b) =>
+    (Date.parse(a[1].timestamp) || 0) - (Date.parse(b[1].timestamp) || 0));
+  for (const [index, event] of ordered) {
+    const time = Date.parse(event.timestamp);
+    const blocks = visibleBlocks(event);
+    if (!Number.isFinite(time) || !blocks.length) continue;
+    const id = conversationId(event, index);
+    const previous = messages.get(id);
+    if (previous) {
+      if (event.type === 'assistant' && mergeBlocks(previous.blocks, blocks)) {
+        previous.versions.push({ time, text: previous.blocks.join('\n\n') });
+      }
+    } else {
+      messages.set(id, { id, role: event.type, time, blocks, versions: [{ time, text: blocks.join('\n\n') }] });
+    }
+  }
+  return [...messages.values()].map(({ blocks, ...message }) => message);
+}
+
 export function conversationPage(records, { before, after, around } = {}) {
   const { messages, positions } = conversation(records);
   const cursor = before || after || around;

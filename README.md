@@ -20,6 +20,8 @@ Các gói của workflow dùng để thử nghiệm. Bản Windows chưa có ch�
 
 ## Theo dõi hội thoại
 
+Trong một session, chọn **Phát lại** để xem lại lịch sử đã ghi. Kéo timeline hoặc nhảy tới mốc trước và sau để xem công cụ đang chạy, agent đã xuất hiện và nội dung hội thoại tính đến thời điểm đó. Có thể phát tự động ở 1×, 4×, 16× hoặc 64× và chọn **Về trực tiếp** để xem dữ liệu mới. Nội dung được tái dựng theo mốc Claude Code ghi xuống transcript.
+
 Mở **Hội thoại** cạnh bản đồ để đọc tin nhắn của bạn và phản hồi của Claude trong session đang chọn. Có thể mở rộng bảng, tải tin nhắn cũ, sao chép khối mã và quay về tin nhắn mới nhất. Nội dung cập nhật khoảng mỗi hai giây theo những gì Claude đã ghi xuống transcript.
 
 ## Chạy trên Windows, macOS và Linux

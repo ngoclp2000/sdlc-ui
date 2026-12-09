@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 
 import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
-  CircleDot, Clock3, Code2, Folder, LayoutDashboard, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
+  CircleDot, Clock3, Code2, Film, Folder, LayoutDashboard, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
   Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, X,
 } from 'lucide-react';
 import '@fontsource/be-vietnam-pro/latin-400.css';
@@ -19,6 +19,7 @@ import { workspaceActivity, zones } from './workspace';
 import { getJson } from './api';
 import { preferencesKey, readAttentionPreferences } from './attention';
 import Overview from './Overview.jsx';
+import ReplayControls, { useReplay } from './ReplayControls.jsx';
 import './style.css';
 
 const Scene = lazy(() => import('./Scene.jsx'));
@@ -31,12 +32,13 @@ function formatTime(time) {
   return time ? timeFormat.format(time) : '—';
 }
 
-function useSessions(id, refresh, eventAgent) {
+function useSessions(id, refresh, eventAgent, paused) {
   const [catalog, setCatalog] = useState({ sessions: [], demoOnly: false, ready: false });
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    if (paused) return;
     const controller = new AbortController();
     let timer;
     async function poll() {
@@ -62,7 +64,7 @@ function useSessions(id, refresh, eventAgent) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id, refresh, eventAgent]);
+  }, [id, refresh, eventAgent, paused]);
 
   return { ...catalog, detail, error };
 }
@@ -105,13 +107,12 @@ function searchText(value) {
   return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd').trim();
 }
 
-function AgentList({ agents, selected, select, zone, setZone }) {
+function AgentList({ agents, selected, select, zone, setZone, asOf = Date.now() }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(0);
   const needle = searchText(query);
-  const now = Date.now();
-  const matching = agents.map((agent, index) => ({ agent, index, area: workspaceActivity(agent, now).zone }))
+  const matching = agents.map((agent, index) => ({ agent, index: agent.colorIndex ?? index, area: workspaceActivity(agent, asOf).zone }))
     .filter(({ agent, area }) => (zone === 'all' || area === zone) &&
       (status === 'all' || agent.status === status) &&
       (!needle || searchText([agent.name, agent.role, agent.id, agent.description].filter(Boolean).join(' ')).includes(needle)));
@@ -157,10 +158,10 @@ function AgentList({ agents, selected, select, zone, setZone }) {
   </div>;
 }
 
-function Inspector({ agent, index, openEvents, openMap }) {
+function Inspector({ agent, index, openEvents, openMap, asOf }) {
   const latest = agent.events[0];
   const activity = agent.current || (latest && { name: latest.title, detail: latest.detail });
-  const zone = zones[workspaceActivity(agent).zone];
+  const zone = zones[workspaceActivity(agent, asOf).zone];
   return <section className="inspector" aria-label="Chi tiết agent">
     <div className="inspector-content">
       <div className="agent-identity">
@@ -188,7 +189,19 @@ function Inspector({ agent, index, openEvents, openMap }) {
   </section>;
 }
 
-function Timeline({ session, filter, setFilter, select }) {
+function ReplayAgentSummary({ agent }) {
+  const latest = agent.events[0];
+  return <div className="replay-agent-summary">
+    <AgentAvatar compact index={agent.colorIndex} />
+    <div><strong>{agent.name}</strong>
+      <small>{agent.current?.name || latest?.title || 'Chưa có thao tác'}
+        {(agent.current?.detail || latest?.detail) && ' · ' + (agent.current?.detail || latest.detail)}</small>
+    </div>
+    <Status status={agent.status} />
+  </div>;
+}
+
+function Timeline({ session, filter, setFilter, select, seek }) {
   const events = filter === 'all' ? session.events : session.agents.find((agent) => agent.id === filter)?.events || [];
   const [expanded, setExpanded] = useState(false);
   const items = expanded ? events : events.slice(0, 5);
@@ -210,12 +223,13 @@ function Timeline({ session, filter, setFilter, select }) {
         const agent = session.agents[index];
         const Icon = icons[event.kind] || Activity;
         return <div className="event-row" key={event.id}>
-          <time>{formatTime(event.time)}</time>
+          {seek ? <button type="button" className="event-time-link" onClick={() => seek(event.time)}
+            aria-label={'Đi tới ' + formatTime(event.time)}><time>{formatTime(event.time)}</time></button> : <time>{formatTime(event.time)}</time>}
           <span className={'event-symbol ' + event.kind}><Icon size={15} /></span>
           <div className="event-copy"><strong>{event.title}</strong><span>{event.detail}</span></div>
-          <button className="event-agent" onClick={() => select(agent.id)} style={{ '--agent-color': agentColor(index) }}>
+          {agent && <button className="event-agent" onClick={() => select(agent.id)} style={{ '--agent-color': agentColor(agent.colorIndex ?? index) }}>
             <i />{agent.name}
-          </button>
+          </button>}
         </div>;
       }) : <p className="no-events">Chưa có sự kiện phù hợp.</p>}
     </div>
@@ -251,7 +265,9 @@ function App() {
   const [section, setSection] = useState(() => target.message ? 'conversation' : 'session');
   const [filter, setFilter] = useState('all');
   const [source, setSource] = useState(false);
-  const live = useSessions(chosen, refresh, filter);
+  const [replaying, setReplaying] = useState(false);
+  const live = useSessions(chosen, refresh, filter, replaying);
+  const replay = useReplay(replaying ? chosen : null, sampleSize);
   const demo = chosen === 'demo';
   const overview = !chosen;
 
@@ -264,6 +280,7 @@ function App() {
     setSection(route.message ? 'conversation' : 'session');
     setPane(route.message ? 'conversation' : 'agent');
     setExpanded(false);
+    setReplaying(false);
     window.scrollTo(0, 0);
   }
 
@@ -294,14 +311,14 @@ function App() {
   }, [chosen]);
   const demoFinished = demoStep === demoLength;
   useEffect(() => {
-    if (!demo || !demoPlaying || demoFinished) return;
+    if (!demo || !demoPlaying || demoFinished || replaying) return;
     const timer = setTimeout(() => {
       const time = Date.now();
       setSample((previous) => advanceDemo(previous, demoStep, time));
       setDemoStep(demoStep + 1);
     }, 5_200);
     return () => clearTimeout(timer);
-  }, [demo, demoPlaying, demoFinished, demoStep]);
+  }, [demo, demoPlaying, demoFinished, demoStep, replaying]);
   const toggleDemo = () => {
     if (demoFinished) {
       setSample(createDemo(sampleSize));
@@ -320,17 +337,19 @@ function App() {
     setFilter('all');
     setDirectoryZone('all');
   };
-  const session = demo ? sample : chosen && live.detail?.id === chosen ? live.detail : null;
+  const liveSession = demo ? sample : chosen && live.detail?.id === chosen ? live.detail : null;
+  const session = replaying ? liveSession && replay.snapshot ? { ...liveSession, ...replay.snapshot } : null : liveSession;
+  const asOf = replaying ? replay.cursor : undefined;
   const loadedId = session?.id;
   useEffect(() => {
-    if (!loadedId || (!target.agent && !target.message)) return;
+    if (replaying || !loadedId || (!target.agent && !target.message)) return;
     const frame = requestAnimationFrame(() => {
       const panel = document.getElementById('hoi-thoai');
       panel?.focus({ preventScroll: true });
       panel?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [loadedId, target]);
+  }, [loadedId, target, replaying]);
   const selectedIndex = session ? Math.max(0, session.agents.findIndex((agent) => agent.id === selected)) : 0;
   const agent = session?.agents[selectedIndex];
   const filtered = session?.agents.some((item) => item.id === filter) ? filter : 'all';
@@ -361,11 +380,19 @@ function App() {
   };
   const selectAgent = (id) => {
     setSelected(id);
-    setPane('agent');
-    setExpanded(false);
+    if (!replaying) {
+      setPane('agent');
+      setExpanded(false);
+    }
   };
   const inspect = (id) => { selectAgent(id); go('session'); };
   const openDirectory = (zone) => { setDirectoryZone(zone); setView('list'); };
+  const openReplay = () => {
+    setPane('conversation');
+    setExpanded(false);
+    setSection('session');
+    setReplaying(true);
+  };
 
   return <div className="shell">
     <aside className="sidebar">
@@ -399,8 +426,8 @@ function App() {
       <header className="topbar">
         <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>{overview ? 'Tổng quan' : 'Claude Code'}</strong></div>
         <div className="topbar-right">
-          <span className={'connection' + (demo ? ' demo' : '')}><i />{demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>
-          {!demo && <button type="button" className="icon-button refresh" title="Làm mới session" aria-label="Làm mới session" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
+          <span className={'connection' + (demo || replaying ? ' demo' : '')}><i />{replaying ? 'Đang phát lại' : demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>
+          {!demo && !replaying && <button type="button" className="icon-button refresh" title="Làm mới session" aria-label="Làm mới session" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
         </div>
       </header>
       <main className="content" id="session" tabIndex={-1}>
@@ -412,11 +439,11 @@ function App() {
         <button type="button" className="return-local session-back" onClick={() => choose('')}><ArrowLeft size={14} />Tổng quan workspace</button>
         <div className="page-heading">
           <div>
-            <div className="run-code"><Radio size={14} /> {session ? 'SESSION / ' + session.sessionId.slice(0, 8).toUpperCase() : 'CLAUDE CODE'}</div>
-            <h1>{session?.title || (session ? 'Session Claude Code' : 'Quan sát session')}</h1>
-            {session && <div className="session-meta">
-              <span><Folder size={14} />{session.project}</span>
-              <span><Clock3 size={14} />{dateFormat.format(session.createdAt)}</span>
+            <div className="run-code"><Radio size={14} /> {liveSession ? 'SESSION / ' + liveSession.sessionId.slice(0, 8).toUpperCase() : 'CLAUDE CODE'}</div>
+            <h1>{liveSession?.title || (liveSession ? 'Session Claude Code' : 'Quan sát session')}</h1>
+            {liveSession && <div className="session-meta">
+              <span><Folder size={14} />{liveSession.project}</span>
+              <span><Clock3 size={14} />{dateFormat.format(liveSession.createdAt)}</span>
             </div>}
           </div>
           <div className="heading-actions">
@@ -427,8 +454,11 @@ function App() {
               </select>
               <ChevronDown size={14} />
             </label>}
-            {demo && <button className="button secondary demo-controls" onClick={toggleDemo}>
+            {demo && !replaying && <button className="button secondary demo-controls" onClick={toggleDemo}>
               {demoFinished ? <><RotateCcw size={15} /> Chạy lại demo</> : demoPlaying ? <><Pause size={15} /> Tạm dừng demo</> : <><Play size={15} /> Tiếp tục demo</>}
+            </button>}
+            {liveSession && !replaying && <button type="button" className="button secondary replay-entry" onClick={openReplay}>
+              <Film size={16} />Phát lại
             </button>}
             {!live.demoOnly && <label className="select-wrap session-picker">
               <Folder size={16} />
@@ -443,7 +473,8 @@ function App() {
             {live.demoOnly && <button className="button secondary source-button" onClick={() => setSource(true)}><Terminal size={16} /> Nguồn dữ liệu</button>}
           </div>
         </div>
-        {live.error && !demo && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
+        {live.error && !demo && !replaying && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
+        {replaying && <ReplayControls replay={replay} close={() => setReplaying(false)} />}
         {session ? <>
           <div className="metrics" aria-label="Thống kê session">
             <Metric icon={Network} tone="violet" label="Tổng agent" value={session.agents.length} />
@@ -462,9 +493,10 @@ function App() {
                 </div>
               </div>
               {view === 'map' ? <Suspense fallback={<div className="scene loading-scene">Đang dựng không gian…</div>}>
-                <Scene key={session.id} agents={session.agents} selected={agent.id} onSelect={selectAgent} openDirectory={openDirectory} />
+                <Scene key={session.id} agents={session.agents} selected={agent.id} onSelect={selectAgent}
+                  openDirectory={openDirectory} asOf={asOf} snapPositions={replaying && !replay.playing} />
               </Suspense> : <AgentList key={session.id} agents={session.agents} selected={agent.id} select={selectAgent}
-                zone={directoryZone} setZone={setDirectoryZone} />}
+                zone={directoryZone} setZone={setDirectoryZone} asOf={asOf} />}
               <div className="map-legend">{Object.entries(statusLabels).map(([status, label]) =>
                 <span key={status}><i className={'state-dot ' + status} />{label}</span>)}</div>
             </section>
@@ -482,16 +514,22 @@ function App() {
                   title={expanded ? 'Thu gọn hội thoại' : 'Mở rộng hội thoại'} aria-label={expanded ? 'Thu gọn hội thoại' : 'Mở rộng hội thoại'}
                   onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>}
               </div>
-              {pane === 'conversation' ? <Suspense fallback={<p className="no-events">Đang mở hội thoại…</p>}>
-                <Conversation key={session.id + ':' + (target.message || '')} sessionId={session.id}
-                  focusMessage={target.message} onReplySeen={markReplySeen} demoMessages={demo ? session.messages : undefined} />
-              </Suspense> : <Inspector agent={agent} index={selectedIndex}
+              {pane === 'conversation' ? <>
+                {replaying && <ReplayAgentSummary agent={agent} />}
+                <Suspense fallback={<p className="no-events">Đang mở hội thoại…</p>}>
+                  <Conversation key={session.id + ':' + (replaying ? 'replay' : target.message || '')} sessionId={session.id}
+                    focusMessage={replaying ? undefined : target.message} onReplySeen={replaying ? undefined : markReplySeen}
+                    demoMessages={demo && !replaying ? session.messages : undefined}
+                    replayMessages={replaying ? session.messages : undefined} />
+                </Suspense>
+              </> : <Inspector agent={agent} index={agent.colorIndex ?? selectedIndex} asOf={asOf}
                 openMap={view === 'list' ? () => setView('map') : undefined}
                 openEvents={() => { setFilter(agent.id); go('hoat-dong'); }} />}
             </section>
           </div>
-          <Timeline key={session.id} session={session} filter={filtered} setFilter={setFilter} select={inspect} />
-        </> : <section className="panel empty">
+          <Timeline key={session.id} session={session} filter={filtered} setFilter={setFilter} select={inspect}
+            seek={replaying ? replay.seek : undefined} />
+        </> : !replaying && <section className="panel empty">
           <span className="empty-icon"><Network size={29} /></span>
           <h2>{live.ready ? live.sessions.length ? 'Đang tải session' : 'Chưa tìm thấy session' : live.error ? 'Chưa kết nối được nguồn dữ liệu' : 'Đang tìm session…'}</h2>
           <p>Mở Claude Code và gửi một yêu cầu trên cùng máy đang chạy Orbit. Session sẽ hiện khi Claude ghi transcript.</p>

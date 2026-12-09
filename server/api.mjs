@@ -20,10 +20,13 @@ export function createSessionApi({ demoOnly = false, configDir } = {}) {
         const sessions = store ? await store.list({ needsAttention }) : [];
         return reply(200, { demoOnly, sessions });
       }
-      const route = /^\/api\/sessions\/([a-f\d]{20})(\/conversation)?$/.exec(url.pathname);
+      const route = /^\/api\/sessions\/([a-f\d]{20})(?:\/(conversation|replay))?$/.exec(url.pathname);
       if (route && store) {
-        const [, id, conversation] = route;
-        if (conversation) {
+        const [, id, mode] = route;
+        if (mode === 'replay') {
+          const recording = await store.replay(id);
+          if (recording) return reply(200, recording);
+        } else if (mode === 'conversation') {
           const before = url.searchParams.get('before');
           const after = url.searchParams.get('after');
           const around = url.searchParams.get('around');

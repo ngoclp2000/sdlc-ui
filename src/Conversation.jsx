@@ -59,20 +59,22 @@ function mergeMessages(older, newer) {
   return [...result.values()];
 }
 
-export default function Conversation({ sessionId, demoMessages, focusMessage, onReplySeen }) {
+export default function Conversation({ sessionId, demoMessages, replayMessages, focusMessage, onReplySeen }) {
   const [feed, setFeed] = useState({ messages: [], hasOlder: false, hasNewer: false });
   const [error, setError] = useState('');
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [latestMode, setLatestMode] = useState(false);
   const [targetMissing, setTargetMissing] = useState(false);
   const [following, setFollowing] = useState(!focusMessage);
+  const [replayLimit, setReplayLimit] = useState(32);
   const scroller = useRef(null);
   const follow = useRef(!focusMessage);
   const focusDone = useRef(false);
   const olderRequest = useRef(null);
   const anchorHeight = useRef(null);
-  const messages = demoMessages || feed.messages;
-  const sample = Boolean(demoMessages);
+  const lastRecorded = useRef(null);
+  const messages = replayMessages ? replayMessages.slice(-replayLimit) : demoMessages || feed.messages;
+  const sample = Boolean(demoMessages || replayMessages);
   const url = '/api/sessions/' + sessionId + '/conversation';
 
   useEffect(() => {
@@ -123,6 +125,15 @@ export default function Conversation({ sessionId, demoMessages, focusMessage, on
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
+    if (replayMessages) {
+      const tail = replayMessages.at(-1);
+      const previous = lastRecorded.current;
+      if (previous?.id !== tail?.id || previous?.text !== tail?.text) {
+        follow.current = true;
+        setFollowing(true);
+      }
+      lastRecorded.current = tail;
+    }
     if (focusMessage && !focusDone.current) {
       const target = element.querySelector('[data-message-id="' + CSS.escape(focusMessage) + '"]');
       if (target) {
@@ -142,9 +153,14 @@ export default function Conversation({ sessionId, demoMessages, focusMessage, on
       const reply = messages.findLast((item) => item.role === 'assistant');
       if (reply) onReplySeen?.(reply);
     }
-  }, [messages, feed.hasNewer, focusMessage, onReplySeen]);
+  }, [messages, feed.hasNewer, focusMessage, onReplySeen, replayMessages]);
 
   async function olderMessages() {
+    if (replayMessages) {
+      if (scroller.current) anchorHeight.current = scroller.current.scrollHeight;
+      setReplayLimit(replayLimit + 32);
+      return;
+    }
     if (!feed.messages.length || olderRequest.current) return;
     const controller = new AbortController();
     olderRequest.current = controller;
@@ -195,19 +211,20 @@ export default function Conversation({ sessionId, demoMessages, focusMessage, on
 
   return <section className="conversation-view" aria-label="Hội thoại Claude Code">
     <div className="conversation-strip">
-      <span><i className={'state-dot ' + (demoMessages ? 'demo' : error ? 'error' : 'active')} />
-        {demoMessages ? 'Hội thoại mẫu' : error ? 'Chưa đồng bộ' : 'Đồng bộ từ transcript'}
+      <span><i className={'state-dot ' + (sample ? 'demo' : error ? 'error' : 'active')} />
+        {replayMessages ? 'Hội thoại tại mốc phát lại' : demoMessages ? 'Hội thoại mẫu' : error ? 'Chưa đồng bộ' : 'Đồng bộ từ transcript'}
       </span>
-      {!following && <button type="button" onClick={jumpToLatest}><ArrowDown size={13} />Đến mới nhất</button>}
+      {!following && <button type="button" onClick={jumpToLatest}><ArrowDown size={13} />{replayMessages ? 'Tin cuối ở mốc này' : 'Đến mới nhất'}</button>}
     </div>
     {(error || targetMissing) && <p className="conversation-error" role="status">{error || 'Tin nhắn này không còn trong transcript.'}</p>}
     <div className="conversation-scroll" ref={scroller} onScroll={onScroll} tabIndex={0} aria-label="Tin nhắn trong session">
-      {feed.hasOlder && <button type="button" className="conversation-older" disabled={loadingOlder} onClick={olderMessages}>
+      {(feed.hasOlder || replayMessages?.length > replayLimit) && <button type="button" className="conversation-older" disabled={loadingOlder} onClick={olderMessages}>
         {loadingOlder ? 'Đang tải…' : 'Tải tin nhắn cũ hơn'}
       </button>}
       {messages.length ? messages.map((message) => <Message key={message.id} message={message}
         highlighted={message.id === focusMessage && !latestMode} />) :
-        <div className="conversation-empty"><MessagesSquare size={22} /><p>Tin nhắn và phản hồi sẽ hiện khi Claude ghi vào transcript.</p></div>}
+        <div className="conversation-empty"><MessagesSquare size={22} /><p>{replayMessages
+          ? 'Chưa có tin nhắn tại thời điểm này.' : 'Tin nhắn và phản hồi sẽ hiện khi Claude ghi vào transcript.'}</p></div>}
     </div>
   </section>;
 }

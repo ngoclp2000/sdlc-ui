@@ -1,0 +1,50 @@
+import { activityWindow, agentObservations } from './transcript.mjs';
+import { replayConversation } from './conversation.mjs';
+
+function agentReplay(agent) {
+  const lead = agent.id === 'claude';
+  const starts = (agent.launches || []).map((launch) => ({ time: launch.time, status: 'active' }));
+  const reports = [
+    ...(agent.launches || []).flatMap((launch) => launch.reports || []),
+    ...(agent.reports || []),
+  ].filter((report) => report.status === 'done' || report.status === 'error');
+  const recorded = (agent.log.frames || []).map((frame) => ({
+    ...frame, status: lead && frame.status === 'done' ? 'idle' : frame.status,
+  }));
+  const frames = [...starts, ...recorded, ...reports].sort((a, b) => a.time - b.time);
+  const states = [];
+  let model = '';
+  for (const frame of frames) {
+    model = frame.model || model;
+    const next = { time: frame.time, status: frame.status, model, current: frame.current || null };
+    if (states.at(-1)?.time === frame.time) states[states.length - 1] = next;
+    else states.push(next);
+  }
+  const firstObserved = Math.min(states[0]?.time ?? Infinity, agent.log.events[0]?.time ?? Infinity);
+  return {
+    id: agent.id, name: agent.name, role: agent.role, description: agent.description,
+    startedAt: Number.isFinite(firstObserved) ? firstObserved : agent.startedAt, states,
+  };
+}
+
+export function buildReplay(session, main, children) {
+  const observations = agentObservations(session, main, children, Date.now(), true);
+  const agents = observations.map(agentReplay);
+  const events = observations.flatMap((agent) => agent.log.events.map((event) => ({
+    ...event, id: agent.id + ':' + event.id, agentId: agent.id,
+  }))).sort((a, b) => a.time - b.time);
+  const messages = replayConversation(main);
+  const marks = new Set();
+  for (const agent of agents) {
+    for (const state of agent.states) marks.add(state.time);
+  }
+  for (const event of events) marks.add(event.time);
+  for (const message of messages) {
+    for (const version of message.versions) marks.add(version.time);
+  }
+  const times = [...marks].sort((a, b) => a - b);
+  return {
+    id: session.id, agents, events, messages, times, idleAfter: activityWindow,
+    start: times[0] ?? null, end: times.at(-1) ?? null,
+  };
+}

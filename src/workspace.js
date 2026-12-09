@@ -30,7 +30,7 @@ export function workspaceRoster(agents, selected, now = Date.now(), compact = fa
   const priority = { error: 0, active: 1, idle: 2, done: 3 };
   agents.forEach((agent, index) => {
     const work = workspaceActivity(agent, now);
-    groups[work.zone].push({ ...agent, index, work });
+    groups[work.zone].push({ ...agent, index: agent.colorIndex ?? index, work });
   });
   const visible = [];
   for (const [zone, members] of Object.entries(groups)) {

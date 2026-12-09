@@ -1,9 +1,10 @@
 import { conversationId, latestClaudeReply } from './conversation.mjs';
 
 const launchTools = new Set(['Agent', 'Task']);
-const activityWindow = 90_000;
+export const activityWindow = 90_000;
 const maximumEvents = 120;
 const inspected = new WeakMap();
+const replayInspected = new WeakMap();
 
 export function excerpt(value, length = 180) {
   if (typeof value !== 'string') return '';
@@ -28,12 +29,15 @@ function findAgentId(result, output) {
   return /(?:agentId\s*:\s*|<agent[_-]?id>)([\w-]+)/i.exec(output)?.[1];
 }
 
-function inspectTranscript(records) {
-  if (inspected.has(records)) return inspected.get(records);
+function inspectTranscript(records, replay = false) {
+  const cache = replay ? replayInspected : inspected;
+  if (cache.has(records)) return cache.get(records);
   const events = [];
+  const frames = [];
   const launches = new Map();
   const pendingTools = new Map();
   const notifications = new Map();
+  const notificationHistory = new Map();
   let firstPrompt = '';
   let lastState = null;
   let lastTime = null;
@@ -42,13 +46,22 @@ function inspectTranscript(records) {
   let lastReply = null;
   let completion = null;
 
-  for (const [index, record] of records.entries()) {
+  function capture(time, status = lastState) {
+    if (!replay) return;
+    const current = status === 'active' ? [...pendingTools.values()].at(-1) || null : null;
+    frames.push({ time, status, current, model });
+  }
+
+  const input = replay ? [...records.entries()].sort((a, b) =>
+    (Date.parse(a[1].timestamp) || 0) - (Date.parse(b[1].timestamp) || 0)) : records.entries();
+  for (const [index, record] of input) {
     const message = record.message;
     const time = Date.parse(record.timestamp);
     if (record.type === 'system' && record.subtype === 'turn_duration' && Number.isFinite(time) &&
         lastReply && lastReply.time > (lastError?.time ?? 0) && !pendingTools.size) {
       completion = { ...lastReply, time };
       lastReply = null;
+      capture(time, 'done');
     }
     if (!message || !Number.isFinite(time)) continue;
     if (record.type !== 'assistant' && record.type !== 'user') continue;
@@ -65,6 +78,7 @@ function inspectTranscript(records) {
 
     if (record.type === 'assistant') {
       model = message.model || model;
+      let turnEnded = false;
       if (record.isApiErrorMessage) event('error', 'Lỗi Claude', excerpt(body) || 'Claude Code trả về lỗi');
       else if (body.trim() && !record.isSidechain && !record.isMeta) {
         event('message', 'Phản hồi của agent', excerpt(body));
@@ -73,6 +87,7 @@ function inspectTranscript(records) {
       if (message.stop_reason === 'end_turn' && !record.isApiErrorMessage && !record.isSidechain && !record.isMeta) {
         completion = { ...(lastReply || {}), time };
         lastReply = null;
+        turnEnded = true;
       }
       for (const [partIndex, part] of parts.entries()) {
         if (part?.type !== 'tool_use' || typeof part.name !== 'string') continue;
@@ -84,12 +99,15 @@ function inspectTranscript(records) {
           launches.set(part.id, {
             toolId: part.id, time, type: input.subagent_type || 'general-purpose',
             name: input.name, description: excerpt(input.description || input.prompt),
-            prompt: excerpt(input.prompt), background: input.run_in_background === true,
+            prompt: excerpt(input.prompt), background: input.run_in_background === true, ...(replay ? { reports: [] } : {}),
           });
         }
       }
       if (body || parts.length) {
         lastState = message.stop_reason && message.stop_reason !== 'tool_use' ? 'idle' : 'active';
+      }
+      if (body || parts.length || turnEnded || record.isApiErrorMessage) {
+        capture(time, record.isApiErrorMessage ? 'error' : turnEnded ? 'done' : lastState);
       }
       continue;
     }
@@ -112,8 +130,10 @@ function inspectTranscript(records) {
         if (launch.status !== 'active') {
           launch.outcome = { kind: launch.status, time, detail: launch.status === 'error' ? excerpt(output) || entry.detail : entry.detail };
         }
+        if (replay) launch.reports.push({ time, status: launch.status });
       }
       lastState = 'active';
+      capture(time, part.is_error ? 'error' : 'active');
     }
 
     if (body.includes('<task-notification>')) {
@@ -129,8 +149,16 @@ function inspectTranscript(records) {
           launch.status = outcome;
           launch.outcome = report;
           launch.agentId ||= taskId;
+          if (replay) launch.reports.push({ time, status: outcome });
         }
-        if (taskId) notifications.set(taskId, report);
+        if (taskId) {
+          notifications.set(taskId, report);
+          if (replay) {
+            const list = notificationHistory.get(taskId) || [];
+            list.push({ time, status: outcome });
+            notificationHistory.set(taskId, list);
+          }
+        }
         event(outcome === 'error' ? 'error' : 'result', 'Thông báo tác vụ', detail);
       }
     } else if (body && !record.isMeta && !/^<(?:local-command|command-|system-reminder)/.test(body.trim())) {
@@ -138,6 +166,7 @@ function inspectTranscript(records) {
       event('prompt', 'Yêu cầu trong session', excerpt(body));
       lastReply = null;
       lastState = 'active';
+      capture(time);
     }
   }
 
@@ -150,10 +179,11 @@ function inspectTranscript(records) {
   }
   const snapshot = {
     firstPrompt, lastState, lastTime, model, launches: [...launches.values()], notifications, lastError, completion,
-    events: events.sort((a, b) => b.time - a.time).slice(0, maximumEvents),
+    events: replay ? events : events.sort((a, b) => b.time - a.time).slice(0, maximumEvents),
     pending: [...pendingTools.values()].at(-1),
+    ...(replay ? { frames, notificationHistory } : {}),
   };
-  if (Object.isFrozen(records)) inspected.set(records, snapshot);
+  if (Object.isFrozen(records)) cache.set(records, snapshot);
   return snapshot;
 }
 
@@ -170,8 +200,8 @@ function describeAgent(id, name, role, description, log, status, startedAt) {
   };
 }
 
-function agentObservations(session, main, children, now) {
-  const parent = inspectTranscript(main);
+export function agentObservations(session, main, children, now, replay = false) {
+  const parent = inspectTranscript(main, replay);
   const launches = [...parent.launches];
   const agents = [{
     id: 'claude', name: 'Claude', role: 'Agent chính', description: parent.firstPrompt,
@@ -179,7 +209,7 @@ function agentObservations(session, main, children, now) {
   }];
 
   for (const child of children) {
-    const log = inspectTranscript(child.records);
+    const log = inspectTranscript(child.records, replay);
     const explicit = launches.filter((item) => item.agentId === child.id);
     const plausible = launches.filter((item) => !item.agentId &&
       ((child.meta.description && item.description === child.meta.description) ||
@@ -197,16 +227,29 @@ function agentObservations(session, main, children, now) {
       name: launch?.name || child.meta.name || (role === 'Subagent' ? 'Agent ' + child.id.slice(0, 7) : role),
       role, description: child.meta.description || launch?.description || log.firstPrompt,
       log, status, outcome, startedAt: launch?.time || child.createdAt,
+      ...(replay ? {
+        launches: explicit.length ? explicit : launch ? [launch] : [],
+        reports: parent.notificationHistory.get(child.id) || [],
+      } : {}),
     });
   }
 
-  for (const launch of new Map(launches.map((item) => [item.agentId || item.toolId, item])).values()) {
+  const grouped = new Map();
+  for (const launch of launches) {
+    const id = launch.agentId || launch.toolId;
+    const group = grouped.get(id) || [];
+    group.push(launch);
+    grouped.set(id, group);
+  }
+  for (const group of grouped.values()) {
+    const launch = group.at(-1);
     const recent = now - launch.time < activityWindow;
     const status = launch.outcome?.kind || (recent ? 'active' : 'idle');
     agents.push({
       id: launch.agentId || launch.toolId, name: launch.name || launch.type, role: launch.type,
       description: launch.description, log: { model: '', events: [] }, status,
       outcome: launch.outcome, startedAt: launch.time,
+      ...(replay ? { launches: group, reports: parent.notificationHistory.get(launch.agentId) || [] } : {}),
     });
   }
   return agents;

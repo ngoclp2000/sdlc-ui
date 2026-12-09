@@ -78,17 +78,17 @@ function animateRobot(unit, active, working, focused, ms, delta, reduced) {
   selectionRing.visible = focused;
 }
 
-export default function Scene({ agents, selected, onSelect, openDirectory }) {
+export default function Scene({ agents, selected, onSelect, openDirectory, asOf = Date.now(), snapPositions = false }) {
   const mount = useRef(null);
   const labels = useRef(new Map());
   const controlsRef = useRef(null);
   const [unavailable, setUnavailable] = useState(false);
   const [compact, setCompact] = useState(false);
   const [cameraMode, setCameraMode] = useState(null);
-  const { visible: roster, counts } = workspaceRoster(agents, selected, Date.now(), compact);
+  const { visible: roster, counts } = workspaceRoster(agents, selected, asOf, compact);
   const state = useRef(null);
   const focusZone = (id) => setCameraMode(cameraMode === id ? null : id);
-  state.current = { roster, selected, onSelect, cameraMode, focusZone };
+  state.current = { roster, selected, onSelect, cameraMode, focusZone, snapPositions };
   const reset = () => {
     setCameraMode(null);
     controlsRef.current?.reset();
@@ -256,7 +256,7 @@ export default function Scene({ agents, selected, onSelect, openDirectory }) {
       const reduced = motion.matches;
       if (renderedRoster !== data.roster) reconcile(data.roster);
       for (const [id, unit] of units) {
-        animateRobot(unit, unit.active, unit.working, data.selected === id, ms, delta, reduced);
+        animateRobot(unit, unit.active, unit.working, data.selected === id, ms, delta, reduced || data.snapPositions);
       }
 
       const tracking = data.cameraMode === 'agent' ? units.get(data.selected) : null;

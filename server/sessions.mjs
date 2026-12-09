@@ -5,6 +5,7 @@ import { basename, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { attentionWindow, buildSession, excerpt, sessionAttention } from './transcript.mjs';
 import { conversationPage, firstConversationPrompt } from './conversation.mjs';
+import { buildReplay } from './replay.mjs';
 
 const maxCacheBytes = 64 * 1024 * 1024;
 const maxCachedFiles = 512;
@@ -275,6 +276,12 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
   }
 
   return {
+    async replay(id) {
+      const session = await find(id);
+      if (!session) return null;
+      const { main, children } = await loadTranscript(session, await agentFiles(session));
+      return buildReplay(session, main, children);
+    },
     async conversation(id, cursor) {
       const session = await find(id);
       return session ? conversationPage(await readTranscript(session.path), cursor) : null;
