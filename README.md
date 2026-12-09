@@ -2,6 +2,20 @@
 
 Orbit quan sát một session Claude Code trên máy cục bộ. Trong không gian làm việc 3D, Claude và các subagent di chuyển giữa khu đọc mã, chỉnh sửa, terminal, điều phối và khu nghỉ theo hoạt động ghi trong log. Chọn một agent để xem nhiệm vụ, công cụ đang gọi và các sự kiện gần nhất. Có thể xoay, thu phóng, chọn một khu hoặc bật camera theo dõi agent đã chọn. Mỗi khu hiển thị tổng số agent. Khi session đông, bản đồ hiển thị các agent đại diện và ưu tiên agent đang được chọn. Dùng **Danh sách** để tìm theo tên, vai trò hoặc ID và lọc theo khu hoặc trạng thái.
 
+## Ứng dụng desktop
+
+Mở lần chạy thành công của [Build Orbit desktop](https://github.com/ngoclp2000/sdlc-ui/actions/workflows/desktop.yml). Trong **Artifacts**, tải gói phù hợp và giải nén tệp tải về.
+
+| Hệ điều hành | Gói |
+| --- | --- |
+| Windows x64 | `.exe` |
+| macOS | `.dmg` cho Apple Silicon hoặc Intel |
+| Linux x64 | `.AppImage` |
+
+App đã chứa Electron. Khi mở lần đầu, **Tổng quan workspace** tự quét các session của tài khoản đang chạy app. Chọn session theo tiêu đề, project hoặc ID để vào màn hình theo dõi. Orbit đọc log cục bộ bằng giao thức nội bộ của app.
+
+Các gói của workflow dùng để thử nghiệm. Bản Windows chưa có chữ ký nhà phát hành và bản macOS chưa được Apple notarize. Trên Linux, cấp quyền thực thi cho tệp AppImage trước khi mở.
+
 ## Theo dõi hội thoại
 
 Mở **Hội thoại** cạnh bản đồ để đọc tin nhắn của bạn và phản hồi của Claude trong session đang chọn. Có thể mở rộng bảng, tải tin nhắn cũ, sao chép khối mã và quay về tin nhắn mới nhất. Nội dung cập nhật khoảng mỗi hai giây theo những gì Claude đã ghi xuống transcript.
@@ -17,9 +31,9 @@ npm ci
 npm run dev
 ```
 
-Mở [http://127.0.0.1:3000](http://127.0.0.1:3000). Mở Claude Code và gửi một yêu cầu để tạo transcript, rồi chọn session trong Orbit. Lần đầu mở, Orbit chọn session mới nhất và giữ lựa chọn đó khi có session khác xuất hiện. Có thể mở lại một session đã ghi hoặc chọn **Dữ liệu mẫu**, với hai kịch bản 5 và 96 agent.
+Mở [http://127.0.0.1:3000](http://127.0.0.1:3000). Mở Claude Code và gửi một yêu cầu để tạo transcript, rồi chọn session từ **Tổng quan workspace**. Có thể mở lại một session đã ghi hoặc chọn **Xem demo**, với hai kịch bản 5 và 96 agent.
 
-Để chạy bản build, dùng `npm run build` rồi `npm start`. Chạy kiểm thử đọc transcript bằng `npm test`.
+Để chạy bản web đã build, dùng `npm run build` rồi `npm start`. Với mã nguồn desktop, `npm run desktop` chạy app và `npm run package` tạo gói cho nền tảng hiện tại trong `release/`. Chạy kiểm thử đọc transcript bằng `npm test`.
 
 Nếu Claude Code dùng thư mục cấu hình riêng, đặt cùng biến `CLAUDE_CONFIG_DIR` trước khi chạy Orbit.
 

@@ -8,6 +8,23 @@ function textBlocks(content) {
   return content.filter((part) => part?.type === 'text' && typeof part.text === 'string').map((part) => part.text);
 }
 
+function visibleBlocks(event) {
+  const { type, message } = event;
+  if (!message || event.isSidechain || event.isMeta || (type !== 'user' && type !== 'assistant')) return [];
+  return textBlocks(message.content).map((text) => (
+    type === 'user' ? text.replace(/<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/gi, '') : text
+  )).filter((text) => text.trim() && (type !== 'user' || !metadata.test(text.trimStart())));
+}
+
+export function firstConversationPrompt(records) {
+  for (const event of records) {
+    if (event.type !== 'user') continue;
+    const blocks = visibleBlocks(event);
+    if (blocks.length) return blocks.join('\n\n');
+  }
+  return '';
+}
+
 function mergeBlocks(target, blocks) {
   for (const block of blocks) {
     const matching = target.findIndex((seen) => seen.startsWith(block) || block.startsWith(seen));
@@ -22,12 +39,9 @@ function conversation(records) {
   const entries = new Map();
   for (const [index, event] of records.entries()) {
     const { type, message } = event;
-    if (!message || event.isSidechain || event.isMeta || (type !== 'user' && type !== 'assistant')) continue;
     const time = Date.parse(event.timestamp);
     if (!Number.isFinite(time)) continue;
-    const blocks = textBlocks(message.content).map((text) => (
-      type === 'user' ? text.replace(/<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/gi, '') : text
-    )).filter((text) => text.trim() && (type !== 'user' || !metadata.test(text.trimStart())));
+    const blocks = visibleBlocks(event);
     if (!blocks.length) continue;
     const key = type === 'assistant' && message.id ? message.id : event.uuid || index;
     const id = type + ':' + key;

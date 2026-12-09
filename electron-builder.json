@@ -1,0 +1,18 @@
+{
+  "appId": "com.ngoclp2000.orbit-sdlc",
+  "productName": "Orbit SDLC",
+  "artifactName": "Orbit-SDLC-${version}-${os}-${arch}.${ext}",
+  "directories": { "output": "release", "buildResources": "build" },
+  "files": [
+    "dist/**/*",
+    "desktop/**/*",
+    "server/**/*.mjs",
+    "!server/**/*.test.mjs",
+    "build/icon.png",
+    "package.json"
+  ],
+  "npmRebuild": false,
+  "mac": { "target": "dmg", "category": "public.app-category.developer-tools", "identity": "-", "notarize": false },
+  "win": { "target": "nsis" },
+  "linux": { "target": "AppImage", "category": "Development", "syncDesktopName": true }
+}

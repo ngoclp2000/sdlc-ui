@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
-  CircleDot, Clock3, Code2, Folder, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
+  CircleDot, Clock3, Code2, Folder, LayoutDashboard, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
   Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, X,
 } from 'lucide-react';
 import '@fontsource/be-vietnam-pro/latin-400.css';
@@ -17,6 +17,7 @@ import '@fontsource-variable/space-grotesk';
 import { advanceDemo, agentColor, createDemo, demoLength, statusLabels } from './model';
 import { workspaceActivity, zones } from './workspace';
 import { getJson } from './api';
+import Overview from './Overview.jsx';
 import './style.css';
 
 const Scene = lazy(() => import('./Scene.jsx'));
@@ -42,7 +43,7 @@ function useSessions(id, refresh, eventAgent) {
         const payload = await getJson('/api/sessions', controller.signal);
         if (controller.signal.aborted) return;
         setCatalog({ ...payload, ready: true });
-        const selected = id && id !== 'demo' ? id : !id ? payload.sessions[0]?.id : null;
+        const selected = id && id !== 'demo' ? id : null;
         if (selected) {
           const query = eventAgent === 'all' ? '' : '?agent=' + encodeURIComponent(eventAgent);
           const next = await getJson('/api/sessions/' + selected + query, controller.signal);
@@ -223,9 +224,13 @@ function Timeline({ session, filter, setFilter, select }) {
   </section>;
 }
 
-function App() {
+function routeSession() {
   const params = new URLSearchParams(window.location.search);
-  const [chosen, setChosen] = useState(params.has('demo') ? 'demo' : params.get('session') || '');
+  return params.has('demo') ? 'demo' : params.get('session') || '';
+}
+
+function App() {
+  const [chosen, setChosen] = useState(routeSession);
   const [sample, setSample] = useState(createDemo);
   const [sampleSize, setSampleSize] = useState(5);
   const [demoStep, setDemoStep] = useState(0);
@@ -240,11 +245,26 @@ function App() {
   const [filter, setFilter] = useState('all');
   const [source, setSource] = useState(false);
   const live = useSessions(chosen, refresh, filter);
-  const demo = chosen === 'demo' || live.demoOnly;
-  const latestId = live.sessions[0]?.id;
+  const demo = chosen === 'demo';
+  const overview = !chosen;
+
+  function applyRoute(id) {
+    setChosen(id);
+    setSelected('claude');
+    setFilter('all');
+    setDirectoryZone('all');
+    setView('map');
+    setSection('session');
+    setPane('agent');
+    setExpanded(false);
+    window.scrollTo(0, 0);
+  }
+
   useEffect(() => {
-    if (!chosen && !demo && latestId) setChosen(latestId);
-  }, [chosen, demo, latestId]);
+    const onHistory = () => applyRoute(routeSession());
+    window.addEventListener('popstate', onHistory);
+    return () => window.removeEventListener('popstate', onHistory);
+  }, []);
   const demoFinished = demoStep === demoLength;
   useEffect(() => {
     if (!demo || !demoPlaying || demoFinished) return;
@@ -273,7 +293,7 @@ function App() {
     setFilter('all');
     setDirectoryZone('all');
   };
-  const session = demo ? sample : live.detail?.id === (chosen || live.sessions[0]?.id) ? live.detail : null;
+  const session = demo ? sample : chosen && live.detail?.id === chosen ? live.detail : null;
   const selectedIndex = session ? Math.max(0, session.agents.findIndex((agent) => agent.id === selected)) : 0;
   const agent = session?.agents[selectedIndex];
   const filtered = session?.agents.some((item) => item.id === filter) ? filter : 'all';
@@ -281,16 +301,14 @@ function App() {
   const active = session?.agents.filter((item) => item.status === 'active').length || 0;
   const done = subagents.filter((item) => item.status === 'done').length;
   const choose = (id) => {
-    setChosen(id);
-    setSelected('claude');
-    setFilter('all');
-    setDirectoryZone('all');
+    if (chosen === id) return;
     const url = new URL(window.location.href);
     url.searchParams.delete('demo');
     url.searchParams.delete('session');
     if (id === 'demo') url.searchParams.set('demo', '1');
     else if (id) url.searchParams.set('session', id);
-    window.history.replaceState(null, '', url);
+    window.history.pushState(null, '', url);
+    applyRoute(id);
   };
   const go = (destination) => {
     setSection(destination === 'hoat-dong' ? 'activity' : destination === 'hoi-thoai' ? 'conversation' : 'session');
@@ -310,13 +328,16 @@ function App() {
 
   return <div className="shell">
     <aside className="sidebar">
-      <button className="brand" onClick={() => go('session')} aria-label="Orbit, tổng quan session">
+      <button className="brand" onClick={() => choose('')} aria-label="Orbit, tổng quan workspace">
         <span className="brand-mark"><Orbit size={23} strokeWidth={2.35} /></span>
         <span><strong>Orbit<span>.</span></strong><small>SDLC Console</small></span>
       </button>
       <nav aria-label="Điều hướng chính">
         <p className="nav-label">WORKSPACE</p>
-        <button className={'nav-item' + (section === 'session' ? ' active' : '')} onClick={() => go('session')}>
+        <button className={'nav-item' + (overview ? ' active' : '')} onClick={() => choose('')}>
+          <LayoutDashboard size={17} /><span>Tổng quan</span>
+        </button>
+        <button className={'nav-item' + (!overview && section === 'session' ? ' active' : '')} disabled={!session} onClick={() => go('session')}>
           <Network size={17} /><span>Không gian làm việc</span>
         </button>
         <button className={'nav-item' + (section === 'conversation' ? ' active' : '')} disabled={!session} onClick={() => go('hoi-thoai')}>
@@ -335,13 +356,18 @@ function App() {
 
     <div className="workspace">
       <header className="topbar">
-        <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>Claude Code</strong></div>
+        <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>{overview ? 'Tổng quan' : 'Claude Code'}</strong></div>
         <div className="topbar-right">
           <span className={'connection' + (demo ? ' demo' : '')}><i />{demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>
           {!demo && <button type="button" className="icon-button refresh" title="Làm mới session" aria-label="Làm mới session" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
         </div>
       </header>
       <main className="content" id="session" tabIndex={-1}>
+        {overview ? <>
+          {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
+          <Overview catalog={live} demo={sample} open={choose} reload={() => setRefresh(refresh + 1)} />
+        </> : <>
+        <button type="button" className="return-local session-back" onClick={() => choose('')}><ArrowLeft size={14} />Tổng quan workspace</button>
         <div className="page-heading">
           <div>
             <div className="run-code"><Radio size={14} /> {session ? 'SESSION / ' + session.sessionId.slice(0, 8).toUpperCase() : 'CLAUDE CODE'}</div>
@@ -364,10 +390,10 @@ function App() {
             </button>}
             {!live.demoOnly && <label className="select-wrap session-picker">
               <Folder size={16} />
-              <select aria-label="Chọn session" value={chosen || live.sessions[0]?.id || ''} onChange={(event) => choose(event.target.value)}>
-                {!live.sessions.length && <option value="">Session cục bộ</option>}
+              <select aria-label="Chọn session" value={chosen} onChange={(event) => choose(event.target.value)}>
+                <option value="">Tổng quan workspace</option>
                 {chosen && chosen !== 'demo' && !live.sessions.some((item) => item.id === chosen) && <option value={chosen}>Session đã chọn</option>}
-                {live.sessions.map((item) => <option key={item.id} value={item.id}>{item.project} · {item.sessionId.slice(0, 8)}</option>)}
+                {live.sessions.map((item) => <option key={item.id} value={item.id}>{item.title || item.project} · {item.sessionId.slice(0, 8)}</option>)}
                 <option value="demo">Dữ liệu mẫu</option>
               </select>
               <ChevronDown size={15} />
@@ -432,7 +458,7 @@ function App() {
             <button className="button secondary" onClick={() => choose('demo')}>Xem dữ liệu mẫu <ArrowUpRight size={16} /></button>
           </div>
         </section>}
-        {demo && !live.demoOnly && <button className="return-local" onClick={() => choose('')}><ArrowLeft size={14} />Quay về session cục bộ</button>}
+        </>}
       </main>
     </div>
     {source && <SourceDialog close={() => setSource(false)} demoOnly={live.demoOnly} demo={demo} choose={choose} />}

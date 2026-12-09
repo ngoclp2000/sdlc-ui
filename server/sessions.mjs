@@ -4,10 +4,11 @@ import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { buildSession, excerpt } from './transcript.mjs';
-import { conversationPage } from './conversation.mjs';
+import { conversationPage, firstConversationPrompt } from './conversation.mjs';
 
 const maxCacheBytes = 64 * 1024 * 1024;
 const maxCachedFiles = 512;
+const previewBytes = 32 * 1024;
 const sessionFile = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.jsonl$/i;
 
 async function entries(path) {
@@ -28,6 +29,41 @@ function json(line) {
   }
 }
 
+function titleFrom(records) {
+  return records.findLast((item) => item.customTitle)?.customTitle ||
+    records.findLast((item) => item.type === 'summary' && item.summary)?.summary;
+}
+
+function projectFrom(records) {
+  const cwd = records.find((item) => typeof item.cwd === 'string')?.cwd;
+  return cwd?.split(/[/\\]/).filter(Boolean).at(-1);
+}
+
+async function readPreview(path, size) {
+  const handle = await open(path, 'r');
+  try {
+    async function readWindow(start, length, trimHead, trimTail) {
+      const buffer = Buffer.alloc(length);
+      const { bytesRead } = await handle.read(buffer, 0, length, start);
+      const lines = buffer.toString('utf8', 0, bytesRead).split('\n');
+      if (trimHead) lines.shift();
+      if (trimTail) lines.pop();
+      return lines.map(json).filter(Boolean);
+    }
+    const header = await readWindow(0, Math.min(size, previewBytes), false, size > previewBytes);
+    const offset = Math.max(0, size - previewBytes);
+    const tail = offset ? await readWindow(offset, size - offset, true, false) : [];
+    const prompt = firstConversationPrompt(header);
+    return {
+      project: projectFrom(header) || projectFrom(tail),
+      title: excerpt(titleFrom(tail) || titleFrom(header) || prompt, 100),
+      preview: excerpt(prompt, 170),
+    };
+  } finally {
+    await handle.close();
+  }
+}
+
 export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')) {
   const projectsDir = resolve(configDir, 'projects');
   const transcripts = new Map();
@@ -35,6 +71,7 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
   let cacheBytes = 0;
   let catalog;
   let catalogAt = 0;
+  let previews = new Map();
 
   function readTranscript(file) {
     if (!pending.has(file)) {
@@ -103,6 +140,7 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
 
   async function scan() {
     const items = [];
+    const freshPreviews = new Map();
     for (const project of await entries(projectsDir)) {
       if (!project.isDirectory()) continue;
       const folder = join(projectsDir, project.name);
@@ -116,15 +154,28 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
           if (!info?.size) return null;
           const sessionId = basename(file.name, '.jsonl');
           const id = createHash('sha256').update(project.name + '/' + sessionId).digest('hex').slice(0, 20);
+          let heading = previews.get(path);
+          if (!heading || heading.mtime !== info.mtimeMs || heading.size !== info.size) {
+            const data = await readPreview(path, info.size).catch((error) => {
+              if (!['ENOENT', 'EACCES', 'EPERM', 'EBUSY'].includes(error.code)) throw error;
+              return {};
+            });
+            heading = { mtime: info.mtimeMs, size: info.size, data };
+          }
+          freshPreviews.set(path, heading);
           return {
             id, path, folder, sessionId,
-            project: project.name.split('-').filter(Boolean).slice(-2).join('-') || project.name,
+            projectKey: project.name,
+            project: heading.data.project || project.name.split('-').filter(Boolean).slice(-2).join('-') || project.name,
+            title: heading.data.title || '',
+            preview: heading.data.preview || '',
             updatedAt: info.mtimeMs, createdAt: info.birthtimeMs || info.mtimeMs,
           };
         }));
         items.push(...batch.filter(Boolean));
       }
     }
+    previews = freshPreviews;
     return items.sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
@@ -180,13 +231,10 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
         }));
         children.push(...batch.filter(Boolean));
       }
-      const workdir = main.find((item) => typeof item.cwd === 'string')?.cwd;
-      const title = main.findLast((item) => item.customTitle)?.customTitle ||
-        main.findLast((item) => item.type === 'summary' && item.summary)?.summary;
       return buildSession({
         ...summary(session),
-        project: workdir?.split(/[/\\]/).filter(Boolean).at(-1) || session.project,
-        title: excerpt(title),
+        project: projectFrom(main) || session.project,
+        title: excerpt(titleFrom(main) || session.title, 100),
         updatedAt: (await stat(session.path)).mtimeMs,
       }, main, children.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)));
     },

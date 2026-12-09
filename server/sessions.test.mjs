@@ -35,6 +35,11 @@ test('discovers only a selected Claude session and adds a child as its log appea
   const sessions = await store.list();
   assert.equal(sessions.length, 2);
   const { id } = sessions.find((session) => session.sessionId === sessionId);
+  const heading = sessions.find((session) => session.id === id);
+  assert.equal(heading.project, 'auth-service');
+  assert.equal(heading.title, 'Implement login');
+  assert.equal(heading.preview, 'Implement login');
+  assert.equal(heading.projectKey, '-projects-auth-service');
   assert.deepEqual((await store.get(id)).agents.map((agent) => agent.id), ['claude']);
 
   const launch = assistant([tool('use_1', 'Agent', {

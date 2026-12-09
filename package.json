@@ -1,7 +1,7 @@
 {
   "name": "sdlc-ui",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,22 +10,27 @@
     "start": "vite preview --strictPort",
     "test": "node --test",
     "demo": "vite --mode orbit-demo",
-    "preview:demo": "vite preview --mode orbit-demo"
+    "preview:demo": "vite preview --mode orbit-demo",
+    "desktop": "npm run build && electron .",
+    "package": "npm run build && electron-builder --publish never"
   },
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": ">=22.12.0"
   },
-  "dependencies": {
+  "devDependencies": {
     "@fontsource-variable/space-grotesk": "^5.2.10",
     "@fontsource/be-vietnam-pro": "^5.3.1",
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "three": "^0.183.0"
-  },
-  "devDependencies": {
+    "three": "^0.183.0",
     "vite": "^7.1.0"
-  }
+  },
+  "description": "Orbit watches local Claude Code sessions.",
+  "main": "desktop/main.mjs",
+  "desktopName": "com.ngoclp2000.orbit-sdlc.desktop"
 }
