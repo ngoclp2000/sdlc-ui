@@ -1,3 +1,5 @@
+import { conversationId, latestClaudeReply } from './conversation.mjs';
+
 const launchTools = new Set(['Agent', 'Task']);
 const activityWindow = 90_000;
 const maximumEvents = 120;
@@ -36,10 +38,18 @@ function inspectTranscript(records) {
   let lastState = null;
   let lastTime = null;
   let model = '';
+  let lastError = null;
+  let lastReply = null;
+  let completion = null;
 
   for (const [index, record] of records.entries()) {
     const message = record.message;
     const time = Date.parse(record.timestamp);
+    if (record.type === 'system' && record.subtype === 'turn_duration' && Number.isFinite(time) &&
+        lastReply && lastReply.time > (lastError?.time ?? 0) && !pendingTools.size) {
+      completion = { ...lastReply, time };
+      lastReply = null;
+    }
     if (!message || !Number.isFinite(time)) continue;
     if (record.type !== 'assistant' && record.type !== 'user') continue;
     lastTime = Math.max(lastTime ?? 0, time);
@@ -47,12 +57,23 @@ function inspectTranscript(records) {
     const parts = Array.isArray(content) ? content : [];
     const body = textContent(content);
     const event = (kind, title, detail, suffix = '') => {
-      events.push({ id: (record.uuid || index) + suffix, time, kind, title, detail });
+      const entry = { id: (record.uuid || index) + suffix, time, kind, title, detail };
+      events.push(entry);
+      if (kind === 'error' && (!lastError || time >= lastError.time)) lastError = entry;
+      return entry;
     };
 
     if (record.type === 'assistant') {
       model = message.model || model;
-      if (body) event('message', 'Phản hồi của agent', excerpt(body));
+      if (record.isApiErrorMessage) event('error', 'Lỗi Claude', excerpt(body) || 'Claude Code trả về lỗi');
+      else if (body.trim() && !record.isSidechain && !record.isMeta) {
+        event('message', 'Phản hồi của agent', excerpt(body));
+        lastReply = { time, messageId: conversationId(record, index), detail: excerpt(body, 120) };
+      }
+      if (message.stop_reason === 'end_turn' && !record.isApiErrorMessage && !record.isSidechain && !record.isMeta) {
+        completion = { ...(lastReply || {}), time };
+        lastReply = null;
+      }
       for (const [partIndex, part] of parts.entries()) {
         if (part?.type !== 'tool_use' || typeof part.name !== 'string') continue;
         const detail = toolDetail(part.name, part.input || {});
@@ -79,16 +100,19 @@ function inspectTranscript(records) {
       const output = textContent(part.content);
       const launch = launches.get(part.tool_use_id);
       pendingTools.delete(part.tool_use_id);
+      const entry = event(part.is_error ? 'error' : 'result', tool?.name || 'Công cụ',
+        part.is_error ? excerpt(output) || 'Công cụ trả về lỗi' : tool?.detail || 'Đã trả kết quả', '-' + partIndex);
       if (launch) {
         const result = record.toolUseResult;
-        launch.agentId = findAgentId(result, output);
+        launch.agentId = findAgentId(result, output) || launch.agentId;
         const running = launch.background || /async_launched|running|in_progress/.test(result?.status || '') ||
           /(?:running in background|launched asynchronously)/i.test(output);
         const reported = result?.status;
         launch.status = part.is_error || reported === 'failed' ? 'error' : reported === 'completed' || !running ? 'done' : 'active';
+        if (launch.status !== 'active') {
+          launch.outcome = { kind: launch.status, time, detail: launch.status === 'error' ? excerpt(output) || entry.detail : entry.detail };
+        }
       }
-      event(part.is_error ? 'error' : 'result', tool?.name || 'Công cụ',
-        part.is_error ? excerpt(output) || 'Công cụ trả về lỗi' : tool?.detail || 'Đã trả kết quả', '-' + partIndex);
       lastState = 'active';
     }
 
@@ -98,23 +122,34 @@ function inspectTranscript(records) {
       const status = /<status>([^<]+)<\/status>/.exec(body)?.[1];
       const outcome = status === 'completed' ? 'done' : ['failed', 'error', 'killed', 'cancelled', 'canceled', 'stopped'].includes(status) ? 'error' : null;
       if (outcome) {
-        if (toolId && launches.has(toolId)) launches.get(toolId).status = outcome;
-        if (taskId) notifications.set(taskId, outcome);
-        event(outcome === 'error' ? 'error' : 'result', 'Thông báo tác vụ',
-          excerpt(/<summary>([^<]+)<\/summary>/.exec(body)?.[1]) || status);
+        const detail = excerpt(/<summary>([^<]+)<\/summary>/.exec(body)?.[1]) || status;
+        const report = { kind: outcome, time, detail };
+        const launch = launches.get(toolId);
+        if (launch) {
+          launch.status = outcome;
+          launch.outcome = report;
+          launch.agentId ||= taskId;
+        }
+        if (taskId) notifications.set(taskId, report);
+        event(outcome === 'error' ? 'error' : 'result', 'Thông báo tác vụ', detail);
       }
     } else if (body && !record.isMeta && !/^<(?:local-command|command-|system-reminder)/.test(body.trim())) {
       firstPrompt ||= excerpt(body);
       event('prompt', 'Yêu cầu trong session', excerpt(body));
+      lastReply = null;
       lastState = 'active';
     }
   }
 
   for (const launch of launches.values()) {
-    launch.status = notifications.get(launch.agentId) || launch.status;
+    const report = notifications.get(launch.agentId);
+    if (report && (!launch.outcome || report.time >= launch.outcome.time)) {
+      launch.status = report.kind;
+      launch.outcome = report;
+    }
   }
   const snapshot = {
-    firstPrompt, lastState, lastTime, model, launches: [...launches.values()], notifications,
+    firstPrompt, lastState, lastTime, model, launches: [...launches.values()], notifications, lastError, completion,
     events: events.sort((a, b) => b.time - a.time).slice(0, maximumEvents),
     pending: [...pendingTools.values()].at(-1),
   };
@@ -135,11 +170,13 @@ function describeAgent(id, name, role, description, log, status, startedAt) {
   };
 }
 
-export function buildSession(session, main, children, now = Date.now()) {
+function agentObservations(session, main, children, now) {
   const parent = inspectTranscript(main);
   const launches = [...parent.launches];
-  const agents = [describeAgent('claude', 'Claude', 'Agent chính',
-    parent.firstPrompt, parent, observedStatus(parent, now), session.createdAt)];
+  const agents = [{
+    id: 'claude', name: 'Claude', role: 'Agent chính', description: parent.firstPrompt,
+    log: parent, status: observedStatus(parent, now), startedAt: session.createdAt,
+  }];
 
   for (const child of children) {
     const log = inspectTranscript(child.records);
@@ -152,21 +189,60 @@ export function buildSession(session, main, children, now = Date.now()) {
       launches.splice(launches.indexOf(match), 1);
     }
     const role = child.meta.agentType || launch?.type || 'Subagent';
-    const reported = parent.notifications.get(child.id) || launch?.status;
-    const inferred = observedStatus(log, now);
-    const status = reported === 'done' || reported === 'error' ? reported : inferred;
-    agents.push(describeAgent(child.id, launch?.name || child.meta.name || (role === 'Subagent' ? 'Agent ' + child.id.slice(0, 7) : role),
-      role, child.meta.description || launch?.description || log.firstPrompt, log, status,
-      launch?.time || child.createdAt));
+    const report = parent.notifications.get(child.id);
+    const outcome = report && (!launch?.outcome || report.time >= launch.outcome.time) ? report : launch?.outcome;
+    const status = outcome?.kind || observedStatus(log, now);
+    agents.push({
+      id: child.id,
+      name: launch?.name || child.meta.name || (role === 'Subagent' ? 'Agent ' + child.id.slice(0, 7) : role),
+      role, description: child.meta.description || launch?.description || log.firstPrompt,
+      log, status, outcome, startedAt: launch?.time || child.createdAt,
+    });
   }
 
   for (const launch of new Map(launches.map((item) => [item.agentId || item.toolId, item])).values()) {
     const recent = now - launch.time < activityWindow;
-    const status = ['done', 'error'].includes(launch.status) ? launch.status : recent ? 'active' : 'idle';
-    agents.push(describeAgent(launch.agentId || launch.toolId, launch.name || launch.type,
-      launch.type, launch.description, { model: '', events: [] }, status, launch.time));
+    const status = launch.outcome?.kind || (recent ? 'active' : 'idle');
+    agents.push({
+      id: launch.agentId || launch.toolId, name: launch.name || launch.type, role: launch.type,
+      description: launch.description, log: { model: '', events: [] }, status,
+      outcome: launch.outcome, startedAt: launch.time,
+    });
+  }
+  return agents;
+}
+
+export const attentionWindow = 24 * 60 * 60 * 1_000;
+
+export function sessionAttention(session, main, children, now = Date.now()) {
+  const notices = new Map();
+  function add(kind, event, agent, messageId, revision) {
+    if (!event || event.time < now - attentionWindow || event.time > now + 60_000) return;
+    if (notices.get(kind)?.time > event.time) return;
+    notices.set(kind, {
+      kind, time: event.time, detail: excerpt(event.detail, 120),
+      agentId: agent.id, agentName: agent.name, messageId, revision,
+    });
   }
 
+  const agents = agentObservations(session, main, children, now);
+  const lead = agents[0];
+  const reply = latestClaudeReply(main);
+  if (reply) add('reply', { time: reply.updatedAt, detail: reply.text }, lead, reply.id, reply.revision);
+  for (const agent of agents) {
+    add('error', agent.log.lastError, agent);
+    if (agent.outcome) add(agent.outcome.kind, agent.outcome, agent);
+    // Claude Code may also log a final text containing no tool calls for a subagent.
+    if (agent.log.completion && agent.outcome?.kind !== 'error') {
+      add('done', agent.log.completion, agent, agent.id === 'claude' ? agent.log.completion.messageId : undefined);
+    }
+  }
+  return [...notices.values()].sort((a, b) => b.time - a.time);
+}
+
+export function buildSession(session, main, children, now = Date.now()) {
+  const agents = agentObservations(session, main, children, now).map((agent) =>
+    describeAgent(agent.id, agent.name, agent.role, agent.description, agent.log, agent.status, agent.startedAt));
   return {
     ...session,
     agents,

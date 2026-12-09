@@ -14,6 +14,8 @@ Mở lần chạy thành công của [Build Orbit desktop](https://github.com/ng
 
 App đã chứa Electron. Khi mở lần đầu, **Tổng quan workspace** tự quét các session của tài khoản đang chạy app. Chọn session theo tiêu đề, project hoặc ID để vào màn hình theo dõi. Orbit đọc log cục bộ bằng giao thức nội bộ của app.
 
+Trong **Session cần chú ý**, session đã ghim luôn ở đầu. Tổng quan cũng đưa lỗi, lượt hoàn tất và phản hồi Claude chưa đọc trong 24 giờ gần đây lên trước. Bấm vào một trạng thái để mở đúng agent hoặc tin nhắn. Ghim và dấu đã đọc được lưu trong hồ sơ Orbit trên máy.
+
 Các gói của workflow dùng để thử nghiệm. Bản Windows chưa có chữ ký nhà phát hành và bản macOS chưa được Apple notarize. Trên Linux, cấp quyền thực thi cho tệp AppImage trước khi mở.
 
 ## Theo dõi hội thoại

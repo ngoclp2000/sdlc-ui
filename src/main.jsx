@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
@@ -17,6 +17,7 @@ import '@fontsource-variable/space-grotesk';
 import { advanceDemo, agentColor, createDemo, demoLength, statusLabels } from './model';
 import { workspaceActivity, zones } from './workspace';
 import { getJson } from './api';
+import { preferencesKey, readAttentionPreferences } from './attention';
 import Overview from './Overview.jsx';
 import './style.css';
 
@@ -40,7 +41,7 @@ function useSessions(id, refresh, eventAgent) {
     let timer;
     async function poll() {
       try {
-        const payload = await getJson('/api/sessions', controller.signal);
+        const payload = await getJson('/api/sessions' + (id ? '' : '?attention=1'), controller.signal);
         if (controller.signal.aborted) return;
         setCatalog({ ...payload, ready: true });
         const selected = id && id !== 'demo' ? id : null;
@@ -224,47 +225,73 @@ function Timeline({ session, filter, setFilter, select }) {
   </section>;
 }
 
-function routeSession() {
+function routeDetails() {
   const params = new URLSearchParams(window.location.search);
-  return params.has('demo') ? 'demo' : params.get('session') || '';
+  return {
+    id: params.has('demo') ? 'demo' : params.get('session') || '',
+    agent: params.get('agent'),
+    message: params.get('message'),
+  };
 }
 
 function App() {
-  const [chosen, setChosen] = useState(routeSession);
+  const [target, setTarget] = useState(routeDetails);
+  const chosen = target.id;
+  const [preferences, setPreferences] = useState(readAttentionPreferences);
   const [sample, setSample] = useState(createDemo);
   const [sampleSize, setSampleSize] = useState(5);
   const [demoStep, setDemoStep] = useState(0);
   const [demoPlaying, setDemoPlaying] = useState(true);
   const [refresh, setRefresh] = useState(0);
-  const [selected, setSelected] = useState('claude');
+  const [selected, setSelected] = useState(() => target.agent || 'claude');
   const [view, setView] = useState('map');
   const [directoryZone, setDirectoryZone] = useState('all');
-  const [pane, setPane] = useState('agent');
+  const [pane, setPane] = useState(() => target.message ? 'conversation' : 'agent');
   const [expanded, setExpanded] = useState(false);
-  const [section, setSection] = useState('session');
+  const [section, setSection] = useState(() => target.message ? 'conversation' : 'session');
   const [filter, setFilter] = useState('all');
   const [source, setSource] = useState(false);
   const live = useSessions(chosen, refresh, filter);
   const demo = chosen === 'demo';
   const overview = !chosen;
 
-  function applyRoute(id) {
-    setChosen(id);
-    setSelected('claude');
+  function applyRoute(route) {
+    setTarget(route);
+    setSelected(route.agent || 'claude');
     setFilter('all');
     setDirectoryZone('all');
     setView('map');
-    setSection('session');
-    setPane('agent');
+    setSection(route.message ? 'conversation' : 'session');
+    setPane(route.message ? 'conversation' : 'agent');
     setExpanded(false);
     window.scrollTo(0, 0);
   }
 
   useEffect(() => {
-    const onHistory = () => applyRoute(routeSession());
+    const onHistory = () => applyRoute(routeDetails());
     window.addEventListener('popstate', onHistory);
     return () => window.removeEventListener('popstate', onHistory);
   }, []);
+  useEffect(() => {
+    try {
+      localStorage.setItem(preferencesKey, JSON.stringify(preferences));
+    } catch {
+      // The current window can still use its in-memory preferences.
+    }
+  }, [preferences]);
+  const togglePin = (id) => setPreferences((previous) => ({
+    ...previous,
+    pinned: previous.pinned.includes(id) ? previous.pinned.filter((pinned) => pinned !== id) : [id, ...previous.pinned],
+  }));
+  const markReplySeen = useCallback((message) => {
+    if (!chosen) return;
+    const seen = { id: message.id, revision: message.revision, time: message.updatedAt || message.time };
+    setPreferences((previous) => {
+      const current = previous.seen[chosen];
+      if (current && (current.time > seen.time || (current.id === seen.id && current.revision === seen.revision))) return previous;
+      return { ...previous, seen: { ...previous.seen, [chosen]: seen } };
+    });
+  }, [chosen]);
   const demoFinished = demoStep === demoLength;
   useEffect(() => {
     if (!demo || !demoPlaying || demoFinished) return;
@@ -294,21 +321,35 @@ function App() {
     setDirectoryZone('all');
   };
   const session = demo ? sample : chosen && live.detail?.id === chosen ? live.detail : null;
+  const loadedId = session?.id;
+  useEffect(() => {
+    if (!loadedId || (!target.agent && !target.message)) return;
+    const frame = requestAnimationFrame(() => {
+      const panel = document.getElementById('hoi-thoai');
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [loadedId, target]);
   const selectedIndex = session ? Math.max(0, session.agents.findIndex((agent) => agent.id === selected)) : 0;
   const agent = session?.agents[selectedIndex];
   const filtered = session?.agents.some((item) => item.id === filter) ? filter : 'all';
   const subagents = session?.agents.filter((item) => item.id !== 'claude') || [];
   const active = session?.agents.filter((item) => item.status === 'active').length || 0;
   const done = subagents.filter((item) => item.status === 'done').length;
-  const choose = (id) => {
-    if (chosen === id) return;
+  const choose = (id, { agent = null, message = null } = {}) => {
+    if (chosen === id && target.agent === agent && target.message === message) return;
     const url = new URL(window.location.href);
     url.searchParams.delete('demo');
     url.searchParams.delete('session');
+    url.searchParams.delete('agent');
+    url.searchParams.delete('message');
     if (id === 'demo') url.searchParams.set('demo', '1');
     else if (id) url.searchParams.set('session', id);
+    if (agent) url.searchParams.set('agent', agent);
+    if (message) url.searchParams.set('message', message);
     window.history.pushState(null, '', url);
-    applyRoute(id);
+    applyRoute({ id, agent, message });
   };
   const go = (destination) => {
     setSection(destination === 'hoat-dong' ? 'activity' : destination === 'hoi-thoai' ? 'conversation' : 'session');
@@ -365,7 +406,8 @@ function App() {
       <main className="content" id="session" tabIndex={-1}>
         {overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
-          <Overview catalog={live} demo={sample} open={choose} reload={() => setRefresh(refresh + 1)} />
+          <Overview catalog={live} demo={sample} open={choose} reload={() => setRefresh(refresh + 1)}
+            preferences={preferences} togglePin={togglePin} />
         </> : <>
         <button type="button" className="return-local session-back" onClick={() => choose('')}><ArrowLeft size={14} />Tổng quan workspace</button>
         <div className="page-heading">
@@ -441,7 +483,8 @@ function App() {
                   onClick={() => setExpanded(!expanded)}>{expanded ? <Minimize2 size={16} /> : <Maximize2 size={16} />}</button>}
               </div>
               {pane === 'conversation' ? <Suspense fallback={<p className="no-events">Đang mở hội thoại…</p>}>
-                <Conversation key={session.id} sessionId={session.id} demoMessages={demo ? session.messages : undefined} />
+                <Conversation key={session.id + ':' + (target.message || '')} sessionId={session.id}
+                  focusMessage={target.message} onReplySeen={markReplySeen} demoMessages={demo ? session.messages : undefined} />
               </Suspense> : <Inspector agent={agent} index={selectedIndex}
                 openMap={view === 'list' ? () => setView('map') : undefined}
                 openEvents={() => { setFilter(agent.id); go('hoat-dong'); }} />}

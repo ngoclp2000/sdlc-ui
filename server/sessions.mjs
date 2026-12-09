@@ -3,7 +3,7 @@ import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { buildSession, excerpt } from './transcript.mjs';
+import { attentionWindow, buildSession, excerpt, sessionAttention } from './transcript.mjs';
 import { conversationPage, firstConversationPrompt } from './conversation.mjs';
 
 const maxCacheBytes = 64 * 1024 * 1024;
@@ -72,6 +72,8 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
   let catalog;
   let catalogAt = 0;
   let previews = new Map();
+  let attention;
+  let attentionAt = 0;
 
   function readTranscript(file) {
     if (!pending.has(file)) {
@@ -198,45 +200,101 @@ export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || 
     return (await getCatalog()).find((item) => item.id === id);
   }
 
+  async function agentFiles(session) {
+    const subagents = join(session.folder, session.sessionId, 'subagents');
+    const files = (await entries(subagents)).filter((file) => file.isFile() && /^agent-[\w-]+\.jsonl$/.test(file.name));
+    return { subagents, files };
+  }
+
+  async function loadTranscript(session, { subagents, files }) {
+    const main = await readTranscript(session.path);
+    const children = [];
+    for (let index = 0; index < files.length; index += 24) {
+      const batch = await Promise.all(files.slice(index, index + 24).map(async ({ name }) => {
+        const stem = basename(name, '.jsonl');
+        try {
+          const [records, meta] = await Promise.all([
+            readTranscript(join(subagents, name)),
+            readFile(join(subagents, stem + '.meta.json'), 'utf8').then(json).catch((error) => {
+              if (error.code !== 'ENOENT') throw error;
+            }),
+          ]);
+          return { id: stem.slice(6), records, meta: meta || {}, createdAt: Date.parse(records[0]?.timestamp) || null };
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        }
+      }));
+      children.push(...batch.filter(Boolean));
+    }
+    return { main, children: children.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)) };
+  }
+
+  async function attentionFor(session, now) {
+    try {
+      const source = await agentFiles(session);
+      const cutoff = now - attentionWindow;
+      if (session.updatedAt < cutoff) {
+        let recent = false;
+        for (const file of source.files) {
+          const info = await stat(join(source.subagents, file.name)).catch((error) => {
+            if (error.code !== 'ENOENT') throw error;
+          });
+          if (info?.mtimeMs >= cutoff) {
+            recent = true;
+            break;
+          }
+        }
+        if (!recent) return [];
+      }
+      const { main, children } = await loadTranscript(session, source);
+      return sessionAttention(session, main, children, now);
+    } catch (error) {
+      if (!['ENOENT', 'EACCES', 'EPERM', 'EBUSY'].includes(error.code)) throw error;
+      return [];
+    }
+  }
+
+  function getAttention(items) {
+    if (!attention || Date.now() - attentionAt > 4_000) {
+      attentionAt = Infinity;
+      attention = (async () => {
+        const now = Date.now();
+        const result = new Map();
+        for (let index = 0; index < items.length; index += 6) {
+          const batch = await Promise.all(items.slice(index, index + 6).map(async (item) => [item.id, await attentionFor(item, now)]));
+          for (const [id, notices] of batch) if (notices.length) result.set(id, notices);
+        }
+        return result;
+      })().catch((error) => {
+        attention = undefined;
+        throw error;
+      }).finally(() => { attentionAt = Date.now(); });
+    }
+    return attention;
+  }
+
   return {
     async conversation(id, cursor) {
       const session = await find(id);
       return session ? conversationPage(await readTranscript(session.path), cursor) : null;
     },
-    async list() {
-      return (await getCatalog()).map(summary);
+    async list({ needsAttention = false } = {}) {
+      const items = await getCatalog();
+      if (!needsAttention) return items.map(summary);
+      const notes = await getAttention(items);
+      return items.map((item) => ({ ...summary(item), attention: notes.get(item.id) || [] }));
     },
     async get(id) {
       const session = await find(id);
       if (!session) return null;
-      const subagents = join(session.folder, session.sessionId, 'subagents');
-      const files = (await entries(subagents)).filter((file) => file.isFile() && /^agent-[\w-]+\.jsonl$/.test(file.name));
-      const main = await readTranscript(session.path);
-      const children = [];
-      for (let index = 0; index < files.length; index += 24) {
-        const batch = await Promise.all(files.slice(index, index + 24).map(async ({ name }) => {
-          const stem = basename(name, '.jsonl');
-          try {
-            const [records, meta] = await Promise.all([
-              readTranscript(join(subagents, name)),
-              readFile(join(subagents, stem + '.meta.json'), 'utf8').then(json).catch((error) => {
-                if (error.code !== 'ENOENT') throw error;
-              }),
-            ]);
-            return { id: stem.slice(6), records, meta: meta || {}, createdAt: Date.parse(records[0]?.timestamp) || null };
-          } catch (error) {
-            if (error.code !== 'ENOENT') throw error;
-            return null;
-          }
-        }));
-        children.push(...batch.filter(Boolean));
-      }
+      const { main, children } = await loadTranscript(session, await agentFiles(session));
       return buildSession({
         ...summary(session),
         project: projectFrom(main) || session.project,
         title: excerpt(titleFrom(main) || session.title, 100),
         updatedAt: (await stat(session.path)).mtimeMs,
-      }, main, children.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)));
+      }, main, children);
     },
   };
 }

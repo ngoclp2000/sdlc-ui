@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
-  Activity, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Clock3, Folder, Layers, Play, RefreshCw, Search, Terminal,
+  Activity, ArrowRight, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Clock3, Folder, Layers,
+  MessagesSquare, Pin, PinOff, Play, RefreshCw, Search, Terminal,
 } from 'lucide-react';
+import { prioritizeSessions } from './attention';
 
 const pageSize = 10;
 const recentWindow = 15 * 60 * 1_000;
@@ -11,19 +13,85 @@ function searchable(value) {
   return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd').trim();
 }
 
-function SessionRow({ session, recent, open }) {
-  return <button type="button" className="overview-session" onClick={() => open(session.id)}>
-    <span className="overview-session-icon"><Terminal size={17} /></span>
-    <span className="overview-session-copy">
-      <strong>{session.title || 'Session Claude Code'}</strong>
-      <small><Folder size={12} />{session.project}<code>{session.sessionId.slice(0, 8)}</code></small>
-    </span>
-    <span className="overview-session-date">{recent && <i className="state-dot active" />}{timestamp.format(session.updatedAt)}</span>
-    <ChevronRight size={16} />
+function PinButton({ session, pinned, toggle }) {
+  const label = (pinned ? 'Bỏ ghim ' : 'Ghim ') + (session.title || session.sessionId.slice(0, 8));
+  return <button type="button" className={'icon-button session-pin' + (pinned ? ' pinned' : '')}
+    aria-label={label} title={label} aria-pressed={pinned} onClick={() => toggle(session.id)}>
+    {pinned ? <PinOff size={15} /> : <Pin size={15} />}
   </button>;
 }
 
-export default function Overview({ catalog, demo, open, reload }) {
+function SessionRow({ session, recent, pinned, open, toggle }) {
+  return <div className="overview-session">
+    <button type="button" className="overview-session-open" onClick={() => open(session.id)}>
+      <span className="overview-session-icon"><Terminal size={17} /></span>
+      <span className="overview-session-copy">
+        <strong>{session.title || 'Session Claude Code'}</strong>
+        <small><Folder size={12} />{session.project}<code>{session.sessionId.slice(0, 8)}</code></small>
+      </span>
+      <span className="overview-session-date">{recent && <i className="state-dot active" />}{timestamp.format(session.updatedAt)}</span>
+      <ChevronRight size={16} />
+    </button>
+    <PinButton session={session} pinned={pinned} toggle={toggle} />
+  </div>;
+}
+
+const noticeTypes = {
+  error: { icon: CircleAlert, label: 'Vừa lỗi' },
+  done: { icon: CheckCircle2, label: 'Hoàn tất' },
+  reply: { icon: MessagesSquare, label: 'Phản hồi mới' },
+};
+
+function noticeTarget(notice) {
+  if (!notice) return undefined;
+  return notice.messageId ? { message: notice.messageId } : { agent: notice.agentId };
+}
+
+function AttentionPanel({ rows, open, toggle }) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? rows : rows.slice(0, 5);
+  return <section className="panel attention-panel" aria-labelledby="attention-title">
+    <div className="panel-heading">
+      <span className="section-icon"><CircleAlert size={17} /></span>
+      <div><h2 id="attention-title">Session cần chú ý</h2>
+        <p>Session đã ghim và hoạt động trong 24 giờ gần đây</p>
+      </div>
+      {rows.length > 0 && <span className="attention-count">{rows.length}</span>}
+    </div>
+    {visible.length ? <div className="attention-list">{visible.map(({ session, notices, pinned }) => (
+      <div className="attention-row" key={session.id}>
+        <div className="attention-row-top">
+          <button type="button" className="attention-session" onClick={() => open(session.id, noticeTarget(notices[0]))}>
+            <span className="overview-session-icon"><Terminal size={15} /></span>
+            <span className="overview-session-copy">
+              <strong>{session.title || 'Session Claude Code'}</strong>
+              <small>{session.project} {pinned && <span className="pinned-caption"><Pin size={11} />Đã ghim</span>}</small>
+            </span>
+          </button>
+          <PinButton session={session} pinned={pinned} toggle={toggle} />
+        </div>
+        {notices.length > 0 && <div className="attention-notices">
+          {notices.map((notice) => {
+            const { icon: Icon, label } = noticeTypes[notice.kind];
+            return <button type="button" className={'attention-notice ' + notice.kind} key={notice.kind}
+              title={notice.detail || label}
+              onClick={() => open(session.id, noticeTarget(notice))}>
+              <Icon size={14} /><span>{label} · {notice.agentName}</span>
+              <time>{timestamp.format(notice.time)}</time><ArrowRight size={13} />
+            </button>;
+          })}
+        </div>}
+      </div>
+    ))}</div> : <div className="attention-empty">
+      <Pin size={15} /><p>Ghim session từ danh sách để giữ ở đầu Tổng quan.</p>
+    </div>}
+    {rows.length > 5 && <button type="button" className="more-events" onClick={() => setExpanded(!expanded)}>
+      {expanded ? 'Thu gọn' : 'Xem tất cả session cần chú ý'}<ChevronDown size={15} className={expanded ? 'flip' : ''} />
+    </button>}
+  </section>;
+}
+
+export default function Overview({ catalog, demo, open, reload, preferences, togglePin }) {
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('all');
   const [page, setPage] = useState(0);
@@ -32,7 +100,15 @@ export default function Overview({ catalog, demo, open, reload }) {
   const projects = new Map(sessions.map((item) => [item.projectKey || item.project, item.project]));
   const projectFilter = projects.has(project) ? project : 'all';
   const needle = searchable(query);
-  const results = sessions.filter((item) =>
+  const demoReply = demo.messages.findLast((message) => message.role === 'assistant');
+  const demoDone = demo.agents.find((agent) => agent.status === 'done');
+  const demoNotices = [
+    demoReply && { kind: 'reply', time: demoReply.time, messageId: demoReply.id, agentName: 'Claude', detail: demoReply.text },
+    demoDone && { kind: 'done', time: demoDone.lastAt, agentId: demoDone.id, agentName: demoDone.name, detail: demoDone.description },
+  ].filter(Boolean).sort((a, b) => b.time - a.time);
+  const rows = prioritizeSessions(catalog.demoOnly ? [{ ...demo, attention: demoNotices }] : sessions, preferences);
+  const attention = rows.filter((row) => row.pinned || row.notices.length);
+  const results = rows.filter(({ session: item }) =>
     (projectFilter === 'all' || (item.projectKey || item.project) === projectFilter) &&
     (!needle || searchable([item.title, item.preview, item.project, item.sessionId].filter(Boolean).join(' ')).includes(needle)));
   const now = Date.now();
@@ -55,7 +131,8 @@ export default function Overview({ catalog, demo, open, reload }) {
       <div className="overview-metric"><span className="metric-icon lime"><Activity size={18} /></span><div><small>Cập nhật trong 15 phút</small><strong>{sessions.filter(recentlyUpdated).length}</strong></div></div>
       <div className="overview-metric"><span className="metric-icon blue"><Folder size={18} /></span><div><small>Project có session</small><strong>{projects.size}</strong></div></div>
     </div>}
-    {newest && <section className="overview-spotlight panel" aria-label="Session gần nhất">
+    <AttentionPanel rows={attention} open={open} toggle={togglePin} />
+    {newest && !attention.length && <section className="overview-spotlight panel" aria-label="Session gần nhất">
       <div><p className="eyebrow"><Clock3 size={14} /> SESSION GẦN NHẤT</p>
         <h2>{newest.title || 'Session Claude Code'}</h2>
         <p className="overview-project"><Folder size={14} />{newest.project}<span>{timestamp.format(newest.updatedAt)}</span></p>
@@ -67,7 +144,7 @@ export default function Overview({ catalog, demo, open, reload }) {
         <div><h2>Session Claude Code</h2><p>{catalog.demoOnly ? 'Dữ liệu mẫu cho bản xem trước' : 'Chọn session để xem agent, hội thoại và nhật ký'}</p></div>
         {!catalog.demoOnly && <button type="button" className="icon-button overview-refresh" title="Quét lại session" aria-label="Quét lại session" onClick={reload}><RefreshCw size={15} /></button>}
       </div>
-      {catalog.demoOnly ? <SessionRow session={demo} recent={false} open={open} /> : sessions.length > 0 ? <>
+      {catalog.demoOnly ? <SessionRow session={demo} recent={false} pinned={preferences.pinned.includes(demo.id)} open={open} toggle={togglePin} /> : sessions.length > 0 ? <>
         <div className="directory-filters overview-filters">
           <label className="directory-search"><Search size={15} /><input type="search" aria-label="Tìm session"
             placeholder="Tìm tiêu đề, project hoặc ID…" value={query} onChange={(event) => { setQuery(event.target.value); setPage(0); }} /></label>
@@ -78,7 +155,7 @@ export default function Overview({ catalog, demo, open, reload }) {
             </select><ChevronDown size={13} />
           </label>
         </div>
-        <div className="overview-sessions">{visible.map((item) => <SessionRow key={item.id} session={item} recent={recentlyUpdated(item)} open={open} />)}
+        <div className="overview-sessions">{visible.map(({ session, pinned }) => <SessionRow key={session.id} session={session} recent={recentlyUpdated(session)} pinned={pinned} open={open} toggle={togglePin} />)}
           {!visible.length && <p className="no-events">Không tìm thấy session phù hợp.</p>}
         </div>
         <div className="directory-footer">

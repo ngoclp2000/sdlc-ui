@@ -16,7 +16,9 @@ export function createSessionApi({ demoOnly = false, configDir } = {}) {
     if (method !== 'GET') return reply(405, { error: 'Phương thức không được hỗ trợ.' });
     try {
       if (url.pathname === '/api/sessions') {
-        return reply(200, { demoOnly, sessions: store ? await store.list() : [] });
+        const needsAttention = url.searchParams.get('attention') === '1';
+        const sessions = store ? await store.list({ needsAttention }) : [];
+        return reply(200, { demoOnly, sessions });
       }
       const route = /^\/api\/sessions\/([a-f\d]{20})(\/conversation)?$/.exec(url.pathname);
       if (route && store) {
@@ -24,10 +26,12 @@ export function createSessionApi({ demoOnly = false, configDir } = {}) {
         if (conversation) {
           const before = url.searchParams.get('before');
           const after = url.searchParams.get('after');
-          if ((before && after) || before?.length > 200 || after?.length > 200) {
+          const around = url.searchParams.get('around');
+          const cursors = [before, after, around].filter(Boolean);
+          if (cursors.length > 1 || cursors[0]?.length > 200) {
             return reply(400, { error: 'Vị trí trong hội thoại không hợp lệ.' });
           }
-          const page = await store.conversation(id, { before, after });
+          const page = await store.conversation(id, { before, after, around });
           if (page) return reply(200, page);
         } else {
           const session = await store.get(id);
