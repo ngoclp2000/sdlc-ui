@@ -152,6 +152,8 @@ function revealWindow(url) {
 }
 
 function createTray(quitItem) {
+  // Electron's Linux status icon fallback requires a graphical session.
+  if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return;
   const build = join(app.getAppPath(), 'build');
   const icon = process.platform === 'darwin'
     ? nativeImage.createFromPath(join(build, 'trayTemplate.png'))
