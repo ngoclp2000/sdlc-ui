@@ -43,7 +43,7 @@ Mở [http://127.0.0.1:3000](http://127.0.0.1:3000). Mở Claude Code và gửi 
 
 Trong Orbit Desktop, mở **Nguồn dữ liệu** từ Tổng quan. Ứng dụng hiển thị đường dẫn `projects` đang quét. Dùng **Duyệt…** hoặc dán đường dẫn tới thư mục cấu hình Claude Code hay thư mục `projects`, sau đó bấm **Áp dụng**. Lựa chọn được lưu trong hồ sơ Orbit.
 
-Nếu Claude Code chạy trong WSL và Orbit Desktop chạy trên Windows, dùng đường dẫn UNC theo tên distro và tài khoản Linux. Ví dụ với distro `Ubuntu` và tài khoản `mai`:
+Nếu Claude Code chạy trong WSL và Orbit Desktop chạy trên Windows, dùng đường dẫn UNC theo tên distro và tài khoản Linux. Đường dẫn dưới đây dùng distro `Ubuntu` và tài khoản `mai`.
 
 ```text
 \\wsl.localhost\Ubuntu\home\mai\.claude
