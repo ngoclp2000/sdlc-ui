@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createSessionApi } from '../server/api.mjs';
 import { customClaudeSource, defaultClaudeSource, verifyClaudeSource } from '../server/source.mjs';
+import { writeCatalogSetting } from '../server/catalog.mjs';
 
 export async function createSourceSettings(profile, fallback = defaultClaudeSource()) {
   const file = join(profile, 'claude-source.json');
@@ -16,8 +17,14 @@ export async function createSourceSettings(profile, fallback = defaultClaudeSour
   let api = createSessionApi({ source: active });
   let queue = Promise.resolve();
 
+  function enqueue(action) {
+    const operation = queue.then(action);
+    queue = operation.catch(() => {});
+    return operation;
+  }
+
   function persist(next) {
-    const operation = queue.then(async () => {
+    return enqueue(async () => {
       if (next.origin === 'custom') await verifyClaudeSource(next);
       const temporary = join(profile, 'claude-source-' + randomUUID() + '.tmp');
       try {
@@ -34,8 +41,6 @@ export async function createSourceSettings(profile, fallback = defaultClaudeSour
       api = createSessionApi({ source: active });
       return active;
     });
-    queue = operation.catch(() => {});
-    return operation;
   }
 
   return {
@@ -43,5 +48,11 @@ export async function createSourceSettings(profile, fallback = defaultClaudeSour
     handle(url, method) { return api(url, method); },
     async apply(value) { return persist(customClaudeSource(value)); },
     reset() { return persist(fallback); },
+    configure(expectedFolder, change) {
+      return enqueue(async () => {
+        if (expectedFolder !== active.configDir) throw new Error('Nguồn Claude Code đã đổi. Hãy tải lại Skills & Tools.');
+        await writeCatalogSetting(active.configDir, change);
+      });
+    },
   };
 }

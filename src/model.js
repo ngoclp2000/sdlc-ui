@@ -5,6 +5,19 @@ export function agentColor(index) {
   return colors[index % colors.length];
 }
 
+export function demoUsageEvents({ messages, events }) {
+  const main = messages.filter((item) => item.role === 'assistant').map((item, index) => ({
+    kind: 'usage', id: item.id, agentId: 'claude', time: item.time, input: 2400 + index * 920,
+    output: 340 + index * 110, cacheRead: 12200 + index * 1600, cacheWrite: index === 0 ? 2300 : 400,
+    model: 'Claude Sonnet', limit: 200000,
+  }));
+  const children = events.filter((event) => event.kind === 'tool' && event.agentId !== 'claude').map((event) => ({
+    kind: 'usage', id: event.id, agentId: event.agentId, time: event.time, input: 2400, output: 310, cacheRead: 6100, cacheWrite: 0,
+    model: 'Claude Sonnet', limit: 200000,
+  }));
+  return [...main, ...children].sort((a, b) => a.time - b.time);
+}
+
 const demoActions = [
   [['explore', 'active', 'Glob', 'src/features/auth/**/*.ts'], ['verify', 'active', 'Bash', 'npm run test -- auth']],
   [['build', 'active', 'Read', 'src/lib/session.ts'], ['plan', 'active', 'Agent', 'Rà soát cách làm mới phiên']],

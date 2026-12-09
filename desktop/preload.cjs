@@ -5,3 +5,7 @@ contextBridge.exposeInMainWorld('orbitSource', {
   apply: (folder) => ipcRenderer.invoke('orbit-source:apply', folder),
   reset: () => ipcRenderer.invoke('orbit-source:reset'),
 });
+
+contextBridge.exposeInMainWorld('orbitCatalog', {
+  save: (folder, change) => ipcRenderer.invoke('orbit-catalog:save', { folder, change }),
+});

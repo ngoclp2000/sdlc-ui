@@ -1,5 +1,6 @@
 import { createSessionStore } from './sessions.mjs';
 import { configFolderMessage, defaultClaudeSource } from './source.mjs';
+import { catalog } from './catalog.mjs';
 
 export const localJsonHeaders = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -16,6 +17,13 @@ export function createSessionApi({ demoOnly = false, configDir, source = demoOnl
   return async function sessionsApi(url, method) {
     if (method !== 'GET') return reply(405, { error: 'Phương thức không được hỗ trợ.' });
     try {
+      if (url.pathname === '/api/catalog' && store) {
+        const id = url.searchParams.get('session');
+        if (id && !/^[a-f\d]{20}$/.test(id)) return reply(400, { error: 'Session không hợp lệ.' });
+        const context = id ? await store.workspace(id) : null;
+        if (id && !context) return reply(404, { error: 'Không tìm thấy session.' });
+        return reply(200, await catalog(source.configDir, context));
+      }
       if (url.pathname === '/api/sessions') {
         const needsAttention = url.searchParams.get('attention') === '1';
         const sessions = store ? await store.list({ needsAttention }) : [];

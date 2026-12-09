@@ -56,11 +56,11 @@ function startProtocol(sourceSettings) {
 }
 
 function registerSourceControls(settings) {
-  const handle = (name, action) => ipcMain.handle('orbit-source:' + name, async (event, value) => {
+  const handle = (name, action) => ipcMain.handle(name, async (event, value) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const frame = event.senderFrame;
     if (!window || !frame || frame !== event.sender.mainFrame || !isAppUrl(frame.url)) {
-      return { error: 'Chỉ có thể đổi thư mục từ cửa sổ Orbit.' };
+      return { error: 'Chỉ có thể thay đổi cấu hình từ cửa sổ Orbit.' };
     }
     try {
       return await action(window, value);
@@ -68,7 +68,7 @@ function registerSourceControls(settings) {
       return { error: error.message };
     }
   });
-  handle('choose', async (window) => {
+  handle('orbit-source:choose', async (window) => {
     const folder = settings.current.configDir;
     const selection = await dialog.showOpenDialog(window, {
       title: 'Chọn thư mục Claude Code',
@@ -77,8 +77,12 @@ function registerSourceControls(settings) {
     });
     return { folder: selection.canceled ? null : selection.filePaths[0] };
   });
-  handle('apply', async (_window, folder) => ({ source: await settings.apply(folder) }));
-  handle('reset', async () => ({ source: await settings.reset() }));
+  handle('orbit-source:apply', async (_window, folder) => ({ source: await settings.apply(folder) }));
+  handle('orbit-source:reset', async () => ({ source: await settings.reset() }));
+  handle('orbit-catalog:save', async (_window, request) => {
+    await settings.configure(request?.folder, request?.change);
+    return { ok: true };
+  });
 }
 
 function openWindow() {

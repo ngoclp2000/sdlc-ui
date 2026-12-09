@@ -67,7 +67,12 @@ Nếu chạy bản web trong WSL, khởi động Orbit trong cùng distro với 
 - Orbit mặc định đọc `~/.claude/projects/<project>/<session-id>.jsonl` (Windows dùng `%USERPROFILE%\.claude\projects`) và transcript trong `<session-id>/subagents/`.
 - Giao diện theo dõi một session mỗi lần và làm mới khoảng mỗi hai giây. Subagent được phát hiện từ log riêng hoặc lời gọi công cụ `Agent` và `Task` trong transcript của session. Agent Teams có session độc lập nằm ngoài phạm vi màn hình này.
 - Trạng thái phản ánh sự kiện đã ghi. **Đang hoạt động** biểu thị công việc được quan sát gần đây. **Chờ / nghỉ** biểu thị đã kết thúc lượt hoặc đã qua 90 giây kể từ tín hiệu hoạt động cuối. **Hoàn tất** và **Có lỗi** dựa vào kết quả hoặc thông báo của lượt chạy subagent.
-- Orbit chỉ đọc log. API session mặc định phục vụ qua loopback trên máy đang chạy ứng dụng. Bản xem giao diện trên máy khác có thể dùng chế độ mẫu, trong đó ứng dụng không truy cập thư mục log.
+- API session mặc định phục vụ qua loopback trên máy đang chạy ứng dụng. Bản xem giao diện trên máy khác có thể dùng chế độ mẫu với dữ liệu giả lập.
+
+### Token, context, skill và công cụ
+
+- **Token & Context** tách input mới, output, cache đọc và cache ghi theo session và theo agent. Context là tổng token đầu vào của lần gọi gần nhất có ghi số liệu cho agent đã chọn. Orbit hiển thị phần trăm khi có giới hạn từ log hoặc khi bạn chọn giới hạn tham chiếu. Kéo timeline phát lại để xem số liệu tích lũy đến thời điểm đó.
+- **Skills & Tools** liệt kê skill và lệnh cá nhân, tài nguyên của dự án được chọn, số lần gọi ghi trong session và tên các server MCP trong `.mcp.json`. Trong Orbit Desktop, có thể đổi chế độ hiển thị skill hoặc thêm và gỡ quy tắc chặn theo tên tool trong `settings.json` cá nhân của nguồn đang chọn. Các quy tắc của dự án hiển thị theo chế độ chỉ đọc.
 
 ## Bản xem trước với dữ liệu mẫu
 

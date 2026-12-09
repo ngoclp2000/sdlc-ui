@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
   CircleDot, Clock3, Code2, Film, Folder, LayoutDashboard, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
-  Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal,
+  Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, Wrench,
 } from 'lucide-react';
 import '@fontsource/be-vietnam-pro/latin-400.css';
 import '@fontsource/be-vietnam-pro/latin-500.css';
@@ -14,12 +14,15 @@ import '@fontsource/be-vietnam-pro/vietnamese-500.css';
 import '@fontsource/be-vietnam-pro/vietnamese-600.css';
 import '@fontsource/be-vietnam-pro/vietnamese-700.css';
 import '@fontsource-variable/space-grotesk';
-import { advanceDemo, agentColor, createDemo, demoLength, statusLabels } from './model';
+import { advanceDemo, agentColor, createDemo, demoLength, demoUsageEvents, statusLabels } from './model';
 import { workspaceActivity, zones } from './workspace';
 import { getJson } from './api';
 import { preferencesKey, readAttentionPreferences } from './attention';
 import Overview from './Overview.jsx';
 import SourceDialog from './SourceDialog.jsx';
+import Usage from './Usage.jsx';
+import Library from './Library.jsx';
+import { summarizeUsage } from '../server/usage.mjs';
 import ReplayControls, { useReplay } from './ReplayControls.jsx';
 import './style.css';
 
@@ -33,7 +36,7 @@ function formatTime(time) {
   return time ? timeFormat.format(time) : '—';
 }
 
-function useSessions(id, refresh, eventAgent, paused) {
+function useSessions(id, refresh, eventAgent, paused, library) {
   const [catalog, setCatalog] = useState({ sessions: [], demoOnly: false, ready: false });
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
@@ -46,10 +49,10 @@ function useSessions(id, refresh, eventAgent, paused) {
     let timer;
     async function poll() {
       try {
-        const payload = await getJson('/api/sessions' + (id ? '' : '?attention=1'), controller.signal);
+        const payload = await getJson('/api/sessions' + (id || library ? '' : '?attention=1'), controller.signal);
         if (controller.signal.aborted) return;
         setCatalog({ ...payload, ready: true });
-        const selected = id && id !== 'demo' ? id : null;
+        const selected = !library && id && id !== 'demo' ? id : null;
         if (selected) {
           const query = eventAgent === 'all' ? '' : '?agent=' + encodeURIComponent(eventAgent);
           const next = await getJson('/api/sessions/' + selected + query, controller.signal);
@@ -70,7 +73,7 @@ function useSessions(id, refresh, eventAgent, paused) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id, refresh, eventAgent, paused]);
+  }, [id, refresh, eventAgent, paused, library]);
 
   function resetForSource(source) {
     controllerRef.current?.abort();
@@ -236,6 +239,7 @@ function routeDetails() {
     id: params.has('demo') ? 'demo' : params.get('session') || '',
     agent: params.get('agent'),
     message: params.get('message'),
+    library: params.has('library'),
   };
 }
 
@@ -257,10 +261,11 @@ function App() {
   const [filter, setFilter] = useState('all');
   const [source, setSource] = useState(false);
   const [replaying, setReplaying] = useState(false);
-  const live = useSessions(chosen, refresh, filter, replaying);
+  const library = target.library;
+  const live = useSessions(chosen, refresh, filter, replaying, library);
   const replay = useReplay(replaying ? chosen : null, sampleSize);
   const demo = chosen === 'demo';
-  const overview = !chosen;
+  const overview = !chosen && !library;
 
   function applyRoute(route) {
     setTarget(route);
@@ -302,14 +307,14 @@ function App() {
   }, [chosen]);
   const demoFinished = demoStep === demoLength;
   useEffect(() => {
-    if (!demo || !demoPlaying || demoFinished || replaying) return;
+    if (!demo || !demoPlaying || demoFinished || replaying || library) return;
     const timer = setTimeout(() => {
       const time = Date.now();
       setSample((previous) => advanceDemo(previous, demoStep, time));
       setDemoStep(demoStep + 1);
     }, 5_200);
     return () => clearTimeout(timer);
-  }, [demo, demoPlaying, demoFinished, demoStep, replaying]);
+  }, [demo, demoPlaying, demoFinished, demoStep, replaying, library]);
   const toggleDemo = () => {
     if (demoFinished) {
       setSample(createDemo(sampleSize));
@@ -333,33 +338,35 @@ function App() {
   const asOf = replaying ? replay.cursor : undefined;
   const loadedId = session?.id;
   useEffect(() => {
-    if (replaying || !loadedId || (!target.agent && !target.message)) return;
+    if (library || replaying || !loadedId || (!target.agent && !target.message)) return;
     const frame = requestAnimationFrame(() => {
       const panel = document.getElementById('hoi-thoai');
       panel?.focus({ preventScroll: true });
       panel?.scrollIntoView({ block: 'nearest' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [loadedId, target, replaying]);
+  }, [loadedId, target, replaying, library]);
   const selectedIndex = session ? Math.max(0, session.agents.findIndex((agent) => agent.id === selected)) : 0;
   const agent = session?.agents[selectedIndex];
   const filtered = session?.agents.some((item) => item.id === filter) ? filter : 'all';
   const subagents = session?.agents.filter((item) => item.id !== 'claude') || [];
   const active = session?.agents.filter((item) => item.status === 'active').length || 0;
   const done = subagents.filter((item) => item.status === 'done').length;
-  const choose = (id, { agent = null, message = null } = {}) => {
-    if (chosen === id && target.agent === agent && target.message === message) return;
+  const choose = (id, { agent = null, message = null, library = false } = {}) => {
+    if (chosen === id && target.agent === agent && target.message === message && target.library === library) return;
     const url = new URL(window.location.href);
     url.searchParams.delete('demo');
     url.searchParams.delete('session');
     url.searchParams.delete('agent');
     url.searchParams.delete('message');
+    url.searchParams.delete('library');
     if (id === 'demo') url.searchParams.set('demo', '1');
     else if (id) url.searchParams.set('session', id);
     if (agent) url.searchParams.set('agent', agent);
     if (message) url.searchParams.set('message', message);
+    if (library) url.searchParams.set('library', '1');
     window.history.pushState(null, '', url);
-    applyRoute({ id, agent, message });
+    applyRoute({ id, agent, message, library });
   };
   const changeSource = (next) => {
     live.resetForSource(next);
@@ -401,14 +408,18 @@ function App() {
         <button className={'nav-item' + (overview ? ' active' : '')} onClick={() => choose('')}>
           <LayoutDashboard size={17} /><span>Tổng quan</span>
         </button>
-        <button className={'nav-item' + (!overview && section === 'session' ? ' active' : '')} disabled={!session} onClick={() => go('session')}>
+        <button className={'nav-item' + (!overview && !library && section === 'session' ? ' active' : '')}
+          disabled={library ? !chosen : !session} onClick={() => library ? choose(chosen) : go('session')}>
           <Network size={17} /><span>Không gian làm việc</span>
         </button>
-        <button className={'nav-item' + (section === 'conversation' ? ' active' : '')} disabled={!session} onClick={() => go('hoi-thoai')}>
+        <button className={'nav-item' + (!library && section === 'conversation' ? ' active' : '')} disabled={!session || library} onClick={() => go('hoi-thoai')}>
           <MessagesSquare size={17} /><span>Hội thoại</span>
         </button>
-        <button className={'nav-item' + (section === 'activity' ? ' active' : '')} disabled={!session} onClick={() => go('hoat-dong')}>
+        <button className={'nav-item' + (!library && section === 'activity' ? ' active' : '')} disabled={!session || library} onClick={() => go('hoat-dong')}>
           <Activity size={17} /><span>Nhật ký hoạt động</span>
+        </button>
+        <button className={'nav-item' + (library ? ' active' : '')} onClick={() => choose(chosen, { library: true })}>
+          <Wrench size={17} /><span>Skills &amp; Tools</span>
         </button>
         <button className="nav-item" onClick={() => setSource(true)}><Terminal size={17} /><span>Nguồn dữ liệu</span></button>
       </nav>
@@ -420,14 +431,18 @@ function App() {
 
     <div className="workspace">
       <header className="topbar">
-        <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>{overview ? 'Tổng quan' : 'Claude Code'}</strong></div>
+        <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>{library ? 'Skills & Tools' : overview ? 'Tổng quan' : 'Claude Code'}</strong></div>
         <div className="topbar-right">
           <span className={'connection' + (demo || replaying ? ' demo' : '')}><i />{replaying ? 'Đang phát lại' : demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>
           {!demo && !replaying && <button type="button" className="icon-button refresh" title="Làm mới session" aria-label="Làm mới session" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
         </div>
       </header>
       <main className="content" id="session" tabIndex={-1}>
-        {overview ? <>
+        {library ? <>
+          {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
+          <Library source={live.source} sessions={live.sessions} activeSession={chosen}
+            demo={demo || live.demoOnly} catalogReady={live.ready || Boolean(live.source)} />
+        </> : overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
           <Overview catalog={live} demo={sample} open={choose} reload={() => setRefresh(refresh + 1)}
             preferences={preferences} togglePin={togglePin} openSource={() => setSource(true)} />
@@ -478,6 +493,7 @@ function App() {
             <Metric icon={Check} tone="blue" label="Subagent hoàn tất" value={done} />
             <Metric icon={Clock3} tone="amber" label="Sự kiện gần nhất" value={formatTime(session.events[0]?.time)} />
           </div>
+          <Usage agents={session.agents} usage={demo && !replaying ? summarizeUsage(demoUsageEvents(sample)) : session.usage} />
           <div className={'dashboard' + (expanded ? ' conversation-expanded' : '')}>
             <section className="panel visual-panel" aria-label="Không gian làm việc của agent">
               <div className="panel-heading map-heading">

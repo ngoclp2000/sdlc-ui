@@ -1,4 +1,5 @@
-import { advanceDemo, createDemo, demoLength } from './model.js';
+import { advanceDemo, createDemo, demoLength, demoUsageEvents } from './model.js';
+import { summarizeUsage } from '../server/usage.mjs';
 
 export function upperBound(items, cursor, timeOf = (item) => item.time) {
   let start = 0;
@@ -41,7 +42,10 @@ export function projectReplay(recording, cursor) {
     if (!version) return [];
     return [{ id: message.id, role: message.role, time: message.time, text: version.text }];
   });
-  return { agents, messages, updatedAt: cursor, events: recording.events.slice(Math.max(0, end - 120), end).reverse() };
+  return {
+    agents, messages, updatedAt: cursor, events: recording.events.slice(Math.max(0, end - 120), end).reverse(),
+    usage: summarizeUsage(recording.usage || [], cursor),
+  };
 }
 
 const numberTime = (time) => time;
@@ -82,6 +86,7 @@ export function createDemoRecording(size) {
   return {
     id: 'demo', start, end: marks.at(-1), times: marks, idleAfter: 90_000, agents,
     events: events.sort((a, b) => a.time - b.time),
+    usage: demoUsageEvents({ messages: demo.messages, events }),
     messages: demo.messages.map(({ id, role, time, text }) => ({ id, role, time, versions: [{ time, text }] })),
   };
 }

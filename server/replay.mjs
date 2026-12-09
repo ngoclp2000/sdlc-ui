@@ -1,5 +1,6 @@
 import { activityWindow, agentObservations } from './transcript.mjs';
 import { replayConversation } from './conversation.mjs';
+import { usageTimeline } from './usage.mjs';
 
 function agentReplay(agent) {
   const lead = agent.id === 'claude';
@@ -34,6 +35,7 @@ export function buildReplay(session, main, children) {
     ...event, id: agent.id + ':' + event.id, agentId: agent.id,
   }))).sort((a, b) => a.time - b.time);
   const messages = replayConversation(main);
+  const usage = usageTimeline(main, children);
   const marks = new Set();
   for (const agent of agents) {
     for (const state of agent.states) marks.add(state.time);
@@ -42,9 +44,10 @@ export function buildReplay(session, main, children) {
   for (const message of messages) {
     for (const version of message.versions) marks.add(version.time);
   }
+  for (const item of usage) marks.add(item.time);
   const times = [...marks].sort((a, b) => a - b);
   return {
-    id: session.id, agents, events, messages, times, idleAfter: activityWindow,
+    id: session.id, agents, events, messages, usage, times, idleAfter: activityWindow,
     start: times[0] ?? null, end: times.at(-1) ?? null,
   };
 }

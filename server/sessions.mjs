@@ -6,6 +6,7 @@ import { attentionWindow, buildSession, excerpt, sessionAttention } from './tran
 import { conversationPage, firstConversationPrompt } from './conversation.mjs';
 import { buildReplay } from './replay.mjs';
 import { defaultClaudeSource } from './source.mjs';
+import { summarizeUsage, usageTimeline } from './usage.mjs';
 
 const maxCacheBytes = 64 * 1024 * 1024;
 const maxCachedFiles = 512;
@@ -276,6 +277,13 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
   }
 
   return {
+    async workspace(id) {
+      const session = await find(id);
+      if (!session) return null;
+      const { main, children } = await loadTranscript(session, await agentFiles(session));
+      const cwd = main.findLast((record) => !record.isSidechain && typeof record.cwd === 'string')?.cwd;
+      return { cwd, main, children };
+    },
     async replay(id) {
       const session = await find(id);
       if (!session) return null;
@@ -301,6 +309,7 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
         project: projectFrom(main) || session.project,
         title: excerpt(titleFrom(main) || session.title, 100),
         updatedAt: (await stat(session.path)).mtimeMs,
+        usage: summarizeUsage(usageTimeline(main, children)),
       }, main, children);
     },
   };
