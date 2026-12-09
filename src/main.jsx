@@ -1,0 +1,320 @@
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Check, ChevronDown, ChevronRight, CircleAlert,
+  CircleDot, Clock3, Code2, Folder, LayoutList, Network, Orbit, Radio, RefreshCw, Terminal, X,
+} from 'lucide-react';
+import '@fontsource/be-vietnam-pro/latin-400.css';
+import '@fontsource/be-vietnam-pro/latin-500.css';
+import '@fontsource/be-vietnam-pro/latin-600.css';
+import '@fontsource/be-vietnam-pro/latin-700.css';
+import '@fontsource/be-vietnam-pro/vietnamese-400.css';
+import '@fontsource/be-vietnam-pro/vietnamese-500.css';
+import '@fontsource/be-vietnam-pro/vietnamese-600.css';
+import '@fontsource/be-vietnam-pro/vietnamese-700.css';
+import '@fontsource-variable/space-grotesk';
+import { agentColor, createDemo, statusLabels } from './model';
+import './style.css';
+
+const Scene = lazy(() => import('./Scene.jsx'));
+const dateFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const timeFormat = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const icons = { prompt: ArrowDownRight, tool: Code2, result: Check, message: Braces, error: CircleAlert };
+
+function formatTime(time) {
+  return time ? timeFormat.format(time) : '—';
+}
+
+async function getJson(url, signal) {
+  const response = await fetch(url, { signal });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Không đọc được dữ liệu session.');
+  return result;
+}
+
+function useSessions(id, refresh) {
+  const [catalog, setCatalog] = useState({ sessions: [], demoOnly: false, ready: false });
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer;
+    async function poll() {
+      try {
+        const payload = await getJson('/api/sessions', controller.signal);
+        if (controller.signal.aborted) return;
+        setCatalog({ ...payload, ready: true });
+        const selected = id && id !== 'demo' ? id : !id ? payload.sessions[0]?.id : null;
+        if (selected) {
+          const next = await getJson('/api/sessions/' + selected, controller.signal);
+          if (!controller.signal.aborted) setDetail(next);
+        }
+        if (!controller.signal.aborted) setError('');
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure.message);
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(poll, 2_000);
+      }
+    }
+    poll();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [id, refresh]);
+
+  return { ...catalog, detail, error };
+}
+
+function Status({ status }) {
+  return <span className={'status ' + status}><i className={'state-dot ' + status} />{statusLabels[status]}</span>;
+}
+
+function AgentAvatar({ index = 0, compact = false }) {
+  return <div className={'avatar' + (compact ? ' compact' : '')} style={{ '--agent-color': agentColor(index) }} aria-hidden="true">
+    <div className="avatar-antenna" /><div className="avatar-head"><div className="avatar-visor"><i /><i /></div></div>
+  </div>;
+}
+
+function SourceDialog({ close, demoOnly, demo, choose }) {
+  const dialog = useRef(null);
+  useEffect(() => { dialog.current.showModal(); }, []);
+  return <dialog ref={dialog} className="dialog" onClose={close} onClick={(event) => {
+    if (event.target === dialog.current) dialog.current.close();
+  }}>
+    <div className="dialog-inner">
+      <div className="panel-heading"><span className="section-icon"><Terminal size={17} /></span>
+        <h2>Nguồn dữ liệu</h2><button className="icon-button close" aria-label="Đóng" onClick={() => dialog.current.close()}><X size={18} /></button>
+      </div>
+      <p>Orbit đọc transcript trên máy chạy ứng dụng và làm mới khoảng mỗi 2 giây.</p>
+      <code className="path">~/.claude/projects/</code>
+      <p>Trạng thái dựa trên sự kiện Claude ghi vào log. Agent chưa có sự kiện kết thúc sẽ chuyển sang <strong>Chờ / nghỉ</strong> sau một thời gian không có tín hiệu.</p>
+      {demoOnly && <p>Bản xem trước này chỉ có dữ liệu mẫu. Hãy chạy Orbit trên cùng máy với Claude Code để mở session của bạn.</p>}
+      {!demoOnly && <button className="button secondary" onClick={() => { choose(demo ? '' : 'demo'); dialog.current.close(); }}>
+        {demo ? 'Mở session cục bộ' : 'Mở dữ liệu mẫu'}<ArrowUpRight size={15} />
+      </button>}
+    </div>
+  </dialog>;
+}
+
+function AgentList({ agents, selected, select }) {
+  return <div className="agent-list">{agents.map((agent, index) => (
+    <button key={agent.id} className={'agent-row' + (agent.id === selected ? ' selected' : '')}
+      aria-pressed={agent.id === selected} onClick={() => select(agent.id)}>
+      <AgentAvatar index={index} compact />
+      <span className="agent-row-main"><strong>{agent.name}</strong><small>{agent.current?.detail || agent.description || agent.role}</small></span>
+      <Status status={agent.status} />
+      <ChevronRight size={15} className="row-arrow" />
+    </button>
+  ))}</div>;
+}
+
+function Inspector({ agent, index, openEvents }) {
+  const latest = agent.events[0];
+  const activity = agent.current || (latest && { name: latest.title, detail: latest.detail });
+  return <section className="panel inspector" aria-label="Chi tiết agent">
+    <div className="panel-heading inspector-heading">
+      <span className="section-icon"><CircleDot size={16} /></span><h2>Chi tiết agent</h2>
+    </div>
+    <div className="inspector-content">
+      <div className="agent-identity">
+        <AgentAvatar index={index} />
+        <div className="identity-text"><h3>{agent.name}</h3><span>{agent.role}</span></div>
+      </div>
+      <Status status={agent.status} />
+      <div className="detail-divider" />
+      <p className="eyebrow">NHIỆM VỤ</p>
+      <p className="task-copy">{agent.description || 'Chưa có mô tả trong log.'}</p>
+      <p className="eyebrow activity-label">{agent.current ? 'ĐANG LÀM' : 'HOẠT ĐỘNG GẦN NHẤT'}</p>
+      <div className="current-card">
+        <Code2 size={16} />
+        <div><strong>{activity?.name || 'Chưa có sự kiện'}</strong>
+          {activity?.detail && <span>{activity.detail}</span>}
+        </div>
+      </div>
+      <div className="last-seen"><Clock3 size={13} /><span>Cập nhật lúc</span><time>{formatTime(agent.lastAt)}</time></div>
+    </div>
+    <button className="inspector-footer" onClick={openEvents}>Xem hoạt động của agent <ArrowUpRight size={15} /></button>
+  </section>;
+}
+
+function Timeline({ session, filter, setFilter, select }) {
+  const events = filter === 'all' ? session.events : session.agents.find((agent) => agent.id === filter)?.events || [];
+  const [expanded, setExpanded] = useState(false);
+  const items = expanded ? events : events.slice(0, 5);
+  return <section className="panel timeline" id="hoat-dong" tabIndex={-1}>
+    <div className="panel-heading timeline-heading">
+      <span className="section-icon"><Activity size={17} /></span>
+      <div><h2>Nhật ký hoạt động</h2><p>Sự kiện trong session được chọn</p></div>
+      <label className="select-wrap timeline-filter">
+        <select aria-label="Lọc nhật ký theo agent" value={filter} onChange={(event) => { setFilter(event.target.value); setExpanded(false); }}>
+          <option value="all">Tất cả agent</option>
+          {session.agents.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+        </select>
+        <ChevronDown size={14} />
+      </label>
+    </div>
+    <div className="event-list">
+      {items.length ? items.map((event) => {
+        const index = session.agents.findIndex((agent) => agent.id === event.agentId);
+        const agent = session.agents[index];
+        const Icon = icons[event.kind] || Activity;
+        return <div className="event-row" key={event.id}>
+          <time>{formatTime(event.time)}</time>
+          <span className={'event-symbol ' + event.kind}><Icon size={15} /></span>
+          <div className="event-copy"><strong>{event.title}</strong><span>{event.detail}</span></div>
+          <button className="event-agent" onClick={() => select(agent.id)} style={{ '--agent-color': agentColor(index) }}>
+            <i />{agent.name}
+          </button>
+        </div>;
+      }) : <p className="no-events">Chưa có sự kiện phù hợp.</p>}
+    </div>
+    {events.length > 5 && <button className="more-events" onClick={() => setExpanded(!expanded)}>
+      {expanded ? 'Thu gọn' : 'Xem thêm hoạt động'}<ChevronDown size={15} className={expanded ? 'flip' : ''} />
+    </button>}
+  </section>;
+}
+
+function App() {
+  const params = new URLSearchParams(window.location.search);
+  const [chosen, setChosen] = useState(params.has('demo') ? 'demo' : params.get('session') || '');
+  const [sample] = useState(createDemo);
+  const [refresh, setRefresh] = useState(0);
+  const [selected, setSelected] = useState('claude');
+  const [view, setView] = useState('map');
+  const [section, setSection] = useState('session');
+  const [filter, setFilter] = useState('all');
+  const [source, setSource] = useState(false);
+  const live = useSessions(chosen, refresh);
+  const demo = chosen === 'demo' || live.demoOnly;
+  const session = demo ? sample : live.detail?.id === (chosen || live.sessions[0]?.id) ? live.detail : null;
+  const selectedIndex = session ? Math.max(0, session.agents.findIndex((agent) => agent.id === selected)) : 0;
+  const agent = session?.agents[selectedIndex];
+  const filtered = session?.agents.some((item) => item.id === filter) ? filter : 'all';
+  const subagents = session?.agents.filter((item) => item.id !== 'claude') || [];
+  const active = session?.agents.filter((item) => item.status === 'active').length || 0;
+  const done = subagents.filter((item) => item.status === 'done').length;
+  const choose = (id) => {
+    setChosen(id);
+    setSelected('claude');
+    setFilter('all');
+    const url = new URL(window.location.href);
+    url.searchParams.delete('demo');
+    url.searchParams.delete('session');
+    if (id === 'demo') url.searchParams.set('demo', '1');
+    else if (id) url.searchParams.set('session', id);
+    window.history.replaceState(null, '', url);
+  };
+  const go = (destination) => {
+    setSection(destination === 'hoat-dong' ? 'activity' : 'session');
+    const target = document.getElementById(destination);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
+  };
+  const inspect = (id) => { setSelected(id); go('session'); };
+
+  return <div className="shell">
+    <aside className="sidebar">
+      <button className="brand" onClick={() => go('session')} aria-label="Orbit, tổng quan session">
+        <span className="brand-mark"><Orbit size={23} strokeWidth={2.35} /></span>
+        <span><strong>Orbit<span>.</span></strong><small>SDLC Console</small></span>
+      </button>
+      <nav aria-label="Điều hướng chính">
+        <p className="nav-label">WORKSPACE</p>
+        <button className={'nav-item' + (section === 'session' ? ' active' : '')} onClick={() => go('session')}>
+          <Network size={17} /><span>Bản đồ session</span>
+        </button>
+        <button className={'nav-item' + (section === 'activity' ? ' active' : '')} disabled={!session} onClick={() => go('hoat-dong')}>
+          <Activity size={17} /><span>Nhật ký hoạt động</span>
+        </button>
+        <button className="nav-item" onClick={() => setSource(true)}><Terminal size={17} /><span>Nguồn dữ liệu</span></button>
+      </nav>
+      <div className="sidebar-bottom">
+        <span className="connector-icon"><Code2 size={16} /></span>
+        <span><strong>Claude Code</strong><small><i className={'state-dot ' + (demo ? 'demo' : live.ready && !live.error ? 'active' : 'idle')} />{demo ? 'Dữ liệu mẫu' : 'Nguồn cục bộ'}</small></span>
+      </div>
+    </aside>
+
+    <div className="workspace">
+      <header className="topbar">
+        <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>Claude Code</strong></div>
+        <div className="topbar-right">
+          <span className={'connection' + (demo ? ' demo' : '')}><i />{demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>
+          {!demo && <button type="button" className="icon-button refresh" title="Làm mới session" aria-label="Làm mới session" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
+        </div>
+      </header>
+      <main className="content" id="session" tabIndex={-1}>
+        <div className="page-heading">
+          <div>
+            <div className="run-code"><Radio size={14} /> {session ? 'SESSION / ' + session.sessionId.slice(0, 8).toUpperCase() : 'CLAUDE CODE'}</div>
+            <h1>{session?.title || (session ? 'Session Claude Code' : 'Quan sát session')}</h1>
+            {session && <div className="session-meta">
+              <span><Folder size={14} />{session.project}</span>
+              <span><Clock3 size={14} />{dateFormat.format(session.createdAt)}</span>
+            </div>}
+          </div>
+          {!live.demoOnly && <label className="select-wrap session-picker">
+            <Folder size={16} />
+            <select aria-label="Chọn session" value={chosen || live.sessions[0]?.id || ''} onChange={(event) => choose(event.target.value)}>
+              {!live.sessions.length && <option value="">Session cục bộ</option>}
+              {chosen && chosen !== 'demo' && !live.sessions.some((item) => item.id === chosen) && <option value={chosen}>Session đã chọn</option>}
+              {live.sessions.map((item) => <option key={item.id} value={item.id}>{item.project} · {item.sessionId.slice(0, 8)}</option>)}
+              <option value="demo">Dữ liệu mẫu</option>
+            </select>
+            <ChevronDown size={15} />
+          </label>}
+          {live.demoOnly && <button className="button secondary source-button" onClick={() => setSource(true)}><Terminal size={16} /> Nguồn dữ liệu</button>}
+        </div>
+        {live.error && !demo && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
+        {session ? <>
+          <div className="metrics" aria-label="Thống kê session">
+            <Metric icon={Network} tone="violet" label="Tổng agent" value={session.agents.length} />
+            <Metric icon={Activity} tone="lime" label="Đang hoạt động" value={active} />
+            <Metric icon={Check} tone="blue" label="Subagent hoàn tất" value={done} />
+            <Metric icon={Clock3} tone="amber" label="Sự kiện gần nhất" value={formatTime(session.events[0]?.time)} />
+          </div>
+          <div className="dashboard">
+            <section className="panel visual-panel" aria-label="Bản đồ agent">
+              <div className="panel-heading map-heading">
+                <span className="section-icon"><Box size={17} /></span>
+                <div><h2>Bản đồ agent</h2><p>Agent chính và các subagent trong session</p></div>
+                <div className="segmented" aria-label="Chế độ hiển thị">
+                  <button className={view === 'map' ? 'active' : ''} onClick={() => setView('map')} aria-pressed={view === 'map'}><Box size={14} />3D</button>
+                  <button className={view === 'list' ? 'active' : ''} onClick={() => setView('list')} aria-pressed={view === 'list'}><LayoutList size={15} /> <span>Danh sách</span></button>
+                </div>
+              </div>
+              {view === 'map' ? <Suspense fallback={<div className="scene loading-scene">Đang dựng bản đồ…</div>}>
+                <Scene agents={session.agents} selected={agent.id} onSelect={setSelected} />
+              </Suspense> : <AgentList agents={session.agents} selected={agent.id} select={setSelected} />}
+              <div className="map-legend">{Object.entries(statusLabels).map(([status, label]) =>
+                <span key={status}><i className={'state-dot ' + status} />{label}</span>)}</div>
+            </section>
+            <Inspector agent={agent} index={selectedIndex} openEvents={() => { setFilter(agent.id); go('hoat-dong'); }} />
+          </div>
+          <Timeline key={session.id} session={session} filter={filtered} setFilter={setFilter} select={inspect} />
+        </> : <section className="panel empty">
+          <span className="empty-icon"><Network size={29} /></span>
+          <h2>{live.ready ? live.sessions.length ? 'Đang tải session' : 'Chưa tìm thấy session' : live.error ? 'Chưa kết nối được nguồn dữ liệu' : 'Đang tìm session…'}</h2>
+          <p>Mở Claude Code và gửi một yêu cầu trên cùng máy đang chạy Orbit. Session sẽ hiện khi Claude ghi transcript.</p>
+          <code className="path">~/.claude/projects/</code>
+          <div className="empty-actions">
+            <button className="button primary" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /> Quét lại</button>
+            <button className="button secondary" onClick={() => choose('demo')}>Xem dữ liệu mẫu <ArrowUpRight size={16} /></button>
+          </div>
+        </section>}
+        {demo && !live.demoOnly && <button className="return-local" onClick={() => choose('')}><ArrowLeft size={14} />Quay về session cục bộ</button>}
+      </main>
+    </div>
+    {source && <SourceDialog close={() => setSource(false)} demoOnly={live.demoOnly} demo={demo} choose={choose} />}
+  </div>;
+}
+
+function Metric({ icon: Icon, label, value, tone }) {
+  return <div className="metric">
+    <span className={'metric-icon ' + tone}><Icon size={18} /></span>
+    <div><span>{label}</span><strong>{value}</strong></div>
+  </div>;
+}
+
+createRoot(document.getElementById('root')).render(<App />);

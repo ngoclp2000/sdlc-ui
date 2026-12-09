@@ -1,0 +1,157 @@
+import { createHash } from 'node:crypto';
+import { open, readFile, readdir, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
+import { buildSession, excerpt } from './transcript.mjs';
+
+const sessionFile = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.jsonl$/i;
+
+async function entries(path) {
+  try {
+    return await readdir(path, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return [];
+    throw error;
+  }
+}
+
+function json(line) {
+  try {
+    const value = JSON.parse(line);
+    return value && typeof value === 'object' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')) {
+  const projectsDir = resolve(configDir, 'projects');
+  const transcripts = new Map();
+  const pending = new Map();
+  let catalog;
+  let catalogAt = 0;
+
+  function readTranscript(file) {
+    if (!pending.has(file)) {
+      pending.set(file, readChanges(file).finally(() => pending.delete(file)));
+    }
+    return pending.get(file);
+  }
+
+  async function readChanges(file) {
+    const handle = await open(file, 'r');
+    try {
+      const info = await handle.stat();
+      let saved = transcripts.get(file);
+      if (!saved || saved.inode !== info.ino || saved.offset > info.size ||
+          (saved.offset === info.size && saved.updatedAt !== info.mtimeMs)) {
+        saved = { inode: info.ino, offset: 0, tail: '', decoder: new StringDecoder('utf8'), records: [] };
+      }
+      const buffer = Buffer.alloc(Math.min(64 * 1024, info.size - saved.offset));
+      while (saved.offset < info.size) {
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, info.size - saved.offset), saved.offset);
+        if (!bytesRead) break;
+        saved.offset += bytesRead;
+        const lines = (saved.tail + saved.decoder.write(buffer.subarray(0, bytesRead))).split('\n');
+        saved.tail = lines.pop();
+        for (const line of lines) {
+          const record = json(line);
+          if (record) saved.records.push(record);
+        }
+      }
+      saved.updatedAt = info.mtimeMs;
+      transcripts.delete(file);
+      transcripts.set(file, saved);
+      if (transcripts.size > 128) transcripts.delete(transcripts.keys().next().value);
+      const tail = json(saved.tail);
+      return tail ? [...saved.records, tail] : saved.records.slice();
+    } catch (error) {
+      transcripts.delete(file);
+      throw error;
+    } finally {
+      await handle.close();
+    }
+  }
+
+  async function scan() {
+    const items = [];
+    for (const project of await entries(projectsDir)) {
+      if (!project.isDirectory()) continue;
+      const folder = join(projectsDir, project.name);
+      const files = (await entries(folder)).filter((file) => file.isFile() && sessionFile.test(file.name));
+      for (let index = 0; index < files.length; index += 50) {
+        const batch = await Promise.all(files.slice(index, index + 50).map(async (file) => {
+          const path = join(folder, file.name);
+          const info = await stat(path).catch((error) => {
+            if (error.code !== 'ENOENT') throw error;
+          });
+          if (!info?.size) return null;
+          const sessionId = basename(file.name, '.jsonl');
+          const id = createHash('sha256').update(project.name + '/' + sessionId).digest('hex').slice(0, 20);
+          return {
+            id, path, folder, sessionId,
+            project: project.name.split('-').filter(Boolean).slice(-2).join('-') || project.name,
+            updatedAt: info.mtimeMs, createdAt: info.birthtimeMs || info.mtimeMs,
+          };
+        }));
+        items.push(...batch.filter(Boolean));
+      }
+    }
+    return items.sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  function getCatalog() {
+    if (!catalog || Date.now() - catalogAt > 3_000) {
+      catalogAt = Date.now();
+      catalog = scan().catch((error) => {
+        catalog = undefined;
+        throw error;
+      });
+    }
+    return catalog;
+  }
+
+  function summary({ path, folder, ...session }) {
+    return session;
+  }
+
+  return {
+    async list() {
+      return (await getCatalog()).map(summary);
+    },
+    async get(id) {
+      const session = (await getCatalog()).find((item) => item.id === id);
+      if (!session) return null;
+      const subagents = join(session.folder, session.sessionId, 'subagents');
+      const files = (await entries(subagents)).filter((file) => file.isFile() && /^agent-[\w-]+\.jsonl$/.test(file.name));
+      const [main, children] = await Promise.all([
+        readTranscript(session.path),
+        Promise.all(files.map(async ({ name }) => {
+          const stem = basename(name, '.jsonl');
+          try {
+            const [records, meta] = await Promise.all([
+              readTranscript(join(subagents, name)),
+              readFile(join(subagents, stem + '.meta.json'), 'utf8').then(json).catch((error) => {
+                if (error.code !== 'ENOENT') throw error;
+              }),
+            ]);
+            return { id: stem.slice(6), records, meta: meta || {}, createdAt: Date.parse(records[0]?.timestamp) || null };
+          } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+            return null;
+          }
+        })),
+      ]);
+      const workdir = main.find((item) => typeof item.cwd === 'string')?.cwd;
+      const title = main.findLast((item) => item.customTitle)?.customTitle ||
+        main.findLast((item) => item.type === 'summary' && item.summary)?.summary;
+      return buildSession({
+        ...summary(session),
+        project: workdir?.split(/[/\\]/).filter(Boolean).at(-1) || session.project,
+        title: excerpt(title),
+        updatedAt: (await stat(session.path)).mtimeMs,
+      }, main, children.filter(Boolean).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)));
+    },
+  };
+}
