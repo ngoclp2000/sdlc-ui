@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { conversationPage } from './conversation.mjs';
 import { createSessionStore } from './sessions.mjs';
 import { createDemo } from '../src/model.js';
-import { workspaceRoster } from '../src/workspace.js';
+import { officeRoute, workspaceRoster, zones } from '../src/workspace.js';
 
 const now = Date.now();
 function turn(type, id, content, fields = {}) {
@@ -70,18 +70,24 @@ test('reads Windows CWDs and UTF-8 updates in a native config path containing sp
   assert.equal((await store.conversation(id, { after: 'user:first' })).messages.at(-1).text, 'Đã đọc xong');
 });
 
-test('bounds the 3D roster and promotes any selected agent while preserving exact room totals', () => {
+test('fits employees to available office seats and promotes a selected agent from a busy room', () => {
   const { agents } = createDemo(180);
   const selected = agents.at(-1).id;
   const roster = workspaceRoster(agents, selected);
   assert.equal(Object.values(roster.counts).reduce((sum, count) => sum + count, 0), agents.length);
-  assert.ok(roster.visible.length <= 10);
   assert.ok(roster.visible.some((item) => item.id === selected));
   assert.ok(roster.visible.some((item) => item.id === 'claude'));
-  const compact = workspaceRoster(agents, selected, Date.now(), true);
-  assert.deepEqual(compact.counts, roster.counts);
-  assert.ok(compact.visible.length <= 6);
-  assert.ok(compact.visible.some((item) => item.id === selected));
+  for (const [id, zone] of Object.entries(zones)) {
+    assert.equal(roster.visible.filter((agent) => agent.work.zone === id).length, Math.min(roster.counts[id], zone.seats.length));
+  }
+});
+
+test('routes employees through the central corridor between office rooms', () => {
+  const origin = zones.read.seats[0];
+  const destination = zones.sync.seats[2];
+  const route = officeRoute(origin, destination, 'read', 'sync');
+  assert.deepEqual(route.slice(1, 4), [{ x: 112, y: 168 }, { x: 112, y: 200 }, { x: 315, y: 200 }]);
+  assert.deepEqual(route.at(-1), destination);
 });
 
 test('serves the dashboard API on a native loopback connection in demo mode', async () => {

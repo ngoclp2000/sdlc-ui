@@ -1,9 +1,17 @@
+export const officeSize = { width: 624, height: 376 };
+const deskSeats = (start) => [0, 1, 2].map((column) => ({ x: start + column * 55, y: 143 }));
+
+// Coordinates use the same pixel grid as the floor plan and artwork.
 export const zones = {
-  read: { label: 'Đọc mã', color: '#78d8f4', x: -5, z: -3, dx: .70, dz: .60, yaw: -1.40 },
-  edit: { label: 'Chỉnh sửa', color: '#b8a0ff', x: 0, z: -3, dx: .72, dz: .59, yaw: -1.40 },
-  terminal: { label: 'Terminal', color: '#ffbd78', x: 5, z: -3, dx: .72, dz: .59, yaw: -1.40 },
-  sync: { label: 'Điều phối', color: '#cef986', x: 3.75, z: 2.3, dx: 1.20, dz: .52, yaw: -1.55 },
-  standby: { label: 'Chờ / nghỉ', color: '#91a5bb', x: -3.85, z: 2.3, dx: .22, dz: .55, yaw: .23 },
+  read: { label: 'Đọc mã', color: '#a4dbd3', bounds: [18, 23, 184, 156], door: [112, 168], seats: deskSeats(57) },
+  edit: { label: 'Chỉnh sửa', color: '#d5bbff', bounds: [220, 23, 184, 156], door: [312, 168], seats: deskSeats(257) },
+  terminal: { label: 'Terminal', color: '#ffc78d', bounds: [422, 23, 184, 156], door: [514, 168], seats: deskSeats(459) },
+  standby: { label: 'Phòng nghỉ', color: '#f8b4a6', bounds: [18, 220, 246, 138], door: [160, 229], seats: [
+    { x: 77, y: 294 }, { x: 119, y: 294 }, { x: 151, y: 335 }, { x: 200, y: 309 },
+  ] },
+  sync: { label: 'Điều phối', color: '#e5df96', bounds: [282, 220, 324, 138], door: [315, 229], seats: [
+    { x: 365, y: 318 }, { x: 419, y: 329 }, { x: 476, y: 329 }, { x: 533, y: 318 },
+  ] },
 };
 
 const toolZones = {
@@ -23,57 +31,45 @@ export function workspaceActivity(agent, now = Date.now()) {
   return { zone, label, working: Boolean(agent.current) };
 }
 
-export function workspaceRoster(agents, selected, now = Date.now(), compact = false) {
+export function workspaceRoster(agents, selected, now = Date.now()) {
   const groups = Object.fromEntries(Object.keys(zones).map((zone) => [zone, []]));
-  const counts = {};
-  const limit = agents.length > 12 ? (compact ? 1 : 2) : 3;
   const priority = { error: 0, active: 1, idle: 2, done: 3 };
   agents.forEach((agent, index) => {
     const work = workspaceActivity(agent, now);
     groups[work.zone].push({ ...agent, index: agent.colorIndex ?? index, work });
   });
+  const counts = {};
   const visible = [];
   for (const [zone, members] of Object.entries(groups)) {
     counts[zone] = members.length;
-    const promoted = [...members].sort((a, b) =>
-      Number(b.id === selected) - Number(a.id === selected) ||
-      Number(b.id === 'claude') - Number(a.id === 'claude') ||
-      priority[a.status] - priority[b.status] ||
-      a.index - b.index);
-    const keepLead = limit === 1 && promoted[0]?.id === selected && selected !== 'claude' && promoted[1]?.id === 'claude';
-    visible.push(...promoted.slice(0, keepLead ? 2 : limit));
+    members.sort((a, b) => Number(b.id === selected) - Number(a.id === selected) ||
+      Number(b.id === 'claude') - Number(a.id === 'claude') || priority[a.status] - priority[b.status] || a.index - b.index);
+    visible.push(...members.slice(0, zones[zone].seats.length));
   }
-  return { visible: visible.sort((a, b) => a.index - b.index), counts };
+  return { visible, counts };
 }
 
-export function workSpot(zone, slot) {
-  const { x, z, dx, dz, yaw } = zones[zone];
-  if (slot === 0) return { x: x + dx, z: z + dz, yaw };
-  if (zone === 'standby' && slot <= 5) {
-    const [offsetX, offsetZ] = [[-1.4, 1.02], [1.54, 1.00], [-.1, 1.67], [-1.14, 1.75], [1.14, 1.79]][slot - 1];
-    return { x: x + offsetX, z: z + offsetZ, yaw };
+function roomPath(zone, seat) {
+  const [doorX, doorY] = zones[zone].door;
+  if (zone === 'standby') {
+    const aisle = seat.y < 300 ? 303 : seat.y;
+    return [{ x: seat.x, y: aisle }, { x: doorX, y: aisle }, { x: doorX, y: doorY }];
   }
-  const row = Math.floor((slot - 1) / 3);
-  const column = (slot - 1) % 3;
-  return { x: x + (column - 1) * 1.22, z: z + dz + 1.06 + row * 1.14, yaw: zone === 'standby' ? .18 : -2.65 };
+  if (zone === 'sync') return [{ x: seat.x, y: 342 }, { x: doorX, y: 342 }, { x: doorX, y: doorY }];
+  return [{ x: seat.x, y: doorY }, { x: doorX, y: doorY }];
 }
 
-export function walkingRoute(from, to, fromZone, toZone) {
-  const aisle = .26;
-  const exit = zones[fromZone];
-  const entrance = zones[toZone];
-  const leaveAround = exit.z > 0 && from.z > exit.z + .15 && Math.abs(from.x - exit.x) < 2.35;
-  const enterAround = entrance.z > 0 && to.z > entrance.z + .15;
-  const exitX = leaveAround ? exit.x + 2.06 : from.x;
-  const entranceX = enterAround ? entrance.x + 2.06 : to.x;
+export function officeRoute(from, to, fromZone, toZone) {
+  const departure = roomPath(fromZone, from);
+  const arrival = roomPath(toZone, to);
   return [
-    { x: exitX, z: from.z },
-    { x: exitX, z: aisle },
-    { x: entranceX, z: aisle },
-    { x: entranceX, z: to.z },
+    ...departure,
+    { x: zones[fromZone].door[0], y: 200 },
+    { x: zones[toZone].door[0], y: 200 },
+    ...arrival.reverse(),
     to,
-  ].filter((point, index, route) => {
-    const previous = route[index - 1] || from;
-    return Math.hypot(point.x - previous.x, point.z - previous.z) > .13 || index === route.length - 1;
+  ].filter((point, index, path) => {
+    const previous = path[index - 1] || from;
+    return point.x !== previous.x || point.y !== previous.y;
   });
 }

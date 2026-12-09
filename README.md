@@ -1,6 +1,6 @@
 # Orbit · SDLC UI
 
-Orbit quan sát một session Claude Code trên máy cục bộ. Trong không gian làm việc 3D, Claude và các subagent di chuyển giữa khu đọc mã, chỉnh sửa, terminal, điều phối và khu nghỉ theo hoạt động ghi trong log. Chọn một agent để xem nhiệm vụ, công cụ đang gọi và các sự kiện gần nhất. Có thể xoay, thu phóng, chọn một khu hoặc bật camera theo dõi agent đã chọn. Mỗi khu hiển thị tổng số agent. Khi session đông, bản đồ hiển thị các agent đại diện và ưu tiên agent đang được chọn. Dùng **Danh sách** để tìm theo tên, vai trò hoặc ID và lọc theo khu hoặc trạng thái.
+Orbit quan sát một session Claude Code trên máy cục bộ. Trong văn phòng pixel 2D, Claude và các subagent là nhân viên di chuyển qua hành lang giữa khu đọc mã, chỉnh sửa, terminal, điều phối và phòng nghỉ theo hoạt động trong log. Chọn một nhân viên để xem nhiệm vụ, công cụ đang gọi và các sự kiện gần nhất. Chọn tên phòng để phóng to hoặc dùng **Theo dõi** để đi theo agent sang phòng họ đang làm việc. Mỗi phòng hiển thị tổng số agent và ưu tiên chỗ cho agent đang chọn. Dùng **Danh sách** để tìm theo tên, vai trò hoặc ID và lọc theo phòng hoặc trạng thái.
 
 ## Ứng dụng desktop
 
@@ -26,7 +26,7 @@ Mở **Hội thoại** cạnh bản đồ để đọc tin nhắn của bạn v�
 
 ## Chạy trên Windows, macOS và Linux
 
-Cài Git và Node.js 22 LTS (từ 22.12). Có thể chạy các lệnh dưới đây trong PowerShell, Terminal trên macOS hoặc shell Linux. Bản đồ 3D cần trình duyệt hỗ trợ WebGL 2. Danh sách agent và hội thoại cũng hoạt động với trình duyệt thiếu WebGL.
+Cài Git và Node.js 22 LTS (từ 22.12). Có thể chạy các lệnh dưới đây trong PowerShell, Terminal trên macOS hoặc shell Linux. Văn phòng dùng Canvas 2D và hỗ trợ tùy chọn giảm chuyển động của hệ điều hành.
 
 ```sh
 git clone https://github.com/ngoclp2000/sdlc-ui.git

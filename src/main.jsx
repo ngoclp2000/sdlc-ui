@@ -1,18 +1,10 @@
-import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
+  Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
   CircleDot, Clock3, Code2, Film, Folder, LayoutDashboard, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
   Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, Wrench,
 } from 'lucide-react';
-import '@fontsource/be-vietnam-pro/latin-400.css';
-import '@fontsource/be-vietnam-pro/latin-500.css';
-import '@fontsource/be-vietnam-pro/latin-600.css';
-import '@fontsource/be-vietnam-pro/latin-700.css';
-import '@fontsource/be-vietnam-pro/vietnamese-400.css';
-import '@fontsource/be-vietnam-pro/vietnamese-500.css';
-import '@fontsource/be-vietnam-pro/vietnamese-600.css';
-import '@fontsource/be-vietnam-pro/vietnamese-700.css';
 import '@fontsource-variable/space-grotesk';
 import { advanceDemo, agentColor, createDemo, demoLength, demoUsageEvents, statusLabels } from './model';
 import { workspaceActivity, zones } from './workspace';
@@ -24,9 +16,10 @@ import Usage from './Usage.jsx';
 import Library from './Library.jsx';
 import { summarizeUsage } from '../server/usage.mjs';
 import ReplayControls, { useReplay } from './ReplayControls.jsx';
+import { drawEmployee, employeeColors } from './pixel-person';
 import './style.css';
 
-const Scene = lazy(() => import('./Scene.jsx'));
+const PixelOffice = lazy(() => import('./PixelOffice.jsx'));
 const Conversation = lazy(() => import('./Conversation.jsx'));
 const dateFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const timeFormat = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -89,10 +82,18 @@ function Status({ status }) {
   return <span className={'status ' + status}><i className={'state-dot ' + status} />{statusLabels[status]}</span>;
 }
 
-function AgentAvatar({ index = 0, compact = false }) {
-  return <div className={'avatar' + (compact ? ' compact' : '')} style={{ '--agent-color': agentColor(index) }} aria-hidden="true">
-    <div className="avatar-antenna" /><div className="avatar-head"><div className="avatar-visor"><i /><i /></div></div>
-  </div>;
+function AgentAvatar({ index = 0, status, compact = false }) {
+  const portrait = useRef(null);
+  useLayoutEffect(() => {
+    const context = portrait.current.getContext('2d');
+    if (!context) return;
+    context.clearRect(0, 0, 30, 34);
+    drawEmployee(context, { x: 14, y: 28, route: [], agent: { index, status, work: {} } }, 0, false);
+  }, [index, status]);
+  return <span className={'avatar' + (compact ? ' compact' : '')}
+    style={{ '--agent-color': employeeColors[index % employeeColors.length] }} aria-hidden="true">
+    <canvas ref={portrait} width={30} height={34} />
+  </span>;
 }
 
 const agentsPerPage = 12;
@@ -134,7 +135,7 @@ function AgentList({ agents, selected, select, zone, setZone, asOf = Date.now() 
     <div className="agent-list">{visible.map(({ agent, index, area }) => (
     <button key={agent.id} className={'agent-row' + (agent.id === selected ? ' selected' : '')}
       aria-pressed={agent.id === selected} onClick={() => select(agent.id)}>
-      <AgentAvatar index={index} compact />
+      <AgentAvatar index={index} status={agent.status} compact />
       <span className="agent-row-main"><strong>{agent.name}</strong><small>{agent.current?.detail || agent.description || agent.role}</small></span>
       <span className="directory-zone" style={{ '--zone-color': zones[area].color }}>{zones[area].label}</span>
       <Status status={agent.status} />
@@ -159,7 +160,7 @@ function Inspector({ agent, index, openEvents, openMap, asOf }) {
   return <section className="inspector" aria-label="Chi tiết agent">
     <div className="inspector-content">
       <div className="agent-identity">
-        <AgentAvatar index={index} />
+        <AgentAvatar index={index} status={agent.status} />
         <div className="identity-text"><h3>{agent.name}</h3><span>{agent.role}</span></div>
       </div>
       <div className="agent-state-line">
@@ -178,7 +179,7 @@ function Inspector({ agent, index, openEvents, openMap, asOf }) {
       </div>
       <div className="last-seen"><Clock3 size={13} /><span>Cập nhật lúc</span><time>{formatTime(agent.lastAt)}</time></div>
     </div>
-    {openMap && <button className="inspector-footer" onClick={openMap}>Xem agent trên bản đồ 3D <Box size={15} /></button>}
+    {openMap && <button className="inspector-footer" onClick={openMap}>Xem agent trong văn phòng <Building2 size={15} /></button>}
     <button className="inspector-footer" onClick={openEvents}>Xem hoạt động của agent <ArrowUpRight size={15} /></button>
   </section>;
 }
@@ -186,7 +187,7 @@ function Inspector({ agent, index, openEvents, openMap, asOf }) {
 function ReplayAgentSummary({ agent }) {
   const latest = agent.events[0];
   return <div className="replay-agent-summary">
-    <AgentAvatar compact index={agent.colorIndex} />
+    <AgentAvatar compact index={agent.colorIndex} status={agent.status} />
     <div><strong>{agent.name}</strong>
       <small>{agent.current?.name || latest?.title || 'Chưa có thao tác'}
         {(agent.current?.detail || latest?.detail) && ' · ' + (agent.current?.detail || latest.detail)}</small>
@@ -397,7 +398,7 @@ function App() {
     setReplaying(true);
   };
 
-  return <div className="shell">
+  return <div className={'shell' + (!overview && !library ? ' office-shell' : '')}>
     <aside className="sidebar">
       <button className="brand" onClick={() => choose('')} aria-label="Orbit, tổng quan workspace">
         <span className="brand-mark"><Orbit size={23} strokeWidth={2.35} /></span>
@@ -448,7 +449,7 @@ function App() {
             preferences={preferences} togglePin={togglePin} openSource={() => setSource(true)} />
         </> : <>
         <button type="button" className="return-local session-back" onClick={() => choose('')}><ArrowLeft size={14} />Tổng quan workspace</button>
-        <div className="page-heading">
+        <div className="page-heading session-heading">
           <div>
             <div className="run-code"><Radio size={14} /> {liveSession ? 'SESSION / ' + liveSession.sessionId.slice(0, 8).toUpperCase() : 'CLAUDE CODE'}</div>
             <h1>{liveSession?.title || (liveSession ? 'Session Claude Code' : 'Quan sát session')}</h1>
@@ -493,19 +494,18 @@ function App() {
             <Metric icon={Check} tone="blue" label="Subagent hoàn tất" value={done} />
             <Metric icon={Clock3} tone="amber" label="Sự kiện gần nhất" value={formatTime(session.events[0]?.time)} />
           </div>
-          <Usage agents={session.agents} usage={demo && !replaying ? summarizeUsage(demoUsageEvents(sample)) : session.usage} />
           <div className={'dashboard' + (expanded ? ' conversation-expanded' : '')}>
             <section className="panel visual-panel" aria-label="Không gian làm việc của agent">
               <div className="panel-heading map-heading">
-                <span className="section-icon"><Box size={17} /></span>
-                <div><h2>Không gian làm việc</h2><p>Chọn agent hoặc khu làm việc để quan sát</p></div>
+                <span className="section-icon"><Building2 size={17} /></span>
+                <div><h2>Văn phòng pixel</h2><p>Chọn một nhân viên để xem công việc</p></div>
                 <div className="segmented" aria-label="Chế độ hiển thị">
-                  <button className={view === 'map' ? 'active' : ''} onClick={() => setView('map')} aria-pressed={view === 'map'}><Box size={14} />3D</button>
+                  <button className={view === 'map' ? 'active' : ''} onClick={() => setView('map')} aria-pressed={view === 'map'}><Building2 size={14} /> <span>Văn phòng</span></button>
                   <button className={view === 'list' ? 'active' : ''} onClick={() => openDirectory('all')} aria-pressed={view === 'list'}><LayoutList size={15} /> <span>Danh sách</span></button>
                 </div>
               </div>
-              {view === 'map' ? <Suspense fallback={<div className="scene loading-scene">Đang dựng không gian…</div>}>
-                <Scene key={session.id} agents={session.agents} selected={agent.id} onSelect={selectAgent}
+              {view === 'map' ? <Suspense fallback={<div className="office-loading" role="status">Đang mở văn phòng…</div>}>
+                <PixelOffice key={session.id} agents={session.agents} selected={agent.id} onSelect={selectAgent}
                   openDirectory={openDirectory} asOf={asOf} snapPositions={replaying && !replay.playing} />
               </Suspense> : <AgentList key={session.id} agents={session.agents} selected={agent.id} select={selectAgent}
                 zone={directoryZone} setZone={setDirectoryZone} asOf={asOf} />}
@@ -539,6 +539,7 @@ function App() {
                 openEvents={() => { setFilter(agent.id); go('hoat-dong'); }} />}
             </section>
           </div>
+          <Usage agents={session.agents} usage={demo && !replaying ? summarizeUsage(demoUsageEvents(sample)) : session.usage} />
           <Timeline key={session.id} session={session} filter={filtered} setFilter={setFilter} select={inspect}
             seek={replaying ? replay.seek : undefined} />
         </> : !replaying && <section className="panel empty">
