@@ -1,0 +1,89 @@
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { usageAlertSettings } from '../server/usage-alerts.mjs';
+
+const pollInterval = 5_000;
+const scanOverlap = 60_000;
+
+export function createUsageMonitor({ scan, deliver, clock = Date.now, onError }) {
+  let settings;
+  let version = 0;
+  let startedAt = clock();
+  let checkedAt = startedAt;
+  let inFlight;
+  const delivered = new Map();
+
+  function reset() {
+    version++;
+    startedAt = checkedAt = clock();
+    delivered.clear();
+  }
+
+  function useSettings(next) {
+    if (settings && JSON.stringify(settings) === JSON.stringify(next)) return false;
+    if (settings) reset();
+    settings = next;
+    return true;
+  }
+
+  function poll() {
+    if (!settings || inFlight) return inFlight;
+    const revision = version;
+    const through = clock();
+    const since = Math.max(startedAt, checkedAt - scanOverlap);
+    inFlight = Promise.resolve().then(() => scan({ settings, since, through })).then((crossings) => {
+      if (version !== revision) return;
+      for (const [key, time] of delivered) if (time <= since) delivered.delete(key);
+      for (const crossing of crossings) {
+        const pending = crossing.warnings.map((warning) => ({
+          warning,
+          key: JSON.stringify([crossing.sessionId, crossing.agentId, warning.kind, crossing.eventId, crossing.time]),
+        })).filter(({ key }) => !delivered.has(key));
+        if (!pending.length) continue;
+        deliver({ ...crossing, warnings: pending.map(({ warning }) => warning) });
+        for (const { key } of pending) delivered.set(key, crossing.time);
+      }
+      checkedAt = through;
+    }).catch(onError).finally(() => { inFlight = null; });
+    return inFlight;
+  }
+
+  return { useSettings, poll, reset };
+}
+
+export async function startUsageNotifications({ profile, sources, deliver }) {
+  const file = join(profile, 'usage-notifications.json');
+  const temporary = file + '.tmp';
+  const onError = (error) => console.error('Orbit notifications:', error.code || error.message);
+  const monitor = createUsageMonitor({ scan: (options) => sources.usageCrossings(options), deliver, onError });
+  try {
+    monitor.useSettings(usageAlertSettings(JSON.parse(await readFile(file, 'utf8'))));
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) onError(error);
+  }
+  let writes = Promise.resolve();
+  const timer = setInterval(() => { void monitor.poll(); }, pollInterval);
+  timer.unref();
+  void monitor.poll();
+  return {
+    async configure(value) {
+      const settings = usageAlertSettings(value);
+      if (!monitor.useSettings(settings)) return;
+      writes = writes.then(async () => {
+        await mkdir(profile, { recursive: true });
+        await writeFile(temporary, JSON.stringify(settings), { mode: 0o600 });
+        await rename(temporary, file);
+      }).catch(async (error) => {
+        onError(error);
+        await rm(temporary, { force: true }).catch(() => {});
+      });
+      await writes;
+      void monitor.poll();
+    },
+    reset: monitor.reset,
+    stop() {
+      clearInterval(timer);
+      monitor.reset();
+    },
+  };
+}

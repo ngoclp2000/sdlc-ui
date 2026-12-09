@@ -6,13 +6,14 @@ import { agentObservations, attentionWindow, buildSession, excerpt, sessionAtten
 import { conversationPage, firstConversationPrompt } from './conversation.mjs';
 import { buildReplay } from './replay.mjs';
 import { defaultClaudeSource } from './source.mjs';
-import { transcriptUsage } from './usage.mjs';
-import { agentUsageWarnings, usageAttentionNotices } from './usage-alerts.mjs';
+import { transcriptUsage, usageTimeline } from './usage.mjs';
+import { agentUsageWarnings, usageAttentionNotices, usageCrossings } from './usage-alerts.mjs';
 
 const maxCacheBytes = 64 * 1024 * 1024;
 const maxCachedFiles = 512;
 const previewBytes = 32 * 1024;
 const sessionFile = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}\.jsonl$/i;
+const unavailableLog = new Set(['ENOENT', 'EACCES', 'EPERM', 'EBUSY']);
 
 async function entries(path) {
   try {
@@ -71,6 +72,7 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
   const projectsDir = resolve(configDir, 'projects');
   const transcripts = new Map();
   const pending = new Map();
+  const recentCrossings = new WeakMap();
   let cacheBytes = 0;
   let catalog;
   let catalogAt = 0;
@@ -233,31 +235,30 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
     return { main, children: children.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)) };
   }
 
+  async function recentTranscript(session, since) {
+    const source = await agentFiles(session);
+    if (session.updatedAt >= since) return loadTranscript(session, source);
+    for (const file of source.files) {
+      const info = await stat(join(source.subagents, file.name)).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      if (info?.mtimeMs >= since) return loadTranscript(session, source);
+    }
+    return null;
+  }
+
   async function attentionFor(session, now) {
     try {
-      const source = await agentFiles(session);
-      const cutoff = now - attentionWindow;
-      if (session.updatedAt < cutoff) {
-        let recent = false;
-        for (const file of source.files) {
-          const info = await stat(join(source.subagents, file.name)).catch((error) => {
-            if (error.code !== 'ENOENT') throw error;
-          });
-          if (info?.mtimeMs >= cutoff) {
-            recent = true;
-            break;
-          }
-        }
-        if (!recent) return null;
-      }
-      const { main, children } = await loadTranscript(session, source);
+      const logs = await recentTranscript(session, now - attentionWindow);
+      if (!logs) return null;
+      const { main, children } = logs;
       const agents = agentObservations(session, main, children, now);
       return {
         notices: sessionAttention(session, main, children, now, agents),
         usage: transcriptUsage(main, children), names: new Map(agents.map((agent) => [agent.id, agent.name])),
       };
     } catch (error) {
-      if (!['ENOENT', 'EACCES', 'EPERM', 'EBUSY'].includes(error.code)) throw error;
+      if (!unavailableLog.has(error.code)) throw error;
       return null;
     }
   }
@@ -281,7 +282,43 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
     return attention;
   }
 
+  function scanCrossings(events, settings, since, through) {
+    const end = Math.min(events.at(-1)?.time ?? 0, through);
+    if (end <= since) return [];
+    let entry = recentCrossings.get(events);
+    if (!entry || entry.settings !== settings || entry.since > since || entry.through < end) {
+      entry = { settings, since, through, crossings: usageCrossings(events, settings, since, through) };
+      recentCrossings.set(events, entry);
+    }
+    return entry.crossings.filter((crossing) => crossing.time > since && crossing.time <= through);
+  }
+
   return {
+    async usageCrossings({ settings, since, through }) {
+      const items = await getCatalog();
+      const alerts = [];
+      for (let index = 0; index < items.length; index += 6) {
+        const batch = await Promise.all(items.slice(index, index + 6).map(async (item) => {
+          try {
+            const logs = await recentTranscript(item, since);
+            if (!logs) return [];
+            const { main, children } = logs;
+            const crossings = scanCrossings(usageTimeline(main, children), settings, since, through);
+            if (!crossings.length) return [];
+            const names = new Map(agentObservations(item, main, children, through).map((agent) => [agent.id, agent.name]));
+            return crossings.map((crossing) => ({
+              ...crossing, sessionId: item.id, sessionTitle: item.title || item.project,
+              agentName: names.get(crossing.agentId) || crossing.agentId,
+            }));
+          } catch (error) {
+            if (!unavailableLog.has(error.code)) throw error;
+            return [];
+          }
+        }));
+        alerts.push(...batch.flat());
+      }
+      return alerts.sort((a, b) => a.time - b.time);
+    },
     async workspace(id) {
       const session = await find(id);
       if (!session) return null;

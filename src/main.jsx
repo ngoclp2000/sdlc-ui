@@ -309,7 +309,12 @@ function App() {
       // The current window can still use its in-memory preferences.
     }
   }, [preferences]);
-  useEffect(() => storeUsagePreferences(warningSettings), [warningSettings]);
+  useEffect(() => {
+    storeUsagePreferences(warningSettings);
+    window.orbitNotifications?.configure(warningSettings).then((result) => {
+      if (result.error) console.error('Orbit notifications:', result.error);
+    }).catch((error) => console.error('Orbit notifications:', error.message));
+  }, [warningSettings]);
   const togglePin = (id) => setPreferences((previous) => ({
     ...previous,
     pinned: previous.pinned.includes(id) ? previous.pinned.filter((pinned) => pinned !== id) : [id, ...previous.pinned],

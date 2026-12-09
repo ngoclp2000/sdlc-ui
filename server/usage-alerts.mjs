@@ -1,4 +1,4 @@
-import { promptTokens } from './usage.mjs';
+import { promptTokens, summarizeUsage } from './usage.mjs';
 
 export const contextThresholds = [60, 70, 80, 90, 95];
 export const tokenThresholds = [50_000, 100_000, 250_000, 500_000, 1_000_000, 2_000_000];
@@ -28,29 +28,58 @@ export function contextCapacity(context, limits) {
   return context.limit || (limits && Object.hasOwn(limits, model) ? limits[model] : null);
 }
 
+function contextPercent(context, limit) {
+  return limit && context?.tokens != null ? context.tokens * 100 / limit : null;
+}
+
+function contextWarning(context, limit, ratio) {
+  const percent = Math.floor(ratio);
+  return {
+    kind: 'context', time: context.time, value: percent,
+    label: `Context ${percent}%`, detail: `${formatter.format(context.tokens)} / ${formatter.format(limit)} token trong context`,
+  };
+}
+
+function tokenWarning(agent, tokens, threshold) {
+  return {
+    kind: 'tokens', time: agent.lastAt, value: tokens, label: 'Token cao',
+    detail: `${formatter.format(tokens)} token ghi nhận · ngưỡng ${formatter.format(threshold)}`,
+  };
+}
+
 export function agentUsageWarnings(usage, settings = defaultSettings) {
   const warnings = new Map();
   for (const agent of usage?.agents || []) {
     const context = usage.context?.[agent.id];
     const limit = contextCapacity(context, settings.limits);
+    const ratio = contextPercent(context, limit);
     const entries = [];
     const tokens = promptTokens(agent) + agent.output;
-    if (limit && context.tokens != null && context.tokens * 100 >= limit * settings.contextPercent) {
-      const percent = Math.floor(context.tokens * 100 / limit);
-      entries.push({
-        kind: 'context', time: context.time, value: percent,
-        label: `Context ${percent}%`, detail: `${formatter.format(context.tokens)} / ${formatter.format(limit)} token trong context`,
-      });
-    }
-    if (tokens >= settings.tokens) {
-      entries.push({
-        kind: 'tokens', time: agent.lastAt, value: tokens, label: 'Token cao',
-        detail: `${formatter.format(tokens)} token ghi nhận · ngưỡng ${formatter.format(settings.tokens)}`,
-      });
-    }
+    if (ratio != null && ratio >= settings.contextPercent) entries.push(contextWarning(context, limit, ratio));
+    if (tokens >= settings.tokens) entries.push(tokenWarning(agent, tokens, settings.tokens));
     if (entries.length) warnings.set(agent.id, entries);
   }
   return warnings;
+}
+
+export function usageCrossings(events, settings, since, through) {
+  const active = new Map();
+  const crossings = [];
+  summarizeUsage(events, through, (event, agent, context) => {
+    const previous = active.get(event.agentId) || {};
+    const limit = contextCapacity(context, settings.limits);
+    const ratio = contextPercent(context, limit);
+    const tokens = agent ? promptTokens(agent) + agent.output : 0;
+    const contextHigh = context?.compactedAt != null ? false : ratio == null ? previous.context : ratio >= settings.contextPercent;
+    const tokenHigh = tokens >= settings.tokens;
+    active.set(event.agentId, { context: contextHigh, tokens: tokenHigh });
+    if (event.time <= since) return;
+    const warnings = [];
+    if (contextHigh && !previous.context) warnings.push(contextWarning(context, limit, ratio));
+    if (tokenHigh && !previous.tokens) warnings.push(tokenWarning(agent, tokens, settings.tokens));
+    if (warnings.length) crossings.push({ agentId: event.agentId, time: event.time, eventId: event.id, warnings });
+  });
+  return crossings;
 }
 
 export function usageAttentionNotices(warnings, names, since, through = Infinity) {

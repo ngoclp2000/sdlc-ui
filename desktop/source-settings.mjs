@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createSessionApi } from '../server/api.mjs';
+import { createSessionStore } from '../server/sessions.mjs';
 import { customClaudeSource, defaultClaudeSource, verifyClaudeSource } from '../server/source.mjs';
 import { writeCatalogSetting } from '../server/catalog.mjs';
 
@@ -14,7 +15,8 @@ export async function createSourceSettings(profile, fallback = defaultClaudeSour
   } catch (error) {
     if (error.code && error.code !== 'ENOENT') console.error('Orbit source settings:', error.code);
   }
-  let api = createSessionApi({ source: active });
+  let store = createSessionStore(active.configDir);
+  let api = createSessionApi({ source: active, store });
   let queue = Promise.resolve();
 
   function enqueue(action) {
@@ -38,7 +40,8 @@ export async function createSourceSettings(profile, fallback = defaultClaudeSour
         throw new Error('Không lưu được lựa chọn thư mục. Kiểm tra quyền ghi của hồ sơ Orbit.');
       }
       active = next;
-      api = createSessionApi({ source: active });
+      store = createSessionStore(active.configDir);
+      api = createSessionApi({ source: active, store });
       return active;
     });
   }
@@ -46,6 +49,7 @@ export async function createSourceSettings(profile, fallback = defaultClaudeSour
   return {
     get current() { return active; },
     handle(url, method) { return api(url, method); },
+    usageCrossings(options) { return store.usageCrossings(options); },
     async apply(value) { return persist(customClaudeSource(value)); },
     reset() { return persist(fallback); },
     configure(expectedFolder, change) {

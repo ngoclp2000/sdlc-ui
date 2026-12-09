@@ -1,12 +1,14 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, session, shell } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { localJsonHeaders } from '../server/api.mjs';
 import { createSourceSettings } from './source-settings.mjs';
+import { startUsageNotifications } from './usage-notifications.mjs';
 
 const scheme = 'orbit';
 const appHost = 'app';
 const entryUrl = scheme + '://' + appHost + '/';
+const deliveredNotifications = new Set();
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -55,7 +57,7 @@ function startProtocol(sourceSettings) {
   });
 }
 
-function registerSourceControls(settings) {
+function registerControls(settings, notifications) {
   const handle = (name, action) => ipcMain.handle(name, async (event, value) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const frame = event.senderFrame;
@@ -77,15 +79,34 @@ function registerSourceControls(settings) {
     });
     return { folder: selection.canceled ? null : selection.filePaths[0] };
   });
-  handle('orbit-source:apply', async (_window, folder) => ({ source: await settings.apply(folder) }));
-  handle('orbit-source:reset', async () => ({ source: await settings.reset() }));
+  async function changeSource(change) {
+    const previous = settings.current.configDir;
+    const source = await change();
+    if (previous !== source.configDir) {
+      closeNotifications();
+      notifications.reset();
+    }
+    return { source };
+  }
+  handle('orbit-source:apply', (_window, folder) => changeSource(() => settings.apply(folder)));
+  handle('orbit-source:reset', () => changeSource(() => settings.reset()));
   handle('orbit-catalog:save', async (_window, request) => {
     await settings.configure(request?.folder, request?.change);
     return { ok: true };
   });
+  handle('orbit-notifications:configure', async (_window, value) => {
+    await notifications.configure(value);
+    return { ok: true };
+  });
 }
 
-function openWindow() {
+function navigate(window, url) {
+  void window.loadURL(url).catch((error) => {
+    if (error.code !== 'ERR_ABORTED') console.error('Orbit navigation:', error.message);
+  });
+}
+
+function openWindow(url = entryUrl) {
   const window = new BrowserWindow({
     title: 'Orbit SDLC',
     width: 1420,
@@ -106,11 +127,49 @@ function openWindow() {
     if (/^https?:\/\//i.test(url)) void shell.openExternal(url).catch(console.error);
     return { action: 'deny' };
   });
-  void window.loadURL(entryUrl);
+  navigate(window, url);
   return window;
 }
 
+function closeNotifications() {
+  for (const notification of deliveredNotifications) notification.close();
+  deliveredNotifications.clear();
+}
+
+function showUsageNotification(alert, sources) {
+  if (!Notification.isSupported()) return;
+  const notification = new Notification({
+    title: `Orbit · ${alert.sessionTitle}`,
+    body: `${alert.agentName}\n${alert.warnings.map((warning) => `${warning.label} · ${warning.detail}`).join('\n')}`,
+    icon: join(app.getAppPath(), 'build', 'icon.png'),
+  });
+  const sourceFolder = sources.current.configDir;
+  deliveredNotifications.add(notification);
+  const forget = () => deliveredNotifications.delete(notification);
+  notification.once('close', forget);
+  notification.once('failed', forget);
+  notification.once('click', () => {
+    forget();
+    if (sources.current.configDir !== sourceFolder) return;
+    const url = new URL(entryUrl);
+    url.searchParams.set('session', alert.sessionId);
+    url.searchParams.set('agent', alert.agentId);
+    url.searchParams.set('warning', '1');
+    const window = BrowserWindow.getAllWindows()[0];
+    if (!window) {
+      openWindow(url.href);
+      return;
+    }
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+    navigate(window, url.href);
+  });
+  notification.show();
+}
+
 app.setName('Orbit SDLC');
+if (process.platform === 'win32') app.setAppUserModelId('com.ngoclp2000.orbit-sdlc');
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -125,9 +184,16 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
       callback(permission === 'clipboard-sanitized-write');
     });
-    const sourceSettings = await createSourceSettings(app.getPath('userData'));
+    const profile = app.getPath('userData');
+    const sourceSettings = await createSourceSettings(profile);
+    const notifications = await startUsageNotifications({ profile, sources: sourceSettings,
+      deliver: (alert) => showUsageNotification(alert, sourceSettings) });
+    app.once('before-quit', () => {
+      notifications.stop();
+      closeNotifications();
+    });
     startProtocol(sourceSettings);
-    registerSourceControls(sourceSettings);
+    registerControls(sourceSettings, notifications);
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
       { role: 'editMenu' },

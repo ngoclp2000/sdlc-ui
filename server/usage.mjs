@@ -4,6 +4,7 @@ const fields = {
   cacheRead: 'cache_read_input_tokens', cacheWrite: 'cache_creation_input_tokens',
 };
 const cache = new WeakMap();
+const timelines = new WeakMap();
 const summaries = new WeakMap();
 const counters = Object.keys(fields);
 const blank = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, requests: 0 });
@@ -45,6 +46,9 @@ function observations(records, lead) {
 }
 
 export function usageTimeline(main, children) {
+  const previous = timelines.get(main);
+  if (previous?.children.length === children.length && children.every((child, index) =>
+    child.id === previous.children[index].id && child.records === previous.children[index].records)) return previous.events;
   const lead = observations(main, true);
   const leadIds = new Set(lead.map((item) => item.id).filter(Boolean));
   const owners = new Map();
@@ -58,11 +62,13 @@ export function usageTimeline(main, children) {
       .filter((item) => item.kind !== 'usage' || !leadIds.has(item.id))
       .map((item) => scope(item, child.id))),
   ].sort((a, b) => a.time - b.time);
-  return events.filter((item) => {
+  const timeline = events.filter((item) => {
     if (item.kind === 'compact') return true;
     if (!owners.has(item.id)) owners.set(item.id, item.agentId);
     return owners.get(item.id) === item.agentId;
   });
+  if (Object.isFrozen(main) && children.every((child) => Object.isFrozen(child.records))) timelines.set(main, { children, events: timeline });
+  return timeline;
 }
 
 export function promptTokens(usage) {
@@ -70,15 +76,12 @@ export function promptTokens(usage) {
 }
 
 export function transcriptUsage(main, children) {
-  const previous = summaries.get(main);
-  if (previous?.children.length === children.length && children.every((child, index) =>
-    child.id === previous.children[index].id && child.records === previous.children[index].records)) return previous.usage;
-  const usage = summarizeUsage(usageTimeline(main, children));
-  if (Object.isFrozen(main) && children.every((child) => Object.isFrozen(child.records))) summaries.set(main, { children, usage });
-  return usage;
+  const events = usageTimeline(main, children);
+  if (!summaries.has(events)) summaries.set(events, summarizeUsage(events));
+  return summaries.get(events);
 }
 
-export function summarizeUsage(events, through = Infinity) {
+export function summarizeUsage(events, through = Infinity, observe) {
   const total = blank();
   const agents = new Map();
   const requests = new Map();
@@ -91,6 +94,7 @@ export function summarizeUsage(events, through = Infinity) {
     if (event.kind === 'compact') {
       compactions++;
       latest.set(agentId, { compactedAt: time, preTokens: event.preTokens });
+      observe?.(event, agents.get(agentId), latest.get(agentId));
       continue;
     }
     const request = requests.get(event.id) || { ...blank(), time };
@@ -120,6 +124,7 @@ export function summarizeUsage(events, through = Infinity) {
         tokens: promptTokens(request),
       });
     }
+    observe?.(event, agent, latest.get(agentId));
   }
   return { total, agents: [...agents.values()], context: Object.fromEntries(latest), compactions };
 }

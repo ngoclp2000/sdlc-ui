@@ -9,3 +9,7 @@ contextBridge.exposeInMainWorld('orbitSource', {
 contextBridge.exposeInMainWorld('orbitCatalog', {
   save: (folder, change) => ipcRenderer.invoke('orbit-catalog:save', { folder, change }),
 });
+
+contextBridge.exposeInMainWorld('orbitNotifications', {
+  configure: (settings) => ipcRenderer.invoke('orbit-notifications:configure', settings),
+});

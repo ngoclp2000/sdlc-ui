@@ -13,8 +13,10 @@ function reply(status, body) {
   return { status, body };
 }
 
-export function createSessionApi({ demoOnly = false, configDir, source = demoOnly ? null : defaultClaudeSource(configDir) } = {}) {
-  const store = demoOnly ? null : createSessionStore(source.configDir);
+export function createSessionApi({
+  demoOnly = false, configDir, source = demoOnly ? null : defaultClaudeSource(configDir),
+  store = demoOnly ? null : createSessionStore(source.configDir),
+} = {}) {
   return async function sessionsApi(url, method) {
     if (method !== 'GET') return reply(405, { error: 'Phương thức không được hỗ trợ.' });
     try {
