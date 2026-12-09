@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
   CircleDot, Clock3, Code2, Film, Folder, LayoutDashboard, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
-  Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, Wrench,
+  Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, TriangleAlert, Wrench,
 } from 'lucide-react';
 import '@fontsource-variable/space-grotesk';
 import { advanceDemo, agentColor, createDemo, demoLength, demoUsageEvents, statusLabels } from './model';
@@ -16,6 +16,8 @@ import Usage from './Usage.jsx';
 import AgentMetrics from './AgentMetrics.jsx';
 import Library from './Library.jsx';
 import { summarizeUsage } from '../server/usage.mjs';
+import { agentUsageWarnings, usageAlertSettings } from '../server/usage-alerts.mjs';
+import { readUsagePreferences, storeUsagePreferences } from './usage-preferences';
 import ReplayControls, { useReplay } from './ReplayControls.jsx';
 import { drawEmployee, employeeColors } from './pixel-person';
 import './style.css';
@@ -30,7 +32,7 @@ function formatTime(time) {
   return time ? timeFormat.format(time) : '—';
 }
 
-function useSessions(id, refresh, eventAgent, paused, library) {
+function useSessions(id, refresh, eventAgent, paused, library, attentionQuery) {
   const [catalog, setCatalog] = useState({ sessions: [], demoOnly: false, ready: false });
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
@@ -43,7 +45,7 @@ function useSessions(id, refresh, eventAgent, paused, library) {
     let timer;
     async function poll() {
       try {
-        const payload = await getJson('/api/sessions' + (id || library ? '' : '?attention=1'), controller.signal);
+        const payload = await getJson('/api/sessions' + attentionQuery, controller.signal);
         if (controller.signal.aborted) return;
         setCatalog({ ...payload, ready: true });
         const selected = !library && id && id !== 'demo' ? id : null;
@@ -67,7 +69,7 @@ function useSessions(id, refresh, eventAgent, paused, library) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id, refresh, eventAgent, paused, library]);
+  }, [id, refresh, eventAgent, paused, library, attentionQuery]);
 
   function resetForSource(source) {
     controllerRef.current?.abort();
@@ -103,14 +105,14 @@ function searchText(value) {
   return value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd').trim();
 }
 
-function AgentList({ agents, selected, select, zone, setZone, asOf = Date.now() }) {
+function AgentList({ agents, selected, select, zone, setZone, warnings, asOf = Date.now() }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(0);
   const needle = searchText(query);
   const matching = agents.map((agent, index) => ({ agent, index: agent.colorIndex ?? index, area: workspaceActivity(agent, asOf).zone }))
     .filter(({ agent, area }) => (zone === 'all' || area === zone) &&
-      (status === 'all' || agent.status === status) &&
+      (status === 'all' || (status === 'warnings' ? warnings.has(agent.id) : agent.status === status)) &&
       (!needle || searchText([agent.name, agent.role, agent.id, agent.description].filter(Boolean).join(' ')).includes(needle)));
   const pages = Math.max(1, Math.ceil(matching.length / agentsPerPage));
   const current = Math.min(page, pages - 1);
@@ -129,6 +131,7 @@ function AgentList({ agents, selected, select, zone, setZone, asOf = Date.now() 
       <label className="select-wrap">
         <select aria-label="Lọc theo trạng thái" value={status} onChange={(event) => { setStatus(event.target.value); setPage(0); }}>
           <option value="all">Tất cả trạng thái</option>
+          <option value="warnings">Có cảnh báo sử dụng</option>
           {Object.entries(statusLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
         </select><ChevronDown size={13} />
       </label>
@@ -137,7 +140,10 @@ function AgentList({ agents, selected, select, zone, setZone, asOf = Date.now() 
     <button key={agent.id} className={'agent-row' + (agent.id === selected ? ' selected' : '')}
       aria-pressed={agent.id === selected} onClick={() => select(agent.id)}>
       <AgentAvatar index={index} status={agent.status} compact />
-      <span className="agent-row-main"><strong>{agent.name}</strong><small>{agent.current?.detail || agent.description || agent.role}</small></span>
+      <span className="agent-row-main"><strong>{agent.name}</strong>
+        {warnings.has(agent.id) ? <small className="agent-usage-warning">{warnings.get(agent.id).map((warning) => warning.label).join(' · ')}</small> :
+          <small>{agent.current?.detail || agent.description || agent.role}</small>}
+      </span>
       <span className="directory-zone" style={{ '--zone-color': zones[area].color }}>{zones[area].label}</span>
       <Status status={agent.status} />
       <ChevronRight size={15} className="row-arrow" />
@@ -154,7 +160,7 @@ function AgentList({ agents, selected, select, zone, setZone, asOf = Date.now() 
   </div>;
 }
 
-function Inspector({ agent, index, openEvents, openMap, asOf, usage, now }) {
+function Inspector({ agent, index, openEvents, openMap, asOf, usage, limits, warnings, now }) {
   const latest = agent.events[0];
   const activity = agent.current || (latest && { name: latest.title, detail: latest.detail });
   const zone = zones[workspaceActivity(agent, asOf).zone];
@@ -179,7 +185,10 @@ function Inspector({ agent, index, openEvents, openMap, asOf, usage, now }) {
         </div>
       </div>
       <AgentMetrics agent={agent} usage={usage?.agents.find((entry) => entry.id === agent.id)}
-        context={usage?.context[agent.id]} now={now} />
+        context={usage?.context[agent.id]} limits={limits} now={now} />
+      {warnings?.map((warning) => <div key={warning.kind} className="agent-usage-warning inspector-warning">
+        <TriangleAlert size={14} /><span><strong>{warning.label}</strong><small>{warning.detail}</small></span>
+      </div>)}
       <div className="last-seen"><Clock3 size={13} /><span>Cập nhật lúc</span><time>{formatTime(agent.lastAt)}</time></div>
     </div>
     {openMap && <button className="inspector-footer" onClick={openMap}>Xem agent trong văn phòng <Building2 size={15} /></button>}
@@ -244,6 +253,7 @@ function routeDetails() {
     agent: params.get('agent'),
     message: params.get('message'),
     library: params.has('library'),
+    warning: params.has('warning'),
   };
 }
 
@@ -251,6 +261,8 @@ function App() {
   const [target, setTarget] = useState(routeDetails);
   const chosen = target.id;
   const [preferences, setPreferences] = useState(readAttentionPreferences);
+  const [usagePreferences, setUsagePreferences] = useState(readUsagePreferences);
+  const warningSettings = useMemo(() => usageAlertSettings(usagePreferences), [usagePreferences]);
   const [sample, setSample] = useState(createDemo);
   const [sampleSize, setSampleSize] = useState(5);
   const [demoStep, setDemoStep] = useState(0);
@@ -266,7 +278,8 @@ function App() {
   const [source, setSource] = useState(false);
   const [replaying, setReplaying] = useState(false);
   const library = target.library;
-  const live = useSessions(chosen, refresh, filter, replaying, library);
+  const attentionQuery = chosen || library ? '' : '?' + new URLSearchParams({ attention: '1', usageAlerts: JSON.stringify(warningSettings) });
+  const live = useSessions(chosen, refresh, filter, replaying, library, attentionQuery);
   const replay = useReplay(replaying ? chosen : null, sampleSize);
   const demo = chosen === 'demo';
   const overview = !chosen && !library;
@@ -296,6 +309,7 @@ function App() {
       // The current window can still use its in-memory preferences.
     }
   }, [preferences]);
+  useEffect(() => storeUsagePreferences(warningSettings), [warningSettings]);
   const togglePin = (id) => setPreferences((previous) => ({
     ...previous,
     pinned: previous.pinned.includes(id) ? previous.pinned.filter((pinned) => pinned !== id) : [id, ...previous.pinned],
@@ -340,14 +354,16 @@ function App() {
   const liveSession = demo ? sample : chosen && live.detail?.id === chosen ? live.detail : null;
   const session = replaying ? liveSession && replay.snapshot ? { ...liveSession, ...replay.snapshot } : null : liveSession;
   const asOf = replaying ? replay.cursor : undefined;
-  const demoUsage = useMemo(() => demo ? summarizeUsage(demoUsageEvents(sample)) : null, [demo, sample]);
+  const showDemoUsage = demo || live.demoOnly;
+  const demoUsage = useMemo(() => showDemoUsage ? summarizeUsage(demoUsageEvents(sample)) : null, [showDemoUsage, sample]);
   const usage = demo && !replaying ? demoUsage : session?.usage;
+  const warnings = useMemo(() => agentUsageWarnings(usage, warningSettings), [usage, warningSettings]);
   const now = asOf ?? (demo && !demoPlaying ? sample.updatedAt : Date.now());
   const loadedId = session?.id;
   useEffect(() => {
     if (library || replaying || !loadedId || (!target.agent && !target.message)) return;
     const frame = requestAnimationFrame(() => {
-      const panel = document.getElementById('hoi-thoai');
+      const panel = document.getElementById(target.warning ? 'van-phong' : 'hoi-thoai');
       panel?.focus({ preventScroll: true });
       panel?.scrollIntoView({ block: 'nearest' });
     });
@@ -359,21 +375,23 @@ function App() {
   const subagents = session?.agents.filter((item) => item.id !== 'claude') || [];
   const active = session?.agents.filter((item) => item.status === 'active').length || 0;
   const done = subagents.filter((item) => item.status === 'done').length;
-  const choose = (id, { agent = null, message = null, library = false } = {}) => {
-    if (chosen === id && target.agent === agent && target.message === message && target.library === library) return;
+  const choose = (id, { agent = null, message = null, library = false, warning = false } = {}) => {
+    if (chosen === id && target.agent === agent && target.message === message && target.library === library && target.warning === warning) return;
     const url = new URL(window.location.href);
     url.searchParams.delete('demo');
     url.searchParams.delete('session');
     url.searchParams.delete('agent');
     url.searchParams.delete('message');
     url.searchParams.delete('library');
+    url.searchParams.delete('warning');
     if (id === 'demo') url.searchParams.set('demo', '1');
     else if (id) url.searchParams.set('session', id);
     if (agent) url.searchParams.set('agent', agent);
     if (message) url.searchParams.set('message', message);
     if (library) url.searchParams.set('library', '1');
+    if (warning) url.searchParams.set('warning', '1');
     window.history.pushState(null, '', url);
-    applyRoute({ id, agent, message, library });
+    applyRoute({ id, agent, message, library, warning });
   };
   const changeSource = (next) => {
     live.resetForSource(next);
@@ -451,7 +469,7 @@ function App() {
             demo={demo || live.demoOnly} catalogReady={live.ready || Boolean(live.source)} />
         </> : overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
-          <Overview catalog={live} demo={sample} open={choose} reload={() => setRefresh(refresh + 1)}
+          <Overview catalog={live} demo={sample} demoUsage={demoUsage} warningSettings={warningSettings} open={choose} reload={() => setRefresh(refresh + 1)}
             preferences={preferences} togglePin={togglePin} openSource={() => setSource(true)} />
         </> : <>
         <button type="button" className="return-local session-back" onClick={() => choose('')}><ArrowLeft size={14} />Tổng quan workspace</button>
@@ -501,7 +519,7 @@ function App() {
             <Metric icon={Clock3} tone="amber" label="Sự kiện gần nhất" value={formatTime(session.events[0]?.time)} />
           </div>
           <div className={'dashboard' + (expanded ? ' conversation-expanded' : '')}>
-            <section className="panel visual-panel" aria-label="Không gian làm việc của agent">
+            <section className="panel visual-panel" id="van-phong" tabIndex={-1} aria-label="Không gian làm việc của agent">
               <div className="panel-heading map-heading">
                 <span className="section-icon"><Building2 size={17} /></span>
                 <div><h2>Văn phòng pixel</h2><p>Chọn một nhân viên để xem công việc</p></div>
@@ -511,10 +529,11 @@ function App() {
                 </div>
               </div>
               {view === 'map' ? <Suspense fallback={<div className="office-loading" role="status">Đang mở văn phòng…</div>}>
-                <PixelOffice key={session.id} agents={session.agents} selected={agent.id} onSelect={selectAgent}
-                  openDirectory={openDirectory} asOf={asOf} snapPositions={replaying && !replay.playing} usage={usage} now={now} />
+                <PixelOffice key={target.warning ? session.id + ':' + target.agent : session.id} agents={session.agents} selected={agent.id} onSelect={selectAgent}
+                  openDirectory={openDirectory} asOf={asOf} snapPositions={replaying && !replay.playing} usage={usage} now={now}
+                  warnings={warnings} limits={warningSettings.limits} focusSelected={target.warning} />
               </Suspense> : <AgentList key={session.id} agents={session.agents} selected={agent.id} select={selectAgent}
-                zone={directoryZone} setZone={setDirectoryZone} asOf={asOf} />}
+                zone={directoryZone} setZone={setDirectoryZone} asOf={asOf} warnings={warnings} />}
               <div className="map-legend">{Object.entries(statusLabels).map(([status, label]) =>
                 <span key={status}><i className={'state-dot ' + status} />{label}</span>)}</div>
             </section>
@@ -541,11 +560,12 @@ function App() {
                     replayMessages={replaying ? session.messages : undefined} />
                 </Suspense>
               </> : <Inspector agent={agent} index={agent.colorIndex ?? selectedIndex} asOf={asOf} usage={usage} now={now}
+                limits={warningSettings.limits} warnings={warnings.get(agent.id)}
                 openMap={view === 'list' ? () => setView('map') : undefined}
                 openEvents={() => { setFilter(agent.id); go('hoat-dong'); }} />}
             </section>
           </div>
-          <Usage agents={session.agents} usage={usage} />
+          <Usage agents={session.agents} usage={usage} settings={warningSettings} setSettings={setUsagePreferences} />
           <Timeline key={session.id} session={session} filter={filtered} setFilter={setFilter} select={inspect}
             seek={replaying ? replay.seek : undefined} />
         </> : !replaying && <section className="panel empty">

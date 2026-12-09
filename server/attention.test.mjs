@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { conversationPage } from './conversation.mjs';
 import { sessionAttention } from './transcript.mjs';
 import { prioritizeSessions } from '../src/attention.js';
+import { createSessionApi } from './api.mjs';
 
 const now = Date.now();
 const session = { id: 'session', createdAt: now - 10_000 };
@@ -67,4 +71,33 @@ test('keeps pins first, prioritizes recent notices and hides only the already-re
   const ordered = prioritizeSessions(sessions, preferences);
   assert.deepEqual(ordered.map(({ session }) => session.id), ['pin', 'reply', 'new-write', 'read']);
   assert.deepEqual(ordered.at(-1).notices, []);
+});
+
+test('adds a named subagent’s usage warnings to overview and applies preferences without rescanning', async (t) => {
+  const config = await mkdtemp(join(tmpdir(), 'orbit-usage-attention-'));
+  t.after(() => rm(config, { recursive: true, force: true }));
+  const folder = join(config, 'projects', '-review');
+  const id = '00000000-0000-4000-8000-000000000032';
+  const children = join(folder, id, 'subagents');
+  await mkdir(children, { recursive: true });
+  const write = (file, records) => writeFile(file, records.map((record) => JSON.stringify(record)).join('\n') + '\n');
+  await write(join(folder, id + '.jsonl'), [turn('user', 'request', 'Review the feature', -2000)]);
+  await writeFile(join(children, 'agent-atlas.meta.json'), JSON.stringify({ name: 'Atlas' }));
+  await write(join(children, 'agent-atlas.jsonl'), [
+    turn('assistant', 'a', [], -1500, { id: 'a', model: 'fixture', usage: { input_tokens: 140_000, output_tokens: 15_000 } }),
+    turn('assistant', 'b', [], -1000, { id: 'b', model: 'fixture', usage: { input_tokens: 170_000, output_tokens: 5_000 } }),
+  ]);
+  const api = createSessionApi({ configDir: config });
+  async function read(settings) {
+    const url = new URL('orbit://app/api/sessions?attention=1');
+    if (settings) url.searchParams.set('usageAlerts', JSON.stringify(settings));
+    const result = await api(url, 'GET');
+    assert.equal(result.status, 200);
+    return result.body.sessions[0].attention;
+  }
+  assert.deepEqual((await read()).map((item) => [item.kind, item.agentName, item.value]), [['tokens', 'Atlas', 330_000]]);
+  const alerts = await read({ limits: { fixture: 200_000 } });
+  assert.equal(alerts.find((item) => item.kind === 'context').label, 'Context 85%');
+  assert.ok(alerts.every((item) => item.agentId === 'atlas'));
+  assert.deepEqual(await read({ limits: { fixture: 200_000 }, contextPercent: 90, tokens: 500_000 }), []);
 });

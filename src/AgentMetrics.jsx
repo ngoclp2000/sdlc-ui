@@ -1,5 +1,6 @@
 import React from 'react';
 import { promptTokens } from '../server/usage.mjs';
+import { contextCapacity } from '../server/usage-alerts.mjs';
 
 const full = new Intl.NumberFormat('vi-VN');
 
@@ -11,13 +12,14 @@ function elapsedBetween(start, end) {
   return hours ? `${hours}g ${minutes}p` : minutes ? `${minutes}p ${seconds % 60}s` : `${seconds}s`;
 }
 
-export default function AgentMetrics({ agent, usage, context, now, compact, id }) {
+export default function AgentMetrics({ agent, usage, context, limits, now, compact, id }) {
   const end = agent.status === 'active' ? now : Math.min(agent.lastAt, now);
   const duration = elapsedBetween(agent.startedAt, end);
   const toolTime = agent.status === 'active' ? elapsedBetween(agent.current?.startedAt, now) : null;
   const tokens = usage ? promptTokens(usage) + usage.output : null;
   const prompt = context?.tokens;
-  const contextPercent = prompt != null && context.limit ? `${Math.round(prompt / context.limit * 100)}%` : null;
+  const limit = contextCapacity(context, limits);
+  const contextPercent = prompt != null && limit ? `${Math.floor(prompt / limit * 100)}%` : null;
   const rows = [
     ['Token', tokens == null ? '—' : full.format(tokens)],
     ['Context', contextPercent || (prompt == null ? '—' : full.format(prompt))],

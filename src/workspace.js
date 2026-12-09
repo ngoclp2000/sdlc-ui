@@ -41,7 +41,7 @@ export function officeActivityDetail(agent) {
   return fileTools.has(tool) ? detail.split(/[/\\]/).filter(Boolean).at(-1) || detail : detail;
 }
 
-export function workspaceRoster(agents, selected, now = Date.now()) {
+export function workspaceRoster(agents, selected, now = Date.now(), warnings) {
   const groups = Object.fromEntries(Object.keys(zones).map((zone) => [zone, []]));
   const priority = { error: 0, active: 1, idle: 2, done: 3 };
   agents.forEach((agent, index) => {
@@ -49,14 +49,18 @@ export function workspaceRoster(agents, selected, now = Date.now()) {
     groups[work.zone].push({ ...agent, index: agent.colorIndex ?? index, work });
   });
   const counts = {};
+  const warned = {};
   const visible = [];
   for (const [zone, members] of Object.entries(groups)) {
     counts[zone] = members.length;
+    warned[zone] = members.filter((agent) => warnings?.has(agent.id)).length;
     members.sort((a, b) => Number(b.id === selected) - Number(a.id === selected) ||
-      Number(b.id === 'claude') - Number(a.id === 'claude') || priority[a.status] - priority[b.status] || a.index - b.index);
+      Number(b.id === 'claude') - Number(a.id === 'claude') ||
+      Number(warnings?.has(b.id) ?? false) - Number(warnings?.has(a.id) ?? false) ||
+      priority[a.status] - priority[b.status] || a.index - b.index);
     visible.push(...members.slice(0, zones[zone].seats.length));
   }
-  return { visible, counts };
+  return { visible, counts, warned };
 }
 
 function roomPath(zone, seat) {

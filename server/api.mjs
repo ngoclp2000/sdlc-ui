@@ -1,6 +1,7 @@
 import { createSessionStore } from './sessions.mjs';
 import { configFolderMessage, defaultClaudeSource } from './source.mjs';
 import { catalog } from './catalog.mjs';
+import { readUsageAlertQuery } from './usage-alerts.mjs';
 
 export const localJsonHeaders = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -26,7 +27,8 @@ export function createSessionApi({ demoOnly = false, configDir, source = demoOnl
       }
       if (url.pathname === '/api/sessions') {
         const needsAttention = url.searchParams.get('attention') === '1';
-        const sessions = store ? await store.list({ needsAttention }) : [];
+        const warningSettings = readUsageAlertQuery(url.searchParams.get('usageAlerts'));
+        const sessions = store ? await store.list({ needsAttention, warningSettings }) : [];
         return reply(200, source ? { demoOnly, sessions, source } : { demoOnly, sessions });
       }
       const route = /^\/api\/sessions\/([a-f\d]{20})(?:\/(conversation|replay))?$/.exec(url.pathname);

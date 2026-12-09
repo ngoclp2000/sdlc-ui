@@ -259,7 +259,7 @@ export function agentObservations(session, main, children, now, replay = false) 
 
 export const attentionWindow = 24 * 60 * 60 * 1_000;
 
-export function sessionAttention(session, main, children, now = Date.now()) {
+export function sessionAttention(session, main, children, now = Date.now(), agents = agentObservations(session, main, children, now)) {
   const notices = new Map();
   function add(kind, event, agent, messageId, revision) {
     if (!event || event.time < now - attentionWindow || event.time > now + 60_000) return;
@@ -270,7 +270,6 @@ export function sessionAttention(session, main, children, now = Date.now()) {
     });
   }
 
-  const agents = agentObservations(session, main, children, now);
   const lead = agents[0];
   const reply = latestClaudeReply(main);
   if (reply) add('reply', { time: reply.updatedAt, detail: reply.text }, lead, reply.id, reply.revision);

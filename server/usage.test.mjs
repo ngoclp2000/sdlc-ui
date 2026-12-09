@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { indexReplay, projectReplay } from '../src/replay.js';
 import { buildReplay } from './replay.mjs';
 import { summarizeUsage, usageTimeline } from './usage.mjs';
+import { agentUsageWarnings, usageAlertSettings } from './usage-alerts.mjs';
 
 const start = Date.parse('2026-01-01T08:00:00Z');
 
@@ -52,4 +53,18 @@ test('clears only the compacted agent’s context at the replay mark until anoth
   assert.equal(during.context.worker.tokens, 20);
   assert.equal(during.total.output, 12);
   assert.equal(projectReplay(replay, start + 8).usage.context.claude.tokens, 120);
+});
+
+test('alerts at the exact usage threshold and clears context after compact while keeping cumulative tokens', () => {
+  const records = [
+    response('high', 1, { input_tokens: 159_999, output_tokens: 100_000, context_window_size: 200_000 }),
+    response('near', 2, { input_tokens: 160_000, output_tokens: 10 }),
+    { type: 'system', subtype: 'compact_boundary', timestamp: new Date(start + 3).toISOString() },
+  ];
+  const replay = indexReplay(buildReplay({ id: 'warnings' }, records, []));
+  const settings = usageAlertSettings({ limits: { 'claude-sonnet': 32_000 } });
+  const kinds = (time) => agentUsageWarnings(projectReplay(replay, start + time).usage, settings).get('claude').map((alert) => alert.kind);
+  assert.deepEqual(kinds(1), ['tokens']); // The recorded capacity takes precedence over the reference.
+  assert.deepEqual(kinds(2), ['context', 'tokens']);
+  assert.deepEqual(kinds(3), ['tokens']);
 });

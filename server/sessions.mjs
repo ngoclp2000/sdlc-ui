@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { attentionWindow, buildSession, excerpt, sessionAttention } from './transcript.mjs';
+import { agentObservations, attentionWindow, buildSession, excerpt, sessionAttention } from './transcript.mjs';
 import { conversationPage, firstConversationPrompt } from './conversation.mjs';
 import { buildReplay } from './replay.mjs';
 import { defaultClaudeSource } from './source.mjs';
-import { summarizeUsage, usageTimeline } from './usage.mjs';
+import { transcriptUsage } from './usage.mjs';
+import { agentUsageWarnings, usageAttentionNotices } from './usage-alerts.mjs';
 
 const maxCacheBytes = 64 * 1024 * 1024;
 const maxCachedFiles = 512;
@@ -247,13 +248,17 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
             break;
           }
         }
-        if (!recent) return [];
+        if (!recent) return null;
       }
       const { main, children } = await loadTranscript(session, source);
-      return sessionAttention(session, main, children, now);
+      const agents = agentObservations(session, main, children, now);
+      return {
+        notices: sessionAttention(session, main, children, now, agents),
+        usage: transcriptUsage(main, children), names: new Map(agents.map((agent) => [agent.id, agent.name])),
+      };
     } catch (error) {
       if (!['ENOENT', 'EACCES', 'EPERM', 'EBUSY'].includes(error.code)) throw error;
-      return [];
+      return null;
     }
   }
 
@@ -265,7 +270,7 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
         const result = new Map();
         for (let index = 0; index < items.length; index += 6) {
           const batch = await Promise.all(items.slice(index, index + 6).map(async (item) => [item.id, await attentionFor(item, now)]));
-          for (const [id, notices] of batch) if (notices.length) result.set(id, notices);
+          for (const [id, entry] of batch) if (entry) result.set(id, entry);
         }
         return result;
       })().catch((error) => {
@@ -294,11 +299,18 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
       const session = await find(id);
       return session ? conversationPage(await readTranscript(session.path), cursor) : null;
     },
-    async list({ needsAttention = false } = {}) {
+    async list({ needsAttention = false, warningSettings } = {}) {
       const items = await getCatalog();
       if (!needsAttention) return items.map(summary);
       const notes = await getAttention(items);
-      return items.map((item) => ({ ...summary(item), attention: notes.get(item.id) || [] }));
+      const now = Date.now();
+      return items.map((item) => {
+        const entry = notes.get(item.id);
+        const attention = entry ? [...entry.notices, ...usageAttentionNotices(
+          agentUsageWarnings(entry.usage, warningSettings), entry.names, now - attentionWindow, now + 60_000,
+        )].sort((a, b) => b.time - a.time) : [];
+        return { ...summary(item), attention };
+      });
     },
     async get(id) {
       const session = await find(id);
@@ -309,7 +321,7 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
         project: projectFrom(main) || session.project,
         title: excerpt(titleFrom(main) || session.title, 100),
         updatedAt: (await stat(session.path)).mtimeMs,
-        usage: summarizeUsage(usageTimeline(main, children)),
+        usage: transcriptUsage(main, children),
       }, main, children);
     },
   };

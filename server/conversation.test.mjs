@@ -80,6 +80,10 @@ test('fits employees to available office seats and promotes a selected agent fro
   for (const [id, zone] of Object.entries(zones)) {
     assert.equal(roster.visible.filter((agent) => agent.work.zone === id).length, Math.min(roster.counts[id], zone.seats.length));
   }
+  const warned = [...agents].reverse().find((agent) => agent.status === 'active');
+  const alerts = workspaceRoster(agents, 'claude', Date.now(), new Map([[warned.id, [{ kind: 'tokens' }]]]));
+  assert.ok(alerts.visible.some((agent) => agent.id === warned.id));
+  assert.equal(Object.values(alerts.warned).reduce((sum, count) => sum + count, 0), 1);
 });
 
 test('routes employees through the central corridor between office rooms', () => {

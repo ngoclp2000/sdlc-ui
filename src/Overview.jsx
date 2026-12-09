@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import {
   Activity, ArrowRight, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Clock3, Folder, Layers,
-  MessagesSquare, Pin, PinOff, Play, RefreshCw, Search, Terminal,
+  MessagesSquare, Pin, PinOff, Play, RefreshCw, Search, Terminal, TriangleAlert,
 } from 'lucide-react';
 import { prioritizeSessions } from './attention';
 import { SourcePath } from './SourceDialog.jsx';
+import { agentUsageWarnings, usageAttentionNotices } from '../server/usage-alerts.mjs';
 
 const pageSize = 10;
 const recentWindow = 15 * 60 * 1_000;
@@ -41,11 +42,13 @@ const noticeTypes = {
   error: { icon: CircleAlert, label: 'Vừa lỗi' },
   done: { icon: CheckCircle2, label: 'Hoàn tất' },
   reply: { icon: MessagesSquare, label: 'Phản hồi mới' },
+  context: { icon: TriangleAlert },
+  tokens: { icon: TriangleAlert },
 };
 
 function noticeTarget(notice) {
   if (!notice) return undefined;
-  return notice.messageId ? { message: notice.messageId } : { agent: notice.agentId };
+  return notice.messageId ? { message: notice.messageId } : { agent: notice.agentId, warning: notice.kind === 'context' || notice.kind === 'tokens' };
 }
 
 function AttentionPanel({ rows, open, toggle }) {
@@ -73,11 +76,11 @@ function AttentionPanel({ rows, open, toggle }) {
         </div>
         {notices.length > 0 && <div className="attention-notices">
           {notices.map((notice) => {
-            const { icon: Icon, label } = noticeTypes[notice.kind];
+            const { icon: Icon, label = notice.label } = noticeTypes[notice.kind];
             return <button type="button" className={'attention-notice ' + notice.kind} key={notice.kind}
               title={notice.detail || label}
               onClick={() => open(session.id, noticeTarget(notice))}>
-              <Icon size={14} /><span>{label} · {notice.agentName}</span>
+              <Icon size={14} /><span>{label} · {notice.agentName}{notice.count > 1 && ` (+${notice.count - 1})`}</span>
               <time>{timestamp.format(notice.time)}</time><ArrowRight size={13} />
             </button>;
           })}
@@ -92,7 +95,7 @@ function AttentionPanel({ rows, open, toggle }) {
   </section>;
 }
 
-export default function Overview({ catalog, demo, open, reload, preferences, togglePin, openSource }) {
+export default function Overview({ catalog, demo, demoUsage, warningSettings, open, reload, preferences, togglePin, openSource }) {
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('all');
   const [page, setPage] = useState(0);
@@ -106,6 +109,7 @@ export default function Overview({ catalog, demo, open, reload, preferences, tog
   const demoNotices = [
     demoReply && { kind: 'reply', time: demoReply.time, messageId: demoReply.id, agentName: 'Claude', detail: demoReply.text },
     demoDone && { kind: 'done', time: demoDone.lastAt, agentId: demoDone.id, agentName: demoDone.name, detail: demoDone.description },
+    ...usageAttentionNotices(agentUsageWarnings(demoUsage, warningSettings), new Map(demo.agents.map((agent) => [agent.id, agent.name])), 0),
   ].filter(Boolean).sort((a, b) => b.time - a.time);
   const rows = prioritizeSessions(catalog.demoOnly ? [{ ...demo, attention: demoNotices }] : sessions, preferences);
   const attention = rows.filter((row) => row.pinned || row.notices.length);

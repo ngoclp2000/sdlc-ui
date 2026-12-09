@@ -485,6 +485,7 @@ h1 { color: #f4f5f7; font-weight: 600; line-height: 1.2; font-size: clamp(22px, 
 .attention-notice > time { margin-left: auto; font: 9px var(--mono); white-space: nowrap; }
 .attention-notice.error { color: #ffb2b7; background: #36272e; border-color: #513744; }
 .attention-notice.done { color: #d6f3ad; background: #28332b; border-color: #3b5141; }
+.attention-notice.context, .attention-notice.tokens { color: #ffd59e; background: #34282c; border-color: #67483f; }
 .attention-notice:hover { border-color: currentColor; }
 .attention-empty { display: flex; align-items: center; gap: 7px; padding: 9px 13px 14px; color: var(--muted); font-size: 11px; }
 .overview-directory .overview-session { display: flex; align-items: center; gap: 7px; padding: 4px 13px 4px 6px; }
@@ -622,6 +623,14 @@ h1 { color: #f4f5f7; font-weight: 600; line-height: 1.2; font-size: clamp(22px, 
 .usage-breakdown { border-top: 1px solid var(--line-soft); padding: 8px 12px; font-size: 10px; color: var(--text); }
 .usage-breakdown summary { cursor: pointer; }
 .usage-breakdown summary span { color: var(--muted); margin-left: 5px; }
+.context-bar.over-threshold i { background: #f3a776; }
+.agent-row-main .agent-usage-warning, .inspector-warning { color: #ffd59e; }
+.inspector-warning { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; font-size: 11px; }
+.inspector-warning small { display: block; margin-top: 2px; color: var(--muted); }
+.usage-alert-fields { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: flex-start; gap: 7px 12px; padding-top: 8px; }
+.usage-alert-fields label { display: grid; gap: 3px; min-width: 86px; color: var(--muted); }
+.usage-alert-fields p { color: var(--muted); padding-bottom: 5px; }
+.visual-panel#van-phong { scroll-margin-top: 58px; outline-offset: 3px; }
 .usage-agent-scroll { max-height: 270px; overflow: auto; margin-top: 5px; }
 .usage-table { width: 100%; border-collapse: collapse; min-width: 510px; }
 .usage-table th, .usage-table td { padding: 6px 4px; border-bottom: 1px solid var(--line-soft); }

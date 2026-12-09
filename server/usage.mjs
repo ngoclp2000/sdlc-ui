@@ -4,6 +4,7 @@ const fields = {
   cacheRead: 'cache_read_input_tokens', cacheWrite: 'cache_creation_input_tokens',
 };
 const cache = new WeakMap();
+const summaries = new WeakMap();
 const counters = Object.keys(fields);
 const blank = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, requests: 0 });
 const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
@@ -68,6 +69,15 @@ export function promptTokens(usage) {
   return usage.input + usage.cacheRead + usage.cacheWrite;
 }
 
+export function transcriptUsage(main, children) {
+  const previous = summaries.get(main);
+  if (previous?.children.length === children.length && children.every((child, index) =>
+    child.id === previous.children[index].id && child.records === previous.children[index].records)) return previous.usage;
+  const usage = summarizeUsage(usageTimeline(main, children));
+  if (Object.isFrozen(main) && children.every((child) => Object.isFrozen(child.records))) summaries.set(main, { children, usage });
+  return usage;
+}
+
 export function summarizeUsage(events, through = Infinity) {
   const total = blank();
   const agents = new Map();
@@ -84,7 +94,7 @@ export function summarizeUsage(events, through = Infinity) {
       continue;
     }
     const request = requests.get(event.id) || { ...blank(), time };
-    if (!agents.has(agentId)) agents.set(agentId, { id: agentId, ...blank() });
+    if (!agents.has(agentId)) agents.set(agentId, { id: agentId, lastAt: time, ...blank() });
     const agent = agents.get(agentId);
     if (!requests.has(event.id)) {
       requests.set(event.id, request);
@@ -96,6 +106,7 @@ export function summarizeUsage(events, through = Infinity) {
       total[key] += increase;
       agent[key] += increase;
       request[key] += increase;
+      if (increase > 0) agent.lastAt = time;
     }
     request.hasInput ||= ['input', 'cacheRead', 'cacheWrite'].some((key) => Object.hasOwn(event, key));
     request.model ||= event.model;

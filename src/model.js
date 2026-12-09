@@ -11,10 +11,14 @@ export function demoUsageEvents({ messages, events }) {
     output: 340 + index * 110, cacheRead: 12200 + index * 1600, cacheWrite: index === 0 ? 2300 : 400,
     model: 'Claude Sonnet', limit: 200000,
   }));
-  const children = events.filter((event) => event.kind === 'tool' && event.agentId !== 'claude').map((event) => ({
-    kind: 'usage', id: event.id, agentId: event.agentId, time: event.time, input: 2400, output: 310, cacheRead: 6100, cacheWrite: 0,
-    model: 'Claude Sonnet', limit: 200000,
-  }));
+  const children = events.filter((event) => event.kind === 'tool' && event.agentId !== 'claude').flatMap((event) => {
+    const sample = {
+      kind: 'usage', id: event.id, agentId: event.agentId, time: event.time, input: 2400, output: 310,
+      cacheRead: event.id === 'build:0' ? 173600 : event.id === 'verify:0' ? 129000 : 6100, cacheWrite: 0,
+      model: 'Claude Sonnet', limit: 200000,
+    };
+    return event.id === 'verify:0' ? [{ ...sample, id: sample.id + ':earlier' }, sample] : [sample];
+  });
   return [...main, ...children].sort((a, b) => a.time - b.time);
 }
 

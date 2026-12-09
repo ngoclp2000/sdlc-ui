@@ -1,17 +1,9 @@
 import React, { useState } from 'react';
 import { ChartNoAxesCombined, ChevronDown } from 'lucide-react';
 import { promptTokens } from '../server/usage.mjs';
+import { contextCapacity, contextThresholds, referenceLimits, tokenThresholds } from '../server/usage-alerts.mjs';
 
 const full = new Intl.NumberFormat('vi-VN');
-const storedLimits = 'orbit.context-reference.v1';
-const referenceLimits = [32_000, 128_000, 200_000, 500_000, 1_000_000];
-
-function loadLimits() {
-  try {
-    const limits = JSON.parse(localStorage.getItem(storedLimits));
-    return Object.fromEntries(Object.entries(limits || {}).filter(([, value]) => referenceLimits.includes(value)));
-  } catch { return {}; }
-}
 
 function Readout({ label, count }) {
   return <div className="usage-number">
@@ -19,25 +11,23 @@ function Readout({ label, count }) {
   </div>;
 }
 
-export default function Usage({ usage, agents }) {
+export default function Usage({ usage, agents, settings, setSettings }) {
   const [contextAgent, setContextAgent] = useState('claude');
-  const [limits, setLimits] = useState(loadLimits);
+  const { limits } = settings;
   const total = usage?.total;
   const contexts = usage?.context || {};
   const activeId = Object.hasOwn(contexts, contextAgent) ? contextAgent : Object.hasOwn(contexts, 'claude') ? 'claude' : Object.keys(contexts)[0];
   const context = contexts[activeId];
   const modelKey = context?.model || 'default';
   const reference = Object.hasOwn(limits, modelKey) ? limits[modelKey] : null;
-  const limit = context?.limit || reference;
-  const ratio = limit && context?.tokens != null ? Math.round(context.tokens * 100 / limit) : null;
+  const limit = contextCapacity(context, limits);
+  const ratio = limit && context?.tokens != null ? Math.floor(context.tokens * 100 / limit) : null;
   const names = new Map(agents.map((agent) => [agent.id, agent.name]));
   const title = (id) => names.get(id) || id;
   const breakdown = [...(usage?.agents || [])].sort((a, b) => (promptTokens(b) + b.output) - (promptTokens(a) + a.output));
 
   function saveLimit(value) {
-    const next = { ...limits, [modelKey]: Number(value) || null };
-    setLimits(next);
-    try { localStorage.setItem(storedLimits, JSON.stringify(next)); } catch { /* Keep the current view usable. */ }
+    setSettings((previous) => ({ ...previous, limits: { ...previous.limits, [modelKey]: Number(value) || null } }));
   }
 
   return <section className="panel usage-panel" aria-label="Token và context">
@@ -71,7 +61,7 @@ export default function Usage({ usage, agents }) {
           {limit && context?.tokens != null && <span>/ {full.format(limit)} token</span>}
           {ratio != null && <span className="context-percent">{ratio}%</span>}
         </div>
-        {ratio != null && <div className="context-bar" role="meter" aria-label="Mức dùng context" aria-valuemin={0}
+        {ratio != null && <div className={'context-bar' + (ratio >= settings.contextPercent ? ' over-threshold' : '')} role="meter" aria-label="Mức dùng context" aria-valuemin={0}
           aria-valuemax={100} aria-valuenow={Math.min(ratio, 100)} aria-valuetext={ratio + '%'}>
           <i style={{ width: Math.min(ratio, 100) + '%' }} />
         </div>}
@@ -89,6 +79,24 @@ export default function Usage({ usage, agents }) {
             </label>)}
       </div>
     </div>
+    <details className="usage-breakdown usage-alert-settings">
+      <summary>Ngưỡng cảnh báo <span>{settings.contextPercent}% context · {full.format(settings.tokens)} token/agent</span></summary>
+      <div className="usage-alert-fields">
+        <label>Context
+          <span className="select-wrap"><select aria-label="Ngưỡng cảnh báo context" value={settings.contextPercent}
+            onChange={(event) => { const contextPercent = Number(event.target.value); setSettings((previous) => ({ ...previous, contextPercent })); }}>
+            {contextThresholds.map((value) => <option key={value} value={value}>{value}%</option>)}
+          </select><ChevronDown size={13} /></span>
+        </label>
+        <label>Token mỗi agent
+          <span className="select-wrap"><select aria-label="Ngưỡng cảnh báo token" value={settings.tokens}
+            onChange={(event) => { const tokens = Number(event.target.value); setSettings((previous) => ({ ...previous, tokens })); }}>
+            {tokenThresholds.map((value) => <option key={value} value={value}>{full.format(value)} token</option>)}
+          </select><ChevronDown size={13} /></span>
+        </label>
+        <p>Áp dụng cho mọi session. Ngưỡng token tính cả input, output và cache ghi nhận trong session.</p>
+      </div>
+    </details>
     {breakdown.length > 0 && <details className="usage-breakdown">
       <summary>Theo agent <span>{breakdown.length} · {usage.compactions} lần compact</span></summary>
       <div className="usage-agent-scroll">

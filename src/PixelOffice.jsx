@@ -1,5 +1,5 @@
 import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, Grid2X2, ListFilter, Maximize } from 'lucide-react';
+import { Crosshair, Grid2X2, ListFilter, Maximize, TriangleAlert } from 'lucide-react';
 import { statusLabels } from './model';
 import AgentMetrics from './AgentMetrics.jsx';
 import { drawOffice } from './pixel-art';
@@ -151,9 +151,9 @@ function useOfficeAnimation(floor, people, stage, buttons, roster, selected, sna
 function fitRoom(room) {
   if (!room) return undefined;
   const [x, y, roomWidth, roomHeight] = room.bounds;
-  const scale = Math.min(width / (roomWidth + 36), height / (roomHeight + 30));
+  const scale = Math.min(width / (roomWidth + 36), height / (roomHeight + 68));
   const left = width / 2 - (x + roomWidth / 2) * scale;
-  const top = height / 2 - (y + roomHeight / 2) * scale;
+  const top = height / 2 - (y + roomHeight / 2 - 12) * scale;
   return {
     transform: `translate(${left / width * 100}%, ${top / height * 100}%) scale(${scale})`,
     '--office-view-left': -left / scale / width * 100 + 'cqw',
@@ -162,16 +162,16 @@ function fitRoom(room) {
   };
 }
 
-export default function PixelOffice({ agents, selected, onSelect, openDirectory, asOf, snapPositions, usage, now }) {
+export default function PixelOffice({ agents, selected, onSelect, openDirectory, asOf, snapPositions, usage, limits, warnings, now, focusSelected }) {
   const [roomId, setRoomId] = useState('');
-  const [following, setFollowing] = useState(false);
+  const [following, setFollowing] = useState(focusSelected);
   const floor = useRef(null);
   const people = useRef(null);
   const stage = useRef(null);
   const buttons = useRef(new Map());
   const metricId = useId();
   const usageByAgent = useMemo(() => new Map(usage?.agents.map((entry) => [entry.id, entry])), [usage]);
-  const { visible, counts } = useMemo(() => workspaceRoster(agents, selected, asOf), [agents, selected, asOf]);
+  const { visible, counts, warned } = useMemo(() => workspaceRoster(agents, selected, asOf, warnings), [agents, selected, asOf, warnings]);
   useOfficeAnimation(floor, people, stage, buttons, visible, selected, snapPositions);
   const selectedRoom = visible.find((agent) => agent.id === selected)?.work.zone;
   const focus = following ? selectedRoom : roomId;
@@ -187,8 +187,9 @@ export default function PixelOffice({ agents, selected, onSelect, openDirectory,
       </button>
       {Object.entries(zones).map(([id, info]) =>
         <button key={id} type="button" aria-pressed={focus === id} onClick={() => chooseRoom(id)}
-          aria-label={info.label + ', ' + counts[id] + ' agent'} style={{ '--room-color': info.color }}>
+          aria-label={info.label + ', ' + counts[id] + ' agent' + (warned[id] ? ` · ${warned[id]} có cảnh báo` : '')} style={{ '--room-color': info.color }}>
           <i aria-hidden="true" /> {info.label} <strong>{counts[id]}</strong>
+          {warned[id] > 0 && <span className="office-room-warning" aria-hidden="true"><TriangleAlert size={11} />{warned[id]}</span>}
         </button>)}
     </div>
     <div ref={stage} className="office-stage">
@@ -211,22 +212,27 @@ export default function PixelOffice({ agents, selected, onSelect, openDirectory,
           const label = agent.work.label || statusLabels[agent.status];
           const compactDetail = officeActivityDetail(agent);
           const detail = compactDetail ? agent.work.detail : '';
+          const notices = warnings.get(agent.id) || [];
           return <button type="button" key={agent.id}
             className={'office-employee' + (agent.id === selected ? ' selected' : '')}
             data-clustered={counts[agent.work.zone] > 1 ? '' : undefined}
+            data-warning={notices[0]?.kind}
             style={{ '--activity-color': zones[agent.work.zone].color }}
             hidden={Boolean(focus && agent.work.zone !== focus)}
-            aria-pressed={agent.id === selected} aria-label={[agent.name, label, detail].filter(Boolean).join(' · ')}
+            aria-pressed={agent.id === selected} aria-label={[agent.name, label, detail, ...notices.map((notice) => notice.label)].filter(Boolean).join(' · ')}
             aria-describedby={metricId + agent.id}
             onClick={() => onSelect(agent.id)} ref={(node) => {
               if (node) buttons.current.set(agent.id, node);
               else buttons.current.delete(agent.id);
             }}>
             <span className="office-activity" aria-hidden="true">
+              {notices.map((notice) => <span className="office-warning-label" key={notice.kind}>
+                <TriangleAlert size={11} />{notice.label}
+              </span>)}
               <span className="office-activity-tool">{label}</span>
               {detail && <><span className="office-activity-short">{compactDetail}</span><span className="office-activity-full">{detail}</span></>}
               <AgentMetrics id={metricId + agent.id} agent={agent} usage={usageByAgent.get(agent.id)}
-                context={usage?.context[agent.id]} now={now} compact />
+                context={usage?.context[agent.id]} limits={limits} now={now} compact />
             </span>
             <span className="office-employee-name" aria-hidden="true">{agent.name}</span>
           </button>;
