@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { open, readFile, readdir, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { attentionWindow, buildSession, excerpt, sessionAttention } from './transcript.mjs';
 import { conversationPage, firstConversationPrompt } from './conversation.mjs';
 import { buildReplay } from './replay.mjs';
+import { defaultClaudeSource } from './source.mjs';
 
 const maxCacheBytes = 64 * 1024 * 1024;
 const maxCachedFiles = 512;
@@ -65,7 +65,7 @@ async function readPreview(path, size) {
   }
 }
 
-export function createSessionStore(configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')) {
+export function createSessionStore(configDir = defaultClaudeSource().configDir) {
   const projectsDir = resolve(configDir, 'projects');
   const transcripts = new Map();
   const pending = new Map();

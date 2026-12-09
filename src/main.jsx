@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
   CircleDot, Clock3, Code2, Film, Folder, LayoutDashboard, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
-  Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, X,
+  Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal,
 } from 'lucide-react';
 import '@fontsource/be-vietnam-pro/latin-400.css';
 import '@fontsource/be-vietnam-pro/latin-500.css';
@@ -19,6 +19,7 @@ import { workspaceActivity, zones } from './workspace';
 import { getJson } from './api';
 import { preferencesKey, readAttentionPreferences } from './attention';
 import Overview from './Overview.jsx';
+import SourceDialog from './SourceDialog.jsx';
 import ReplayControls, { useReplay } from './ReplayControls.jsx';
 import './style.css';
 
@@ -36,10 +37,12 @@ function useSessions(id, refresh, eventAgent, paused) {
   const [catalog, setCatalog] = useState({ sessions: [], demoOnly: false, ready: false });
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
+  const controllerRef = useRef(null);
 
   useEffect(() => {
     if (paused) return;
     const controller = new AbortController();
+    controllerRef.current = controller;
     let timer;
     async function poll() {
       try {
@@ -54,7 +57,10 @@ function useSessions(id, refresh, eventAgent, paused) {
         }
         if (!controller.signal.aborted) setError('');
       } catch (failure) {
-        if (!controller.signal.aborted) setError(failure.message);
+        if (!controller.signal.aborted) {
+          setError(failure.message);
+          if (failure.source) setCatalog((previous) => ({ ...previous, source: failure.source }));
+        }
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(poll, 2_000);
       }
@@ -66,7 +72,14 @@ function useSessions(id, refresh, eventAgent, paused) {
     };
   }, [id, refresh, eventAgent, paused]);
 
-  return { ...catalog, detail, error };
+  function resetForSource(source) {
+    controllerRef.current?.abort();
+    setCatalog({ sessions: [], demoOnly: false, ready: false, source });
+    setDetail(null);
+    setError('');
+  }
+
+  return { ...catalog, detail, error, resetForSource };
 }
 
 function Status({ status }) {
@@ -77,28 +90,6 @@ function AgentAvatar({ index = 0, compact = false }) {
   return <div className={'avatar' + (compact ? ' compact' : '')} style={{ '--agent-color': agentColor(index) }} aria-hidden="true">
     <div className="avatar-antenna" /><div className="avatar-head"><div className="avatar-visor"><i /><i /></div></div>
   </div>;
-}
-
-function SourceDialog({ close, demoOnly, demo, choose }) {
-  const dialog = useRef(null);
-  useEffect(() => { dialog.current.showModal(); }, []);
-  return <dialog ref={dialog} className="dialog" onClose={close} onClick={(event) => {
-    if (event.target === dialog.current) dialog.current.close();
-  }}>
-    <div className="dialog-inner">
-      <div className="panel-heading"><span className="section-icon"><Terminal size={17} /></span>
-        <h2>Nguồn dữ liệu</h2><button className="icon-button close" aria-label="Đóng" onClick={() => dialog.current.close()}><X size={18} /></button>
-      </div>
-      <p>Orbit đọc transcript trên máy chạy ứng dụng và làm mới khoảng mỗi 2 giây.</p>
-      <code className="path">~/.claude/projects/</code>
-      <p>Vị trí robot minh họa loại công việc được ghi trong log. Nhịp di chuyển và thao tác là hiệu ứng hiển thị.</p>
-      <p>Trạng thái dựa trên sự kiện Claude ghi vào log. Agent chưa có sự kiện kết thúc sẽ chuyển sang <strong>Chờ / nghỉ</strong> sau một thời gian không có tín hiệu.</p>
-      {demoOnly && <p>Bản xem trước này chỉ có dữ liệu mẫu. Hãy chạy Orbit trên cùng máy với Claude Code để mở session của bạn.</p>}
-      {!demoOnly && <button className="button secondary" onClick={() => { choose(demo ? '' : 'demo'); dialog.current.close(); }}>
-        {demo ? 'Mở session cục bộ' : 'Mở dữ liệu mẫu'}<ArrowUpRight size={15} />
-      </button>}
-    </div>
-  </dialog>;
 }
 
 const agentsPerPage = 12;
@@ -370,6 +361,11 @@ function App() {
     window.history.pushState(null, '', url);
     applyRoute({ id, agent, message });
   };
+  const changeSource = (next) => {
+    live.resetForSource(next);
+    choose('');
+    setRefresh((previous) => previous + 1);
+  };
   const go = (destination) => {
     setSection(destination === 'hoat-dong' ? 'activity' : destination === 'hoi-thoai' ? 'conversation' : 'session');
     if (destination === 'hoi-thoai') setPane('conversation');
@@ -434,7 +430,7 @@ function App() {
         {overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
           <Overview catalog={live} demo={sample} open={choose} reload={() => setRefresh(refresh + 1)}
-            preferences={preferences} togglePin={togglePin} />
+            preferences={preferences} togglePin={togglePin} openSource={() => setSource(true)} />
         </> : <>
         <button type="button" className="return-local session-back" onClick={() => choose('')}><ArrowLeft size={14} />Tổng quan workspace</button>
         <div className="page-heading">
@@ -533,7 +529,7 @@ function App() {
           <span className="empty-icon"><Network size={29} /></span>
           <h2>{live.ready ? live.sessions.length ? 'Đang tải session' : 'Chưa tìm thấy session' : live.error ? 'Chưa kết nối được nguồn dữ liệu' : 'Đang tìm session…'}</h2>
           <p>Mở Claude Code và gửi một yêu cầu trên cùng máy đang chạy Orbit. Session sẽ hiện khi Claude ghi transcript.</p>
-          <code className="path">~/.claude/projects/</code>
+          {live.source && <code className="path">{live.source.projectsDir}</code>}
           <div className="empty-actions">
             <button className="button primary" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /> Quét lại</button>
             <button className="button secondary" onClick={() => choose('demo')}>Xem dữ liệu mẫu <ArrowUpRight size={16} /></button>
@@ -542,7 +538,8 @@ function App() {
         </>}
       </main>
     </div>
-    {source && <SourceDialog close={() => setSource(false)} demoOnly={live.demoOnly} demo={demo} choose={choose} />}
+    {source && <SourceDialog close={() => setSource(false)} demoOnly={live.demoOnly} demo={demo} choose={choose}
+      currentSource={live.source} onChanged={changeSource} />}
   </div>;
 }
 

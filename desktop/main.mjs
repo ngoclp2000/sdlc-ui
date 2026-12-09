@@ -1,7 +1,8 @@
-import { app, BrowserWindow, Menu, nativeTheme, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, protocol, session, shell } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
-import { createSessionApi, localJsonHeaders } from '../server/api.mjs';
+import { localJsonHeaders } from '../server/api.mjs';
+import { createSourceSettings } from './source-settings.mjs';
 
 const scheme = 'orbit';
 const appHost = 'app';
@@ -26,14 +27,13 @@ function isAppUrl(value) {
   return url.protocol === scheme + ':' && url.host === appHost && !url.username && !url.password;
 }
 
-function startProtocol() {
+function startProtocol(sourceSettings) {
   const assets = join(app.getAppPath(), 'dist');
-  const api = createSessionApi();
   protocol.handle(scheme, async (request) => {
     if (!isAppUrl(request.url)) return new Response(null, { status: 404 });
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/')) {
-      const { status, body } = await api(url, request.method);
+      const { status, body } = await sourceSettings.handle(url, request.method);
       return new Response(JSON.stringify(body), { status, headers: localJsonHeaders });
     }
     if (request.method !== 'GET') return new Response(null, { status: 405 });
@@ -55,6 +55,32 @@ function startProtocol() {
   });
 }
 
+function registerSourceControls(settings) {
+  const handle = (name, action) => ipcMain.handle('orbit-source:' + name, async (event, value) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const frame = event.senderFrame;
+    if (!window || !frame || frame !== event.sender.mainFrame || !isAppUrl(frame.url)) {
+      return { error: 'Chỉ có thể đổi thư mục từ cửa sổ Orbit.' };
+    }
+    try {
+      return await action(window, value);
+    } catch (error) {
+      return { error: error.message };
+    }
+  });
+  handle('choose', async (window) => {
+    const folder = settings.current.configDir;
+    const selection = await dialog.showOpenDialog(window, {
+      title: 'Chọn thư mục Claude Code',
+      defaultPath: folder.startsWith('\\\\') ? undefined : folder,
+      properties: ['openDirectory'],
+    });
+    return { folder: selection.canceled ? null : selection.filePaths[0] };
+  });
+  handle('apply', async (_window, folder) => ({ source: await settings.apply(folder) }));
+  handle('reset', async () => ({ source: await settings.reset() }));
+}
+
 function openWindow() {
   const window = new BrowserWindow({
     title: 'Orbit SDLC',
@@ -64,7 +90,10 @@ function openWindow() {
     minHeight: 480,
     backgroundColor: '#101217',
     icon: join(app.getAppPath(), 'build', 'icon.png'),
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false },
+    webPreferences: {
+      contextIsolation: true, sandbox: true, nodeIntegration: false,
+      preload: join(app.getAppPath(), 'desktop', 'preload.cjs'),
+    },
   });
   window.webContents.on('will-navigate', (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
@@ -87,12 +116,14 @@ if (!app.requestSingleInstanceLock()) {
     window?.focus();
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     nativeTheme.themeSource = 'dark';
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
       callback(permission === 'clipboard-sanitized-write');
     });
-    startProtocol();
+    const sourceSettings = await createSourceSettings(app.getPath('userData'));
+    startProtocol(sourceSettings);
+    registerSourceControls(sourceSettings);
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
       { role: 'editMenu' },

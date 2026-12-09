@@ -601,3 +601,41 @@ h1 { color: #f4f5f7; font-weight: 600; line-height: 1.2; font-size: clamp(22px, 
   .replay-event { max-width: 145px; }
   .replay-heading p { display: none; }
 }
+
+.source-path {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 9px; min-width: 0;
+  padding: 9px 11px; margin-bottom: 12px; border: 1px solid var(--line-soft);
+  border-radius: 8px; background: #171d25;
+}
+.source-path-main { flex: 1; min-width: 130px; }
+.source-path-main > span { display: block; color: var(--muted); font-size: 10px; margin-bottom: 3px; }
+.source-path-main code {
+  display: block; color: #e5ebf5; font: 11px/1.5 var(--mono);
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+.source-origin {
+  border: 1px solid #354334; border-radius: 5px; padding: 4px 6px;
+  color: #cde7b0; background: #232d26; font: 9px/1.2 var(--font);
+}
+.source-dialog { width: min(92vw, 565px); max-width: none; max-height: calc(100dvh - 30px); }
+.source-dialog .source-path { background: #191f26; }
+.source-dialog .source-form label { display: block; color: var(--text); font-size: 11px; font-weight: 600; margin-bottom: 5px; }
+.source-input-row { display: flex; align-items: stretch; gap: 6px; }
+.source-input-row input {
+  min-width: 0; flex: 1; padding: 8px; border: 1px solid var(--line); border-radius: 7px;
+  background: #10151c; color: var(--text); font: 11px/1.45 var(--mono);
+}
+.source-input-row input:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.source-input-row .button, .source-actions .button { min-height: 34px; }
+.source-dialog .source-form p { margin: 7px 0; font-size: 11px; }
+.source-wsl code { display: block; color: #c9d9ef; font: 10px/1.6 var(--mono); overflow-wrap: anywhere; }
+.source-actions { display: flex; gap: 6px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+.source-dialog .source-error { color: #ffc4c8; }
+.source-dialog .source-saved { color: var(--accent); display: flex; align-items: center; gap: 4px; }
+.source-footer { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+
+@media (max-width: 680px) {
+  .source-path { gap: 5px; padding: 7px; }
+  .source-path-main { flex-basis: calc(100% - 45px); }
+  .source-path > .button { min-height: 28px; }
+}

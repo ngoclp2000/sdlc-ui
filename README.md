@@ -39,7 +39,17 @@ Mở [http://127.0.0.1:3000](http://127.0.0.1:3000). Mở Claude Code và gửi 
 
 Để chạy bản web đã build, dùng `npm run build` rồi `npm start`. Với mã nguồn desktop, `npm run desktop` chạy app và `npm run package` tạo gói cho nền tảng hiện tại trong `release/`. Chạy kiểm thử đọc transcript bằng `npm test`.
 
-Nếu Claude Code dùng thư mục cấu hình riêng, đặt cùng biến `CLAUDE_CONFIG_DIR` trước khi chạy Orbit.
+### Chọn thư mục Claude Code
+
+Trong Orbit Desktop, mở **Nguồn dữ liệu** từ Tổng quan. Ứng dụng hiển thị đường dẫn `projects` đang quét. Dùng **Duyệt…** hoặc dán đường dẫn tới thư mục cấu hình Claude Code hay thư mục `projects`, sau đó bấm **Áp dụng**. Lựa chọn được lưu trong hồ sơ Orbit.
+
+Nếu Claude Code chạy trong WSL và Orbit Desktop chạy trên Windows, dùng đường dẫn UNC theo tên distro và tài khoản Linux. Ví dụ với distro `Ubuntu` và tài khoản `mai`:
+
+```text
+\\wsl.localhost\Ubuntu\home\mai\.claude
+```
+
+**Về mặc định** dùng lại `CLAUDE_CONFIG_DIR` nếu biến này đã được đặt, hoặc `.claude` trong thư mục người dùng. Bản web cục bộ lấy nguồn từ môi trường khi khởi động.
 
 ```powershell
 $env:CLAUDE_CONFIG_DIR = 'C:\Work\Claude Config'
@@ -50,11 +60,11 @@ npm run dev
 CLAUDE_CONFIG_DIR="$HOME/Claude Config" npm run dev
 ```
 
-Nếu Claude Code chạy trong WSL, chạy Orbit trong cùng môi trường WSL để dùng chung thư mục log.
+Nếu chạy bản web trong WSL, khởi động Orbit trong cùng distro với Claude Code để dùng chung thư mục log.
 
 ## Dữ liệu và trạng thái
 
-- Orbit đọc `~/.claude/projects/<project>/<session-id>.jsonl` (Windows dùng `%USERPROFILE%\.claude\projects`) và transcript trong `<session-id>/subagents/`. Nếu Claude Code dùng thư mục cấu hình khác, hãy chạy Orbit với cùng giá trị biến môi trường `CLAUDE_CONFIG_DIR`.
+- Orbit mặc định đọc `~/.claude/projects/<project>/<session-id>.jsonl` (Windows dùng `%USERPROFILE%\.claude\projects`) và transcript trong `<session-id>/subagents/`.
 - Giao diện theo dõi một session mỗi lần và làm mới khoảng mỗi hai giây. Subagent được phát hiện từ log riêng hoặc lời gọi công cụ `Agent` và `Task` trong transcript của session. Agent Teams có session độc lập nằm ngoài phạm vi màn hình này.
 - Trạng thái phản ánh sự kiện đã ghi. **Đang hoạt động** biểu thị công việc được quan sát gần đây. **Chờ / nghỉ** biểu thị đã kết thúc lượt hoặc đã qua 90 giây kể từ tín hiệu hoạt động cuối. **Hoàn tất** và **Có lỗi** dựa vào kết quả hoặc thông báo của lượt chạy subagent.
 - Orbit chỉ đọc log. API session mặc định phục vụ qua loopback trên máy đang chạy ứng dụng. Bản xem giao diện trên máy khác có thể dùng chế độ mẫu, trong đó ứng dụng không truy cập thư mục log.

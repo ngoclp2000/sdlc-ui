@@ -4,6 +4,7 @@ import {
   MessagesSquare, Pin, PinOff, Play, RefreshCw, Search, Terminal,
 } from 'lucide-react';
 import { prioritizeSessions } from './attention';
+import { SourcePath } from './SourceDialog.jsx';
 
 const pageSize = 10;
 const recentWindow = 15 * 60 * 1_000;
@@ -91,7 +92,7 @@ function AttentionPanel({ rows, open, toggle }) {
   </section>;
 }
 
-export default function Overview({ catalog, demo, open, reload, preferences, togglePin }) {
+export default function Overview({ catalog, demo, open, reload, preferences, togglePin, openSource }) {
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('all');
   const [page, setPage] = useState(0);
@@ -126,6 +127,7 @@ export default function Overview({ catalog, demo, open, reload, preferences, tog
       </div>
       <button className="button secondary" onClick={() => open('demo')}><Play size={15} />Xem demo</button>
     </div>
+    {catalog.source && <SourcePath source={catalog.source} onOpen={openSource} />}
     {!catalog.demoOnly && <div className="overview-metrics" aria-label="Thống kê workspace">
       <div className="overview-metric"><span className="metric-icon violet"><Layers size={18} /></span><div><small>Session đã lưu</small><strong>{sessions.length}</strong></div></div>
       <div className="overview-metric"><span className="metric-icon lime"><Activity size={18} /></span><div><small>Cập nhật trong 15 phút</small><strong>{sessions.filter(recentlyUpdated).length}</strong></div></div>

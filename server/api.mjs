@@ -1,4 +1,5 @@
 import { createSessionStore } from './sessions.mjs';
+import { configFolderMessage, defaultClaudeSource } from './source.mjs';
 
 export const localJsonHeaders = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -10,15 +11,15 @@ function reply(status, body) {
   return { status, body };
 }
 
-export function createSessionApi({ demoOnly = false, configDir } = {}) {
-  const store = demoOnly ? null : createSessionStore(configDir);
+export function createSessionApi({ demoOnly = false, configDir, source = demoOnly ? null : defaultClaudeSource(configDir) } = {}) {
+  const store = demoOnly ? null : createSessionStore(source.configDir);
   return async function sessionsApi(url, method) {
     if (method !== 'GET') return reply(405, { error: 'Phương thức không được hỗ trợ.' });
     try {
       if (url.pathname === '/api/sessions') {
         const needsAttention = url.searchParams.get('attention') === '1';
         const sessions = store ? await store.list({ needsAttention }) : [];
-        return reply(200, { demoOnly, sessions });
+        return reply(200, source ? { demoOnly, sessions, source } : { demoOnly, sessions });
       }
       const route = /^\/api\/sessions\/([a-f\d]{20})(?:\/(conversation|replay))?$/.exec(url.pathname);
       if (route && store) {
@@ -47,6 +48,9 @@ export function createSessionApi({ demoOnly = false, configDir } = {}) {
       }
       return reply(404, { error: 'Không tìm thấy session.' });
     } catch (error) {
+      if (url.pathname === '/api/sessions') {
+        return reply(500, { error: configFolderMessage(source, error), source });
+      }
       if (error.code === 'ENOENT') return reply(404, { error: 'Session không còn trên máy.' });
       console.error('Claude transcript:', error.code || error.message);
       return reply(500, { error: 'Không đọc được log Claude Code. Kiểm tra quyền đọc thư mục cấu hình.' });
