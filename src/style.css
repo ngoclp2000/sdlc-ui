@@ -288,6 +288,8 @@ h1 { color: #f4f5f7; font-weight: 600; line-height: 1.2; font-size: clamp(22px, 
   .panel-heading { padding: 9px; gap: 7px; }
   .map-heading p { max-width: 180px; }
   .scene { height: 375px; }
+  .scene-agent { max-width: 94px; }
+  .scene-hint span { display: none; }
   .map-legend { gap: 5px 9px; padding: 8px; }
   .inspector-content { padding: 11px; }
   .timeline { margin-top: 11px; scroll-margin-top: 54px; }

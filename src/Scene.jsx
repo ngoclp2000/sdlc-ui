@@ -223,7 +223,8 @@ export default function Scene({ agents, selected, onSelect }) {
         selectionRing.visible = focused;
         const label = labels.current.get(id);
         if (!label) return;
-        labelPosition.set(station.position.x, 0, station.position.z + 1.3).project(camera);
+        const side = narrow ? Math.sign(station.position.x) : 0;
+        labelPosition.set(station.position.x + side * 1.08, 0, station.position.z + (side ? 1.05 : 1.3)).project(camera);
         label.style.left = ((labelPosition.x + 1) * width / 2) + 'px';
         label.style.top = ((1 - labelPosition.y) * height / 2) + 'px';
         label.style.visibility = Math.abs(labelPosition.x) < .97 && Math.abs(labelPosition.y) < .98 ? 'visible' : 'hidden';
@@ -260,7 +261,7 @@ export default function Scene({ agents, selected, onSelect }) {
           </button>
         ))}
       </div>
-      <div className="scene-hint"><Box size={13} />{unavailable ? 'Xem agent theo thẻ' : 'Kéo để xoay · Cuộn để thu phóng'}</div>
+      <div className="scene-hint"><Box size={13} />{unavailable ? 'Xem agent theo thẻ' : <>Kéo để xoay <span>· Cuộn để thu phóng</span></>}</div>
       {!unavailable && <div className="scene-tools" aria-label="Điều khiển bản đồ">
         <button type="button" title="Thu nhỏ" aria-label="Thu nhỏ" onClick={() => controlsRef.current?.zoom(.82)}><Minus size={16} /></button>
         <button type="button" title="Phóng to" aria-label="Phóng to" onClick={() => controlsRef.current?.zoom(1.22)}><Plus size={16} /></button>
