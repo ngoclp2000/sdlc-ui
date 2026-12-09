@@ -1,6 +1,6 @@
 # Orbit · SDLC UI
 
-Orbit quan sát một session Claude Code trên máy cục bộ. Bản đồ 3D hiển thị Claude và những subagent xuất hiện trong session. Chọn một agent để xem nhiệm vụ, công cụ đang gọi và các sự kiện gần nhất. Chế độ danh sách cũng hỗ trợ chọn và xem chi tiết agent.
+Orbit quan sát một session Claude Code trên máy cục bộ. Trong không gian làm việc 3D, Claude và các subagent di chuyển giữa khu đọc mã, chỉnh sửa, terminal, điều phối và khu nghỉ theo hoạt động ghi trong log. Chọn một agent để xem nhiệm vụ, công cụ đang gọi và các sự kiện gần nhất. Có thể xoay, thu phóng, chọn một khu hoặc bật camera theo dõi agent đã chọn. Chế độ danh sách cũng hỗ trợ chọn và xem chi tiết agent.
 
 ## Chạy trên máy có Claude Code
 
@@ -13,7 +13,7 @@ npm ci
 npm run dev
 ```
 
-Mở [http://127.0.0.1:3000](http://127.0.0.1:3000). Mở Claude Code và gửi một yêu cầu để tạo transcript, rồi chọn session trong Orbit. Session mới nhất được chọn mặc định. Có thể mở lại một session đã ghi hoặc chọn **Dữ liệu mẫu** để thử giao diện khi chưa có log.
+Mở [http://127.0.0.1:3000](http://127.0.0.1:3000). Mở Claude Code và gửi một yêu cầu để tạo transcript, rồi chọn session trong Orbit. Session mới nhất được chọn mặc định. Có thể mở lại một session đã ghi hoặc chọn **Dữ liệu mẫu** để xem một lượt mô phỏng có thể tạm dừng và chạy lại.
 
 Để chạy bản build, dùng `npm run build` rồi `npm start`. Chạy kiểm thử đọc transcript bằng `npm test`.
 

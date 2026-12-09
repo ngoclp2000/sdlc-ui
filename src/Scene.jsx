@@ -1,92 +1,100 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Box, Focus, Minus, Plus } from 'lucide-react';
+import { Box, Crosshair, Focus, Minus, Plus } from 'lucide-react';
 import { agentColor } from './model';
-import { makeStation } from './robot';
-
-function positions(count, narrow) {
-  if (count === 1) return [[0, 0]];
-  if (count <= 5 && !narrow) {
-    const layouts = [
-      [[0, .8]],
-      [[-2.3, .6], [2.3, -.2]],
-      [[0, .75], [-4.1, -.8], [4.1, -.8]],
-      [[0, 1.2], [-4.5, -.65], [0, -3.1], [4.5, -.65]],
-      [[0, 1.4], [-5.65, -.5], [-2.8, -2.6], [2.8, -2.6], [5.65, -.5]],
-    ];
-    return layouts[count - 1];
-  }
-  const columns = narrow ? 2 : Math.max(3, Math.ceil(Math.sqrt(count)));
-  return [[0, (Math.ceil((count - 1) / columns) - 1) * 1.15 + 1.6],
-    ...Array.from({ length: count - 1 }, (_, index) => {
-      const row = Math.floor(index / columns);
-      const inRow = Math.min(columns, count - 1 - row * columns);
-      const center = (inRow - 1) / 2;
-      return [(index % columns - center) * 3.25, -(row + .35) * (narrow ? 3.85 : 2.9)];
-    })];
-}
+import { makeOffice } from './office';
+import { makeRobot } from './robot';
+import { walkingRoute, workSpot, workspaceActivity, zones } from './workspace';
 
 function lighting(scene) {
-  scene.add(new THREE.HemisphereLight('#ddecff', '#2e3755', 2.5));
-  const key = new THREE.DirectionalLight('#fff0d9', 2.5);
-  key.position.set(-2, 8, 5);
-  const rim = new THREE.DirectionalLight('#777dff', 2.15);
-  rim.position.set(2, 5, -6);
+  scene.add(new THREE.HemisphereLight('#dce7ff', '#4d5477', 2.44));
+  const key = new THREE.DirectionalLight('#fff1de', 2.9);
+  key.position.set(-5, 11, 8);
+  const rim = new THREE.DirectionalLight('#8c9af0', 2.0);
+  rim.position.set(7, 6, -7);
   scene.add(key, rim);
 }
 
-function makeConnections(points) {
-  const group = new THREE.Group();
-  const root = points[0];
-  for (const [index, point] of points.entries()) {
-    if (index === 0) continue;
-    const pointsOnLink = [
-      new THREE.Vector3(root[0], .025, root[1]),
-      new THREE.Vector3(point[0], .025, root[1] - .35),
-      new THREE.Vector3(point[0], .025, point[1]),
-    ];
-    const tone = agentColor(index);
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pointsOnLink),
-      new THREE.LineBasicMaterial({ color: tone, opacity: .36, transparent: true, toneMapped: false }));
-    group.add(line);
-    for (const offset of [.25, .45, .65, .85]) {
-      const dot = new THREE.Mesh(new THREE.CircleGeometry(.055, 12),
-        new THREE.MeshBasicMaterial({ color: tone, opacity: .60, transparent: true, toneMapped: false }));
-      dot.rotation.x = -Math.PI / 2;
-      if (point[0] !== root[0]) dot.position.set(THREE.MathUtils.lerp(root[0], point[0], offset), .033, root[1] - .35 * offset);
-      else dot.position.set(point[0], .033, THREE.MathUtils.lerp(root[1], point[1], offset));
-      group.add(dot);
-    }
-  }
-  return group;
-}
-
-function disposeGroup(group) {
+function disposeTree(group) {
   const geometries = new Set();
   const materials = new Set();
-  group.traverse((object) => {
-    if (object.geometry) geometries.add(object.geometry);
-    if (object.material) {
-      for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
+  group.traverse(({ geometry, material }) => {
+    if (geometry) geometries.add(geometry);
+    for (const item of [material].flat()) {
+      if (item) materials.add(item);
     }
   });
   geometries.forEach((geometry) => geometry.dispose());
   materials.forEach((material) => material.dispose());
 }
 
+function animateRobot(unit, active, working, focused, ms, delta, reduced) {
+  const { root, robot, legs, arms, head, goal, route, halo, selectionRing } = unit;
+  let facing = goal.yaw;
+  let walking = false;
+  const next = route[0];
+  if (reduced) {
+    root.position.set(goal.x, 0, goal.z);
+    route.length = 0;
+  } else if (next) {
+    const dx = next.x - root.position.x;
+    const dz = next.z - root.position.z;
+    const distance = Math.hypot(dx, dz);
+    const step = 4.65 * delta;
+    if (distance <= step) {
+      root.position.set(next.x, 0, next.z);
+      route.shift();
+    } else {
+      walking = true;
+      facing = Math.atan2(dx, dz);
+      root.position.x += dx * step / distance;
+      root.position.z += dz * step / distance;
+    }
+  }
+  const angle = THREE.MathUtils.euclideanModulo(facing - robot.rotation.y + Math.PI, Math.PI * 2) - Math.PI;
+  const smoothing = reduced ? 1 : 1 - Math.exp(-delta * 14);
+  robot.rotation.y += angle * smoothing;
+  const wave = reduced ? 0 : Math.sin(ms * (walking ? .014 : .008) + unit.slot);
+  robot.position.y = .033 + (walking ? Math.abs(wave) * .09 : active ? wave * .012 : 0);
+  robot.rotation.z = walking ? wave * .035 : 0;
+  const typing = active && working && !walking;
+  head.rotation.x = typing ? .095 + (unit.zone === 'read' ? wave * .1 : 0) : 0;
+  head.rotation.y = typing ? wave * .09 : 0;
+  for (const [index, leg] of legs.entries()) {
+    const phase = index === 0 ? 1 : -1;
+    leg.rotation.x = walking ? wave * .42 * phase : 0;
+    let armAngle = 0;
+    if (walking) armAngle = -wave * .42 * phase;
+    else if (typing) {
+      if (unit.zone === 'edit') armAngle = -1.28 + wave * .23 * phase;
+      else if (unit.zone === 'terminal') armAngle = index === 1 ? -1.31 + wave * .24 : -.14;
+      else if (unit.zone === 'sync') armAngle = index === 0 ? -.63 + wave * .40 : -.09;
+      else armAngle = index === 1 ? -.32 + wave * .10 : -.05;
+    }
+    arms[index].rotation.x = armAngle;
+  }
+  halo.opacity = focused ? .9 : .50;
+  selectionRing.visible = focused;
+}
+
 export default function Scene({ agents, selected, onSelect }) {
   const mount = useRef(null);
   const labels = useRef(new Map());
   const controlsRef = useRef(null);
-  const selection = useRef({ agents, selected, onSelect });
   const [unavailable, setUnavailable] = useState(false);
-  const ids = JSON.stringify(agents.map((agent) => agent.id));
-  selection.current = { agents, selected, onSelect };
+  const [cameraMode, setCameraMode] = useState(null);
+  const roster = agents.map((agent, index) => ({ ...agent, index, work: workspaceActivity(agent) }));
+  const state = useRef(null);
+  const focusZone = (id) => setCameraMode(cameraMode === id ? null : id);
+  state.current = { roster, selected, onSelect, cameraMode, focusZone };
+  const reset = () => {
+    setCameraMode(null);
+    controlsRef.current?.reset();
+  };
 
   useEffect(() => {
     const host = mount.current;
-    const nodeIds = JSON.parse(ids);
     let renderer;
     try {
       renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -94,141 +102,195 @@ export default function Scene({ agents, selected, onSelect }) {
       setUnavailable(true);
       return;
     }
-    setUnavailable(false);
     renderer.setClearColor(0x000000, 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.6));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
+    renderer.toneMappingExposure = 1.02;
     renderer.domElement.setAttribute('aria-hidden', 'true');
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     lighting(scene);
-    const grid = new THREE.GridHelper(56, 70, '#39485c', '#283548');
+    const workplace = makeOffice();
+    scene.add(workplace.office);
+    const grid = new THREE.GridHelper(44, 49, '#303b53', '#242d3e');
     grid.material.transparent = true;
     grid.material.opacity = .43;
-    grid.position.y = -.015;
+    grid.position.y = -.69;
     scene.add(grid);
-    const camera = new THREE.OrthographicCamera(-8, 8, 4, -4, .1, 120);
+
+    const camera = new THREE.OrthographicCamera(-9, 9, 5, -5, .1, 120);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = .11;
-    controls.minPolarAngle = .28;
-    controls.maxPolarAngle = 1.31;
-    controls.minZoom = .45;
+    controls.dampingFactor = .12;
+    controls.minPolarAngle = .27;
+    controls.maxPolarAngle = 1.3;
+    controls.minZoom = .55;
     controls.maxZoom = 3.4;
-    controls.enablePan = true;
     controls.zoomToCursor = true;
     controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
-
-    const stations = nodeIds.map((_, index) => makeStation(agentColor(index), index));
-    stations.forEach(({ station }) => scene.add(station));
-    let connections;
-    let narrow;
-    let framed = false;
-    let width;
-    let height;
-    let center;
-    let hitTargets = [];
-    function reset() {
-      controls.target.set(0, .67, center);
-      camera.position.set(narrow ? .4 : .8, narrow ? 13.75 : 10.65, (narrow ? 15.6 : 16.4) + center);
+    let width = 0;
+    let height = 0;
+    let narrow = false;
+    let zoomTarget = null;
+    function resetCamera() {
+      controls.target.set(0, .50, -.08);
+      camera.position.set(narrow ? 3.1 : 4.9, 15.6, 20.4);
       camera.zoom = 1;
       camera.updateProjectionMatrix();
       controls.update();
+      zoomTarget = null;
     }
     function resize() {
       width = host.clientWidth;
       height = host.clientHeight;
       if (!width || !height) return;
-      const isNarrow = width < 560;
-      const layoutChanged = !framed || isNarrow !== narrow;
-      narrow = isNarrow;
-      const points = positions(nodeIds.length, narrow);
-      const x = points.map((point) => point[0]);
-      const z = points.map((point) => point[1]);
-      center = (Math.min(...z) + Math.max(...z)) / 2;
-      const worldWidth = Math.max(narrow ? 7.8 : 9.8, Math.max(...x) - Math.min(...x) + 4.5);
-      const worldHeight = Math.max(4.85, 3.8 + (Math.max(...z) - Math.min(...z)) * (narrow ? .72 : .55));
       const aspect = width / height;
-      const span = Math.max(worldHeight, worldWidth / aspect) / 2;
+      const span = Math.max(5.42, 17.25 / aspect / 2);
+      narrow = width < 530;
       camera.top = span;
       camera.bottom = -span;
       camera.left = -span * aspect;
       camera.right = span * aspect;
       camera.updateProjectionMatrix();
       renderer.setSize(width, height);
-      if (!layoutChanged) return;
-      framed = true;
-      if (connections) {
-        scene.remove(connections);
-        disposeGroup(connections);
-      }
-      connections = makeConnections(points);
-      scene.add(connections);
-      hitTargets = stations.map(({ station }, index) => {
-        station.position.set(points[index][0], 0, points[index][1]);
-        station.userData.agentId = nodeIds[index];
-        return station;
-      });
-      reset();
     }
-
+    resize();
+    resetCamera();
     const observer = new ResizeObserver(resize);
     observer.observe(host);
-    resize();
     controlsRef.current = {
-      reset,
+      reset: resetCamera,
       zoom(amount) {
+        zoomTarget = null;
         camera.zoom = THREE.MathUtils.clamp(camera.zoom * amount, controls.minZoom, controls.maxZoom);
         camera.updateProjectionMatrix();
       },
     };
+
+    const units = new Map();
+    let renderedRoster;
+    let occupied = {};
+    function reconcile(nextRoster) {
+      const wanted = new Map(nextRoster.map((agent) => [agent.id, agent]));
+      const taken = new Map(Object.keys(zones).map((zone) => [zone, new Set()]));
+      occupied = {};
+      for (const [id, unit] of units) {
+        const agent = wanted.get(id);
+        if (!agent) {
+          scene.remove(unit.root);
+          disposeTree(unit.root);
+          units.delete(id);
+        } else if (unit.zone === agent.work.zone) {
+          taken.get(unit.zone).add(unit.slot);
+        }
+      }
+      for (const agent of nextRoster) {
+        const { zone, working } = agent.work;
+        const active = agent.status === 'active';
+        if (active) occupied[zone] = (occupied[zone] || 0) + 1;
+        const existing = units.get(agent.id);
+        if (existing?.zone === zone) {
+          existing.active = active;
+          existing.working = working;
+          continue;
+        }
+        const slots = taken.get(zone);
+        let slot = 0;
+        while (slots.has(slot)) slot++;
+        slots.add(slot);
+        const goal = workSpot(zone, slot);
+        const unit = existing || makeRobot(agentColor(agent.index), agent.index);
+        unit.route = existing ? walkingRoute(unit.root.position, goal, existing.zone, zone) : [];
+        Object.assign(unit, { goal, zone, slot, active, working });
+        if (!existing) {
+          unit.root.userData.agentId = agent.id;
+          unit.root.position.set(goal.x, 0, goal.z);
+          unit.robot.rotation.y = goal.yaw;
+          units.set(agent.id, unit);
+          scene.add(unit.root);
+        }
+      }
+      renderedRoster = nextRoster;
+    }
+
     const pointer = new THREE.Vector2();
     const raycaster = new THREE.Raycaster();
     let down;
-    const findHit = (event) => {
-      const rect = host.getBoundingClientRect();
-      pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
-      raycaster.setFromCamera(pointer, camera);
-      let hit = raycaster.intersectObjects(hitTargets, true)[0]?.object;
-      while (hit && !hit.userData.agentId) hit = hit.parent;
-      return hit?.userData.agentId;
-    };
     const pointerDown = (event) => { down = [event.clientX, event.clientY]; };
     const pointerUp = (event) => {
       if (event.button !== 0 || !down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 5) return;
-      const id = findHit(event);
-      if (id) selection.current.onSelect(id);
+      const rect = host.getBoundingClientRect();
+      pointer.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2);
+      raycaster.setFromCamera(pointer, camera);
+      const targets = [...units.values()].map((unit) => unit.robot).concat(workplace.areaTargets);
+      let hit = raycaster.intersectObjects(targets, true)[0]?.object;
+      while (hit && !hit.userData.agentId && !hit.userData.zone) hit = hit.parent;
+      if (hit?.userData.agentId) state.current.onSelect(hit.userData.agentId);
+      else if (hit?.userData.zone) state.current.focusZone(hit.userData.zone);
     };
+    const manualZoom = () => { zoomTarget = null; };
     renderer.domElement.addEventListener('pointerdown', pointerDown);
     renderer.domElement.addEventListener('pointerup', pointerUp);
+    renderer.domElement.addEventListener('wheel', manualZoom, { passive: true });
+
     const labelPosition = new THREE.Vector3();
+    const cameraGoal = new THREE.Vector3();
+    const cameraOffset = new THREE.Vector3();
+    const overview = new THREE.Vector3(0, .50, -.08);
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let last = 0;
+    let previousMode;
+    let previousTracked;
     let frame;
+
     function draw(ms) {
       frame = requestAnimationFrame(draw);
       if (!width || !height) return;
+      const delta = last ? Math.min(.12, (ms - last) / 1_000) : .016;
+      last = ms;
+      const data = state.current;
+      const reduced = motion.matches;
+      if (renderedRoster !== data.roster) reconcile(data.roster);
+      for (const [id, unit] of units) {
+        animateRobot(unit, unit.active, unit.working, data.selected === id, ms, delta, reduced);
+      }
+
+      const tracking = data.cameraMode === 'agent' ? units.get(data.selected) : null;
+      const room = zones[data.cameraMode];
+      const followKey = tracking ? data.selected : null;
+      if (data.cameraMode !== previousMode || followKey !== previousTracked) {
+        zoomTarget = tracking ? (narrow ? 2.5 : 1.95) : room ? (narrow ? 2.05 : 1.52) : 1;
+        previousMode = data.cameraMode;
+        previousTracked = followKey;
+      }
+      const easing = reduced ? 1 : 1 - Math.exp(-delta * 5.7);
+      if (tracking) cameraGoal.set(tracking.root.position.x, .95, tracking.root.position.z);
+      else if (room) cameraGoal.set(room.x, .63, room.z);
+      else cameraGoal.copy(overview);
+      if (tracking || room || zoomTarget !== null) {
+        cameraOffset.copy(cameraGoal).sub(controls.target).multiplyScalar(easing);
+        controls.target.add(cameraOffset);
+        camera.position.add(cameraOffset);
+      }
+      if (zoomTarget !== null) {
+        camera.zoom = THREE.MathUtils.lerp(camera.zoom, zoomTarget, easing);
+        camera.updateProjectionMatrix();
+        if (Math.abs(camera.zoom - zoomTarget) < .006) zoomTarget = null;
+      }
       controls.update();
-      const data = selection.current;
-      stations.forEach(({ station, robot, head, halo, dim, selectionRing }, index) => {
-        const id = nodeIds[index];
-        const focused = data.selected === id;
-        const active = data.agents[index]?.status === 'active';
-        const wave = motion.matches ? 0 : Math.sin(ms * .003 + index);
-        robot.position.y = .34 + (active ? wave * .055 : 0);
-        head.rotation.y = -.10 + (active ? wave * .15 : 0);
-        dim.opacity = focused ? .93 : active ? .62 : .37;
-        halo.opacity = focused ? .4 + wave * .09 : .15;
-        selectionRing.visible = focused;
+
+      workplace.animate(reduced ? 0 : ms, occupied, room ? data.cameraMode : tracking?.zone);
+      for (const [id, unit] of units) {
         const label = labels.current.get(id);
-        if (!label) return;
-        const side = narrow ? Math.sign(station.position.x) : 0;
-        labelPosition.set(station.position.x + side * 1.08, 0, station.position.z + (side ? 1.05 : 1.3)).project(camera);
+        if (!label) continue;
+        const { x, z } = unit.root.position;
+        labelPosition.set(x, .055, z + .63).project(camera);
         label.style.left = ((labelPosition.x + 1) * width / 2) + 'px';
         label.style.top = ((1 - labelPosition.y) * height / 2) + 'px';
-        label.style.visibility = Math.abs(labelPosition.x) < .97 && Math.abs(labelPosition.y) < .98 ? 'visible' : 'hidden';
-      });
+        label.style.visibility = Math.abs(labelPosition.x) < .94 && Math.abs(labelPosition.y) < .95 ? 'visible' : 'hidden';
+        label.dataset.moving = String(unit.route.length > 0);
+      }
       renderer.render(scene, camera);
     }
     frame = requestAnimationFrame(draw);
@@ -237,36 +299,46 @@ export default function Scene({ agents, selected, onSelect }) {
       observer.disconnect();
       controls.dispose();
       controlsRef.current = null;
+      disposeTree(scene);
       renderer.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
-      disposeGroup(scene);
     };
-  }, [ids]);
+  }, []);
 
-  return (
-    <div className={'scene' + (unavailable ? ' scene-fallback' : '')}>
+  return <>
+    <div className={'scene office-scene' + (unavailable ? ' scene-fallback' : '')}>
       <div ref={mount} className="scene-canvas" />
-      <div className="scene-agents" aria-label="Agent trên bản đồ">
-        {agents.map((agent, index) => (
-          <button key={agent.id} type="button" className={'scene-agent' + (selected === agent.id ? ' selected' : '')}
-            style={{ '--agent-color': agentColor(index) }} aria-pressed={selected === agent.id}
+      <div className="scene-agents" aria-label="Agent trong không gian làm việc">
+        {roster.map(({ id, name, status, index, work }) => (
+          <button key={id} type="button" className={'scene-agent' + (selected === id ? ' selected' : '')}
+            style={{ '--agent-color': agentColor(index) }} aria-label={name} aria-pressed={selected === id}
+            title={zones[work.zone].label + (work.label ? ' · ' + work.label : '')} data-zone={work.zone}
             ref={(element) => {
-              if (element) labels.current.set(agent.id, element);
-              else labels.current.delete(agent.id);
+              if (element) labels.current.set(id, element);
+              else labels.current.delete(id);
             }}
-            onClick={() => onSelect(agent.id)}>
-            <i className={'state-dot ' + agent.status} />
-            <span>{agent.name}</span>
+            onClick={() => onSelect(id)}>
+            <i className={'state-dot ' + status} /><span>{name}</span>
+            {selected === id && work.label && <small className="scene-agent-tool">{work.label}</small>}
           </button>
         ))}
       </div>
       <div className="scene-hint"><Box size={13} />{unavailable ? 'Xem agent theo thẻ' : <>Kéo để xoay <span>· Cuộn để thu phóng</span></>}</div>
-      {!unavailable && <div className="scene-tools" aria-label="Điều khiển bản đồ">
+      {!unavailable && <div className="scene-tools" aria-label="Điều khiển không gian">
+        <button type="button" title="Theo dõi agent đã chọn" aria-label="Theo dõi agent đã chọn" aria-pressed={cameraMode === 'agent'}
+          onClick={() => setCameraMode(cameraMode === 'agent' ? null : 'agent')}><Crosshair size={16} /></button>
         <button type="button" title="Thu nhỏ" aria-label="Thu nhỏ" onClick={() => controlsRef.current?.zoom(.82)}><Minus size={16} /></button>
         <button type="button" title="Phóng to" aria-label="Phóng to" onClick={() => controlsRef.current?.zoom(1.22)}><Plus size={16} /></button>
-        <button type="button" title="Đặt lại góc nhìn" aria-label="Đặt lại góc nhìn" onClick={() => controlsRef.current?.reset()}><Focus size={16} /></button>
+        <button type="button" title="Đặt lại góc nhìn" aria-label="Đặt lại góc nhìn" onClick={reset}><Focus size={16} /></button>
       </div>}
     </div>
-  );
+    {!unavailable && <div className="zone-bar" aria-label="Chọn khu làm việc">
+      {Object.entries(zones).map(([id, zone]) => (
+        <button key={id} type="button" style={{ '--zone-color': zone.color }} onClick={() => focusZone(id)} aria-pressed={cameraMode === id}>
+          <i />{zone.label}
+        </button>
+      ))}
+    </div>}
+  </>;
 }
