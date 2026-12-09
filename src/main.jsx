@@ -27,6 +27,7 @@ import './style.css';
 
 const PixelOffice = lazy(() => import('./PixelOffice.jsx'));
 const Conversation = lazy(() => import('./Conversation.jsx'));
+const FloatingOffice = lazy(() => import('./FloatingOffice.jsx'));
 const dateFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const timeFormat = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const icons = { prompt: ArrowDownRight, tool: Code2, result: Check, message: Braces, error: CircleAlert };
@@ -648,4 +649,5 @@ function Metric({ icon: Icon, label, value, tone }) {
   </div>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+const floating = new URLSearchParams(window.location.search).has('overlay');
+createRoot(document.getElementById('root')).render(floating ? <Suspense fallback={null}><FloatingOffice /></Suspense> : <App />);

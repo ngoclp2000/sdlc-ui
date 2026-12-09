@@ -26,3 +26,10 @@ contextBridge.exposeInMainWorld('orbitUpdates', {
   download: () => ipcRenderer.invoke('orbit-updates:download'),
   install: () => ipcRenderer.invoke('orbit-updates:install'),
 });
+
+contextBridge.exposeInMainWorld('orbitOverlay', {
+  show: () => ipcRenderer.invoke('orbit-overlay:show'),
+  hide: () => ipcRenderer.invoke('orbit-overlay:hide'),
+  resize: (compact) => ipcRenderer.invoke('orbit-overlay:resize', compact),
+  open: (target) => ipcRenderer.invoke('orbit-overlay:open', target),
+});

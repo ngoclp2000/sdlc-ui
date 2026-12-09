@@ -7,12 +7,14 @@ import { startUsageNotifications } from './usage-notifications.mjs';
 import { createAutostart, loginArgument } from './autostart.mjs';
 import { createInbox } from './inbox.mjs';
 import { createUpdater } from './updates.mjs';
+import { createOverlay } from './overlay.mjs';
 
 const scheme = 'orbit';
 const appHost = 'app';
 const entryUrl = scheme + '://' + appHost + '/';
 const deliveredNotifications = new Set();
 let tray;
+let mainWindow;
 let quitting = false;
 let accessory = false;
 const types = {
@@ -63,7 +65,7 @@ function startProtocol(sourceSettings) {
   });
 }
 
-function registerControls(settings, notifications, inbox, updater) {
+function registerControls(settings, notifications, inbox, updater, overlay) {
   const handle = (name, action) => ipcMain.handle(name, async (event, value) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const frame = event.senderFrame;
@@ -124,6 +126,27 @@ function registerControls(settings, notifications, inbox, updater) {
       return updater.getState();
     });
   }
+  handle('orbit-overlay:show', () => overlay.setEnabled(true));
+  handle('orbit-overlay:hide', (window) => {
+    if (overlay.controls(window)) return overlay.setEnabled(false);
+  });
+  handle('orbit-overlay:resize', (window, compact) => {
+    if (overlay.controls(window) && typeof compact === 'boolean') overlay.resize(compact);
+  });
+  handle('orbit-overlay:open', (window, target) => {
+    if (!overlay.controls(window)) return;
+    const url = new URL(entryUrl);
+    if (target !== null) {
+      if (typeof target?.sessionId !== 'string' || !/^[a-f\d]{20}$/.test(target.sessionId) ||
+        typeof target.agentId !== 'string' || !/^[a-z\d_.:-]{1,160}$/i.test(target.agentId)) {
+        throw new Error('Agent không hợp lệ.');
+      }
+      url.searchParams.set('session', target.sessionId);
+      url.searchParams.set('agent', target.agentId);
+      url.searchParams.set('warning', '1');
+    }
+    revealWindow(url.href);
+  });
 }
 
 function navigate(window, url) {
@@ -146,6 +169,8 @@ function openWindow(url = entryUrl) {
       preload: join(app.getAppPath(), 'desktop', 'preload.cjs'),
     },
   });
+  mainWindow = window;
+  window.once('closed', () => { if (mainWindow === window) mainWindow = undefined; });
   window.on('close', (event) => {
     if (quitting) return;
     event.preventDefault();
@@ -168,7 +193,7 @@ function revealWindow(url) {
     accessory = false;
     app.setActivationPolicy('regular');
   }
-  const window = BrowserWindow.getAllWindows()[0];
+  const window = mainWindow;
   if (!window) {
     openWindow(url);
     return;
@@ -193,7 +218,7 @@ function createTray() {
   return item;
 }
 
-async function configureMenus(autostart) {
+async function configureMenus(autostart, overlay) {
   let enabled = app.isPackaged && await autostart.isEnabled().catch((error) => {
     console.error('Orbit autostart:', error.message);
     return false;
@@ -222,21 +247,25 @@ async function configureMenus(autostart) {
       enabled: app.isPackaged && !saving, click: () => { void toggleAutostart(); } };
     const quit = { label: 'Thoát hẳn', role: 'quit' };
     const separator = { type: 'separator' };
-    appMenu(startup, quit, separator);
+    const floating = { label: 'Văn phòng nổi', type: 'checkbox', checked: overlay.enabled, click: () => {
+      void overlay.setEnabled(!overlay.enabled).catch((error) => dialog.showErrorBox('Văn phòng nổi', error.message));
+    } };
+    appMenu(startup, floating, quit, separator);
     tray?.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Mở Orbit', click: () => revealWindow() }, startup, separator, quit,
+      { label: 'Mở Orbit', click: () => revealWindow() }, floating, startup, separator, quit,
     ]));
   }
 
   renderMenus();
+  overlay.onChange(() => { if (!quitting) renderMenus(); });
 }
 
-function appMenu(startup, quit, separator) {
+function appMenu(startup, floating, quit, separator) {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     process.platform === 'darwin' ? { role: 'appMenu', submenu: [
-      { role: 'about' }, separator, startup, separator, { role: 'services' }, separator,
+      { role: 'about' }, separator, floating, startup, separator, { role: 'services' }, separator,
       { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, separator, quit,
-    ] } : { label: 'Orbit', submenu: [startup, separator, quit] },
+    ] } : { label: 'Orbit', submenu: [floating, startup, separator, quit] },
     { role: 'editMenu' },
     { role: 'viewMenu', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] },
     { role: 'windowMenu' },
@@ -297,6 +326,7 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
     });
     const profile = app.getPath('userData');
     const sourceSettings = await createSourceSettings(profile);
+    const overlay = await createOverlay({ profile, url: entryUrl + '?overlay=1', preload: join(app.getAppPath(), 'desktop', 'preload.cjs') });
     const inbox = await createInbox(profile);
     const updater = createUpdater({ profile, version: app.getVersion(), platform: process.platform, arch: process.arch,
       openInstaller: async (file) => {
@@ -330,16 +360,17 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
       tray?.destroy();
     });
     startProtocol(sourceSettings);
-    registerControls(sourceSettings, notifications, inbox, updater);
+    registerControls(sourceSettings, notifications, inbox, updater, overlay);
     try {
       tray = createTray();
     } catch (error) {
       console.error('Orbit tray:', error.message);
     }
-    await configureMenus(createAutostart({ app }));
+    await configureMenus(createAutostart({ app }), overlay);
     ready = true;
     if (showOnReady) revealWindow();
-    app.on('activate', () => revealWindow());
+    if (overlay.enabled) overlay.show();
+    app.on('activate', () => { if (!overlay.controls(BrowserWindow.getFocusedWindow())) revealWindow(); });
   }).catch((error) => {
     console.error(error);
     app.exit(1);

@@ -101,6 +101,7 @@ export default function Overview({ catalog, demo, demoUsage, warningSettings, op
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('all');
   const [page, setPage] = useState(0);
+  const [overlayError, setOverlayError] = useState('');
   const sessions = catalog.sessions;
   const newest = sessions[0];
   const projects = new Map(sessions.map((item) => [item.projectKey || item.project, item.project]));
@@ -131,8 +132,17 @@ export default function Overview({ catalog, demo, demoUsage, warningSettings, op
         <h1>Tổng quan workspace</h1>
         <p>Theo dõi các session Claude Code trên máy này.</p>
       </div>
-      <button className="button secondary" onClick={() => open('demo')}><Play size={15} />Xem demo</button>
+      <div className="heading-actions">
+        {window.orbitOverlay && <button type="button" className="button secondary" onClick={() => {
+          setOverlayError('');
+          void window.orbitOverlay.show().then((result) => { if (result?.error) setOverlayError(result.error); })
+            .catch((error) => setOverlayError(error.message));
+        }}>Văn phòng nổi</button>}
+        {catalog.demoOnly && <a className="button secondary" href="?overlay=1">Xem văn phòng nổi</a>}
+        <button className="button secondary" onClick={() => open('demo')}><Play size={15} />Xem demo</button>
+      </div>
     </div>
+    {overlayError && <p className="notice" role="alert">{overlayError}</p>}
     {tools}
     {catalog.source && <SourcePath source={catalog.source} onOpen={openSource} />}
     {!catalog.demoOnly && <div className="overview-metrics" aria-label="Thống kê workspace">

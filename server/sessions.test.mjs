@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -85,4 +85,26 @@ test('keeps a background agent active until a completion notification and expire
   assert.equal(buildSession({}, main, children, now + 120_000).agents[1].status, 'idle');
   main.push(user('<task-notification><task-id>child</task-id><status>completed</status></task-notification>', 0));
   assert.equal(buildSession({}, main, children, now).agents[1].status, 'done');
+});
+
+test('floating office finds recent child activity in an older session and limits its visible desks', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'orbit-overlay-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = createSessionStore(root);
+  const project = join(root, 'projects', 'auth');
+  const subagents = join(project, sessionId, 'subagents');
+  const main = join(project, sessionId + '.jsonl');
+  await mkdir(subagents, { recursive: true });
+  await writeFile(main, lines(user('Older session', -180_000)));
+  await utimes(main, new Date(now - 180_000), new Date(now - 180_000));
+  await writeFile(join(project, secondId + '.jsonl'), lines(user('New session', -4_000)));
+  for (const index of [1, 2, 3]) {
+    await writeFile(join(subagents, 'agent-worker-' + index + '.jsonl'),
+      lines(assistant([tool('read-' + index, 'Read', { file_path: 'file-' + index })], -index * 100, 'tool_use')));
+  }
+  const office = await store.overlay(now);
+  assert.deepEqual([office.active, office.sessions], [4, 2]);
+  assert.deepEqual(office.agents.map((agent) => agent.current.detail), ['file-1', 'file-2', 'file-3']);
+  assert.equal(office.agents[0].sessionId, (await store.list()).find((item) => item.sessionId === sessionId).id);
+  assert.deepEqual(await store.overlay(now + 100_000), { agents: [], active: 0, sessions: 0 });
 });

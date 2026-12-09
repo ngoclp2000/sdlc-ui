@@ -20,6 +20,9 @@ export function createSessionApi({
   return async function sessionsApi(url, method) {
     if (method !== 'GET') return reply(405, { error: 'Phương thức không được hỗ trợ.' });
     try {
+      if (url.pathname === '/api/overlay') {
+        return reply(200, demoOnly ? { demoOnly: true } : await store.overlay());
+      }
       if (url.pathname === '/api/search' && store) {
         const query = url.searchParams.get('q')?.trim() || '';
         const kind = url.searchParams.get('kind') || 'all';

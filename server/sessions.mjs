@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { open, readFile, readdir, stat } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { agentObservations, attentionWindow, buildSession, excerpt, sessionAttention } from './transcript.mjs';
+import { activityWindow, agentObservations, attentionWindow, buildSession, excerpt, sessionAttention } from './transcript.mjs';
 import { conversationPage, firstConversationPrompt } from './conversation.mjs';
 import { buildReplay } from './replay.mjs';
 import { defaultClaudeSource } from './source.mjs';
@@ -314,6 +314,17 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
   }
 
   return {
+    async overlay(now = Date.now()) {
+      const agents = await scanSessions(now - activityWindow, (item, main, children) =>
+        agentObservations(item, main, children, now).flatMap((agent, colorIndex) => {
+          const lastAt = agent.log.lastTime || agent.startedAt;
+          if (agent.status !== 'active' || !lastAt || now - lastAt >= activityWindow) return [];
+          return [{ id: agent.id, name: agent.name, colorIndex, lastAt, status: agent.status,
+            sessionId: item.id, project: item.project, current: agent.log.pending || null, events: agent.log.events.slice(0, 1) }];
+        }));
+      agents.sort((a, b) => b.lastAt - a.lastAt);
+      return { agents: agents.slice(0, 3), active: agents.length, sessions: new Set(agents.map((agent) => agent.sessionId)).size };
+    },
     async usageCrossings({ settings, since, through, includeErrors = false }) {
       const alerts = await scanSessions(since, (item, main, children) => {
         const crossings = scanCrossings(usageTimeline(main, children), settings, since, through);
