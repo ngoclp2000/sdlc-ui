@@ -26,7 +26,7 @@ test('switches local catalogs, persists the selection and restores the configure
   t.after(() => rm(root, { recursive: true, force: true }));
   const profile = join(root, 'profile');
   const configA = join(root, 'Default Config');
-  const configB = join(root, 'Custom Config');
+  const configB = join(root, 'Custom Config', 'projects');
   const id = '00000000-0000-4000-8000-000000000023';
   for (const [config, title] of [[configA, 'Original session'], [configB, 'Selected session']]) {
     const project = join(config, 'projects', '-project');

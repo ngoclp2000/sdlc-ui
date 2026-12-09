@@ -22,7 +22,7 @@ export function defaultClaudeSource(configDir) {
     : sourceAt(path.join(home, '.claude'), 'home');
 }
 
-export function customClaudeSource(value, { paths = path, home = homedir(), platform = process.platform } = {}) {
+export function customClaudeSource(value, { paths = path, home = homedir(), platform = process.platform, configRoot = false } = {}) {
   if (typeof value !== 'string' || !value.trim() || value.includes('\0')) {
     throw new Error('Nhập đường dẫn tới thư mục Claude Code.');
   }
@@ -33,7 +33,7 @@ export function customClaudeSource(value, { paths = path, home = homedir(), plat
   }
   const folder = paths.resolve(entered);
   const leaf = paths.basename(folder);
-  const selectedProjects = (paths.sep === '\\' ? leaf.toLowerCase() : leaf) === 'projects';
+  const selectedProjects = !configRoot && (paths.sep === '\\' ? leaf.toLowerCase() : leaf) === 'projects';
   return sourceAt(selectedProjects ? paths.dirname(folder) : folder, 'custom', paths, platform);
 }
 

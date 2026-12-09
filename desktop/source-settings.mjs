@@ -9,7 +9,7 @@ export async function createSourceSettings(profile, fallback = defaultClaudeSour
   let active = fallback;
   try {
     const saved = JSON.parse(await readFile(file, 'utf8'));
-    if (saved?.configDir) active = customClaudeSource(saved.configDir);
+    if (saved?.configDir) active = customClaudeSource(saved.configDir, { configRoot: true });
   } catch (error) {
     if (error.code && error.code !== 'ENOENT') console.error('Orbit source settings:', error.code);
   }
