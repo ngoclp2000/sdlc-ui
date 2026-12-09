@@ -18,6 +18,8 @@ App đã chứa Electron. Khi mở lần đầu, **Tổng quan workspace** tự 
 
 Bấm **X** để ẩn cửa sổ. Orbit tiếp tục theo dõi và gửi thông báo từ khay hệ thống hoặc thanh menu trên macOS. Chọn **Mở Orbit** từ biểu tượng khay để quay lại cửa sổ, hoặc mở Orbit từ launcher. Chọn **Thoát hẳn** trong menu Orbit hoặc menu khay để dừng theo dõi. Trên Linux, biểu tượng khay phụ thuộc vào desktop environment.
 
+Bật **Tự khởi động ẩn khi đăng nhập** trong menu khay hoặc menu **Orbit** để bắt đầu theo dõi ngay khi đăng nhập Windows, macOS hoặc Linux. Bạn có thể bỏ chọn mục này để tắt tự khởi động.
+
 Trong **Session cần chú ý**, session đã ghim luôn ở đầu. Tổng quan cũng đưa lỗi, lượt hoàn tất và phản hồi Claude chưa đọc trong 24 giờ gần đây lên trước. Bấm vào một trạng thái để mở đúng agent hoặc tin nhắn. Ghim và dấu đã đọc được lưu trong hồ sơ Orbit trên máy.
 
 Các gói của workflow dùng để thử nghiệm. Bản Windows chưa có chữ ký nhà phát hành và bản macOS chưa được Apple notarize. Trên Linux, cấp quyền thực thi cho tệp AppImage trước khi mở.

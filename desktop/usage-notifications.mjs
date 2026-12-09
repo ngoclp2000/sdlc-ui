@@ -56,10 +56,14 @@ export async function startUsageNotifications({ profile, sources, deliver }) {
   const temporary = file + '.tmp';
   const onError = (error) => console.error('Orbit notifications:', error.code || error.message);
   const monitor = createUsageMonitor({ scan: (options) => sources.usageCrossings(options), deliver, onError });
+  let savedSettings;
   try {
-    monitor.useSettings(usageAlertSettings(JSON.parse(await readFile(file, 'utf8'))));
+    const settings = usageAlertSettings(JSON.parse(await readFile(file, 'utf8')));
+    monitor.useSettings(settings);
+    savedSettings = JSON.stringify(settings);
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) onError(error);
+    monitor.useSettings(usageAlertSettings());
   }
   let writes = Promise.resolve();
   const timer = setInterval(() => { void monitor.poll(); }, pollInterval);
@@ -68,11 +72,13 @@ export async function startUsageNotifications({ profile, sources, deliver }) {
   return {
     async configure(value) {
       const settings = usageAlertSettings(value);
-      if (!monitor.useSettings(settings)) return;
+      const serialized = JSON.stringify(settings);
+      if (!monitor.useSettings(settings) && savedSettings === serialized) return;
       writes = writes.then(async () => {
         await mkdir(profile, { recursive: true });
-        await writeFile(temporary, JSON.stringify(settings), { mode: 0o600 });
+        await writeFile(temporary, serialized, { mode: 0o600 });
         await rename(temporary, file);
+        savedSettings = serialized;
       }).catch(async (error) => {
         onError(error);
         await rm(temporary, { force: true }).catch(() => {});

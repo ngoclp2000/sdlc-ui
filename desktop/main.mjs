@@ -4,6 +4,7 @@ import { extname, join } from 'node:path';
 import { localJsonHeaders } from '../server/api.mjs';
 import { createSourceSettings } from './source-settings.mjs';
 import { startUsageNotifications } from './usage-notifications.mjs';
+import { createAutostart, loginArgument } from './autostart.mjs';
 
 const scheme = 'orbit';
 const appHost = 'app';
@@ -11,6 +12,7 @@ const entryUrl = scheme + '://' + appHost + '/';
 const deliveredNotifications = new Set();
 let tray;
 let quitting = false;
+let accessory = false;
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -140,6 +142,10 @@ function openWindow(url = entryUrl) {
 
 function revealWindow(url) {
   if (quitting) return;
+  if (accessory) {
+    accessory = false;
+    app.setActivationPolicy('regular');
+  }
   const window = BrowserWindow.getAllWindows()[0];
   if (!window) {
     openWindow(url);
@@ -151,7 +157,7 @@ function revealWindow(url) {
   if (url) navigate(window, url);
 }
 
-function createTray(quitItem) {
+function createTray() {
   // Electron's Linux status icon fallback requires a graphical session.
   if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return;
   const build = join(app.getAppPath(), 'build');
@@ -161,13 +167,58 @@ function createTray(quitItem) {
   if (process.platform === 'darwin') icon.setTemplateImage(true);
   const item = new Tray(icon);
   item.setToolTip('Orbit SDLC · Đang theo dõi');
-  item.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Mở Orbit', click: () => revealWindow() },
-    { type: 'separator' },
-    quitItem,
-  ]));
   item.on('click', () => revealWindow());
   return item;
+}
+
+async function configureMenus(autostart) {
+  let enabled = app.isPackaged && await autostart.isEnabled().catch((error) => {
+    console.error('Orbit autostart:', error.message);
+    return false;
+  });
+  let saving = false;
+
+  async function toggleAutostart() {
+    if (!app.isPackaged || saving) return;
+    const requested = !enabled;
+    saving = true;
+    renderMenus();
+    try {
+      await autostart.setEnabled(requested);
+      enabled = await autostart.isEnabled();
+      if (enabled !== requested) throw new Error('Hệ điều hành chưa áp dụng thay đổi.');
+    } catch (error) {
+      dialog.showErrorBox('Khởi động cùng hệ thống', error.message);
+    } finally {
+      saving = false;
+      if (!quitting) renderMenus();
+    }
+  }
+
+  function renderMenus() {
+    const startup = { label: 'Tự khởi động ẩn khi đăng nhập', type: 'checkbox', checked: enabled,
+      enabled: app.isPackaged && !saving, click: () => { void toggleAutostart(); } };
+    const quit = { label: 'Thoát hẳn', role: 'quit' };
+    const separator = { type: 'separator' };
+    appMenu(startup, quit, separator);
+    tray?.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Mở Orbit', click: () => revealWindow() }, startup, separator, quit,
+    ]));
+  }
+
+  renderMenus();
+}
+
+function appMenu(startup, quit, separator) {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    process.platform === 'darwin' ? { role: 'appMenu', submenu: [
+      { role: 'about' }, separator, startup, separator, { role: 'services' }, separator,
+      { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, separator, quit,
+    ] } : { label: 'Orbit', submenu: [startup, separator, quit] },
+    { role: 'editMenu' },
+    { role: 'viewMenu', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] },
+    { role: 'windowMenu' },
+  ]));
 }
 
 function closeNotifications() {
@@ -201,10 +252,22 @@ function showUsageNotification(alert, sources) {
 
 app.setName('Orbit SDLC');
 if (process.platform === 'win32') app.setAppUserModelId('com.ngoclp2000.orbit-sdlc');
-if (!app.requestSingleInstanceLock()) {
+const loginLaunch = process.argv.includes(loginArgument);
+if (!app.requestSingleInstanceLock({ loginLaunch })) {
   app.quit();
 } else {
+  let ready = false;
+  let showOnReady = !loginLaunch;
+  app.on('second-instance', (_event, commandLine, _directory, data) => {
+    if (data?.loginLaunch || commandLine.includes(loginArgument)) return;
+    if (ready) revealWindow();
+    else showOnReady = true;
+  });
   app.whenReady().then(async () => {
+    if (loginLaunch && process.platform === 'darwin') {
+      accessory = true;
+      app.setActivationPolicy('accessory');
+    }
     nativeTheme.themeSource = 'dark';
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
       callback(permission === 'clipboard-sanitized-write');
@@ -221,24 +284,15 @@ if (!app.requestSingleInstanceLock()) {
     });
     startProtocol(sourceSettings);
     registerControls(sourceSettings, notifications);
-    const quitItem = { label: 'Thoát hẳn', role: 'quit' };
-    Menu.setApplicationMenu(Menu.buildFromTemplate([
-      process.platform === 'darwin' ? { role: 'appMenu', submenu: [
-        { role: 'about' }, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
-        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, quitItem,
-      ] } : { label: 'Orbit', submenu: [quitItem] },
-      { role: 'editMenu' },
-      { role: 'viewMenu', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] },
-      { role: 'windowMenu' },
-    ]));
     try {
-      tray = createTray(quitItem);
+      tray = createTray();
     } catch (error) {
       console.error('Orbit tray:', error.message);
     }
-    openWindow();
+    await configureMenus(createAutostart({ app }));
+    ready = true;
+    if (showOnReady) revealWindow();
     app.on('activate', () => revealWindow());
-    app.on('second-instance', () => revealWindow());
   }).catch((error) => {
     console.error(error);
     app.exit(1);
