@@ -37,15 +37,18 @@ export function projectReplay(recording, cursor) {
     }];
   });
   const end = upperBound(recording.events, cursor);
-  const messages = recording.messages.slice(0, upperBound(recording.messages, cursor)).flatMap((message) => {
+  return {
+    agents, messages: replayMessagesAt(recording.messages, cursor), updatedAt: cursor, events: recording.events.slice(Math.max(0, end - 120), end).reverse(),
+    usage: summarizeUsage(recording.usage || [], cursor),
+  };
+}
+
+export function replayMessagesAt(messages, cursor) {
+  return messages.slice(0, upperBound(messages, cursor)).flatMap((message) => {
     const version = message.versions[upperBound(message.versions, cursor) - 1];
     if (!version) return [];
     return [{ id: message.id, role: message.role, time: message.time, text: version.text }];
   });
-  return {
-    agents, messages, updatedAt: cursor, events: recording.events.slice(Math.max(0, end - 120), end).reverse(),
-    usage: summarizeUsage(recording.usage || [], cursor),
-  };
 }
 
 const numberTime = (time) => time;
@@ -56,9 +59,9 @@ export function replayNeighbor(times, cursor, direction) {
   return times[times[next - 1] === cursor ? next - 2 : next - 1] ?? null;
 }
 
-export function createDemoRecording(size) {
+export function createDemoRecording(size, origin = Date.now()) {
   let demo = createDemo(size);
-  const start = demo.updatedAt - 40_000;
+  const start = origin - 40_000;
   const frame = (agent, time) => ({
     time, status: agent.status, model: agent.model, current: agent.current && { ...agent.current, startedAt: time },
   });

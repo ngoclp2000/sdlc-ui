@@ -34,6 +34,7 @@ function inspectTranscript(records, replay = false) {
   const cache = replay ? replayInspected : inspected;
   if (cache.has(records)) return cache.get(records);
   const events = [];
+  const errors = [];
   const frames = [];
   const launches = new Map();
   const pendingTools = new Map();
@@ -73,7 +74,10 @@ function inspectTranscript(records, replay = false) {
     const event = (kind, title, detail, suffix = '') => {
       const entry = { id: (record.uuid || index) + suffix, time, kind, title, detail };
       events.push(entry);
-      if (kind === 'error' && (!lastError || time >= lastError.time)) lastError = entry;
+      if (kind === 'error') {
+        errors.push(entry);
+        if (!lastError || time >= lastError.time) lastError = entry;
+      }
       return entry;
     };
 
@@ -160,7 +164,8 @@ function inspectTranscript(records, replay = false) {
             notificationHistory.set(taskId, list);
           }
         }
-        event(outcome === 'error' ? 'error' : 'result', 'Thông báo tác vụ', detail);
+        const entry = event(outcome === 'error' ? 'error' : 'result', 'Thông báo tác vụ', detail);
+        if (taskId) entry.taskAgentId = taskId;
       }
     } else if (body && !record.isMeta && !/^<(?:local-command|command-|system-reminder)/.test(body.trim())) {
       firstPrompt ||= excerpt(body);
@@ -179,7 +184,7 @@ function inspectTranscript(records, replay = false) {
     }
   }
   const snapshot = {
-    firstPrompt, lastState, lastTime, model, launches: [...launches.values()], notifications, lastError, completion,
+    firstPrompt, lastState, lastTime, model, launches: [...launches.values()], notifications, lastError, errors, completion,
     events: replay ? events : events.sort((a, b) => b.time - a.time).slice(0, maximumEvents),
     pending: [...pendingTools.values()].at(-1),
     ...(replay ? { frames, notificationHistory } : {}),

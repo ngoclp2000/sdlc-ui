@@ -10,9 +10,9 @@ function textBlocks(content) {
   return content.filter((part) => part?.type === 'text' && typeof part.text === 'string').map((part) => part.text);
 }
 
-function visibleBlocks(event) {
+export function visibleBlocks(event, includeSidechain = false) {
   const { type, message } = event;
-  if (!message || event.isSidechain || event.isMeta || event.isApiErrorMessage || (type !== 'user' && type !== 'assistant')) return [];
+  if (!message || (!includeSidechain && event.isSidechain) || event.isMeta || event.isApiErrorMessage || (type !== 'user' && type !== 'assistant')) return [];
   return textBlocks(message.content).map((text) => (
     type === 'user' ? text.replace(/<system-reminder(?:\s[^>]*)?>[\s\S]*?<\/system-reminder>/gi, '') : text
   )).filter((text) => text.trim() && (type !== 'user' || !metadata.test(text.trimStart())));
@@ -83,13 +83,13 @@ export function latestClaudeReply(records) {
   }, null);
 }
 
-export function replayConversation(records) {
+export function replayConversation(records, includeSidechain = false) {
   const messages = new Map();
   const ordered = [...records.entries()].sort((a, b) =>
     (Date.parse(a[1].timestamp) || 0) - (Date.parse(b[1].timestamp) || 0));
   for (const [index, event] of ordered) {
     const time = Date.parse(event.timestamp);
-    const blocks = visibleBlocks(event);
+    const blocks = visibleBlocks(event, includeSidechain);
     if (!Number.isFinite(time) || !blocks.length) continue;
     const id = conversationId(event, index);
     const previous = messages.get(id);

@@ -5,6 +5,8 @@ import { localJsonHeaders } from '../server/api.mjs';
 import { createSourceSettings } from './source-settings.mjs';
 import { startUsageNotifications } from './usage-notifications.mjs';
 import { createAutostart, loginArgument } from './autostart.mjs';
+import { createInbox } from './inbox.mjs';
+import { createUpdater } from './updates.mjs';
 
 const scheme = 'orbit';
 const appHost = 'app';
@@ -61,7 +63,7 @@ function startProtocol(sourceSettings) {
   });
 }
 
-function registerControls(settings, notifications) {
+function registerControls(settings, notifications, inbox, updater) {
   const handle = (name, action) => ipcMain.handle(name, async (event, value) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const frame = event.senderFrame;
@@ -102,6 +104,26 @@ function registerControls(settings, notifications) {
     await notifications.configure(value);
     return { ok: true };
   });
+  handle('orbit-inbox:list', () => ({ entries: inbox.list(settings.current.configDir) }));
+  handle('orbit-inbox:read', async (_window, id) => {
+    if (typeof id !== 'string' || !/^[a-f\d]{24}$/.test(id)) throw new Error('Cảnh báo không hợp lệ.');
+    await inbox.markRead(settings.current.configDir, id);
+    return { ok: true };
+  });
+  handle('orbit-inbox:mute', async (_window, request) => {
+    if (typeof request?.id !== 'string' || !/^[a-f\d]{20}$/.test(request.id) || typeof request.muted !== 'boolean') {
+      throw new Error('Session không hợp lệ.');
+    }
+    await inbox.mute(settings.current.configDir, request.id, request.muted);
+    return { ok: true };
+  });
+  handle('orbit-updates:state', () => updater.getState());
+  for (const action of ['check', 'download', 'install']) {
+    handle(`orbit-updates:${action}`, () => {
+      if (app.isPackaged) void updater[action]();
+      return updater.getState();
+    });
+  }
 }
 
 function navigate(window, url) {
@@ -245,6 +267,7 @@ function showUsageNotification(alert, sources) {
     url.searchParams.set('session', alert.sessionId);
     url.searchParams.set('agent', alert.agentId);
     url.searchParams.set('warning', '1');
+    url.searchParams.set('at', String(alert.time));
     revealWindow(url.href);
   });
   notification.show();
@@ -274,8 +297,32 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
     });
     const profile = app.getPath('userData');
     const sourceSettings = await createSourceSettings(profile);
+    const inbox = await createInbox(profile);
+    const updater = createUpdater({ profile, version: app.getVersion(), platform: process.platform, arch: process.arch,
+      openInstaller: async (file) => {
+        if (process.platform === 'linux') {
+          shell.showItemInFolder(file);
+          return;
+        }
+        const error = await shell.openPath(file);
+        if (error) throw new Error(error);
+        if (process.platform === 'win32') app.quit();
+      },
+    });
+    if (app.isPackaged) {
+      void updater.check();
+      setInterval(() => { void updater.check(); }, 6 * 60 * 60 * 1_000).unref();
+    }
     const notifications = await startUsageNotifications({ profile, sources: sourceSettings,
-      deliver: (alert) => showUsageNotification(alert, sourceSettings) });
+      saveHistory: inbox.record,
+      deliver: async (alert) => {
+        await inbox.record(alert.folder, [alert]);
+        const warnings = alert.warnings.filter((warning) => warning.kind !== 'error');
+        if (alert.folder === sourceSettings.current.configDir && warnings.length && !inbox.isMuted(alert.folder, alert.sessionId)) {
+          showUsageNotification({ ...alert, warnings }, sourceSettings);
+        }
+      },
+    });
     app.once('before-quit', () => {
       quitting = true;
       notifications.stop();
@@ -283,7 +330,7 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
       tray?.destroy();
     });
     startProtocol(sourceSettings);
-    registerControls(sourceSettings, notifications);
+    registerControls(sourceSettings, notifications, inbox, updater);
     try {
       tray = createTray();
     } catch (error) {

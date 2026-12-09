@@ -19,6 +19,9 @@ import { summarizeUsage } from '../server/usage.mjs';
 import { agentUsageWarnings, usageAlertSettings } from '../server/usage-alerts.mjs';
 import { readUsagePreferences, storeUsagePreferences } from './usage-preferences';
 import ReplayControls, { useReplay } from './ReplayControls.jsx';
+import { createDemoRecording, replayMessagesAt } from './replay';
+import WorkspaceTools, { WorkspaceNav, useUpdateState, workspaceViews } from './WorkspaceTools.jsx';
+import SessionRecap from './SessionRecap.jsx';
 import { drawEmployee, employeeColors } from './pixel-person';
 import './style.css';
 
@@ -37,9 +40,10 @@ function useSessions(id, refresh, eventAgent, paused, library, attentionQuery) {
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
   const controllerRef = useRef(null);
+  const stopped = paused && (id === 'demo' || detail?.id === id);
 
   useEffect(() => {
-    if (paused) return;
+    if (stopped) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     let timer;
@@ -69,7 +73,7 @@ function useSessions(id, refresh, eventAgent, paused, library, attentionQuery) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [id, refresh, eventAgent, paused, library, attentionQuery]);
+  }, [id, refresh, eventAgent, stopped, library, attentionQuery]);
 
   function resetForSource(source) {
     controllerRef.current?.abort();
@@ -248,12 +252,17 @@ function Timeline({ session, filter, setFilter, select, seek }) {
 
 function routeDetails() {
   const params = new URLSearchParams(window.location.search);
+  const workspace = params.get('workspace');
+  const at = params.has('at') ? Number(params.get('at')) : NaN;
   return {
     id: params.has('demo') ? 'demo' : params.get('session') || '',
     agent: params.get('agent'),
     message: params.get('message'),
     library: params.has('library'),
     warning: params.has('warning'),
+    recap: params.has('recap'),
+    workspace: workspaceViews.includes(workspace) ? workspace : '',
+    at: Number.isFinite(at) && at > 0 ? at : null,
   };
 }
 
@@ -265,22 +274,29 @@ function App() {
   const warningSettings = useMemo(() => usageAlertSettings(usagePreferences), [usagePreferences]);
   const [sample, setSample] = useState(createDemo);
   const [sampleSize, setSampleSize] = useState(5);
+  const [demoOrigin] = useState(Date.now);
+  const demoRecording = useMemo(() => createDemoRecording(sampleSize, demoOrigin), [sampleSize, demoOrigin]);
   const [demoStep, setDemoStep] = useState(0);
   const [demoPlaying, setDemoPlaying] = useState(true);
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState(() => target.agent || 'claude');
   const [view, setView] = useState('map');
   const [directoryZone, setDirectoryZone] = useState('all');
-  const [pane, setPane] = useState(() => target.message ? 'conversation' : 'agent');
+  const [pane, setPane] = useState(() => target.message || target.at !== null ? 'conversation' : 'agent');
   const [expanded, setExpanded] = useState(false);
   const [section, setSection] = useState(() => target.message ? 'conversation' : 'session');
   const [filter, setFilter] = useState('all');
   const [source, setSource] = useState(false);
-  const [replaying, setReplaying] = useState(false);
+  const [recap, setRecap] = useState(() => target.recap);
+  const [previewInbox, setPreviewInbox] = useState({ seen: {}, muted: {} });
+  const [agentConversation, setAgentConversation] = useState(() => Boolean(target.at && target.message && target.agent && target.agent !== 'claude'));
+  const [replaying, setReplaying] = useState(() => target.at !== null && Boolean(chosen));
   const library = target.library;
-  const attentionQuery = chosen || library ? '' : '?' + new URLSearchParams({ attention: '1', usageAlerts: JSON.stringify(warningSettings) });
+  const workspace = target.workspace;
+  const updates = useUpdateState();
+  const attentionQuery = chosen || library || (workspace && workspace !== 'alerts') ? '' : '?' + new URLSearchParams({ attention: '1', usageAlerts: JSON.stringify(warningSettings) });
   const live = useSessions(chosen, refresh, filter, replaying, library, attentionQuery);
-  const replay = useReplay(replaying ? chosen : null, sampleSize);
+  const replay = useReplay(replaying ? chosen : null, demoRecording, target.at);
   const demo = chosen === 'demo';
   const overview = !chosen && !library;
 
@@ -291,9 +307,11 @@ function App() {
     setDirectoryZone('all');
     setView('map');
     setSection(route.message ? 'conversation' : 'session');
-    setPane(route.message ? 'conversation' : 'agent');
+    setPane(route.message || route.at !== null ? 'conversation' : 'agent');
     setExpanded(false);
-    setReplaying(false);
+    setRecap(route.recap);
+    setAgentConversation(Boolean(route.at && route.message && route.agent && route.agent !== 'claude'));
+    setReplaying(route.at !== null && Boolean(route.id));
     window.scrollTo(0, 0);
   }
 
@@ -376,27 +394,28 @@ function App() {
   }, [loadedId, target, replaying, library]);
   const selectedIndex = session ? Math.max(0, session.agents.findIndex((agent) => agent.id === selected)) : 0;
   const agent = session?.agents[selectedIndex];
+  const agentHistory = replay.recording?.subagentMessages?.find((entry) => entry.id === agent?.id);
+  const showingAgentChat = Boolean(replaying && agentConversation && agentHistory);
   const filtered = session?.agents.some((item) => item.id === filter) ? filter : 'all';
   const subagents = session?.agents.filter((item) => item.id !== 'claude') || [];
   const active = session?.agents.filter((item) => item.status === 'active').length || 0;
   const done = subagents.filter((item) => item.status === 'done').length;
-  const choose = (id, { agent = null, message = null, library = false, warning = false } = {}) => {
-    if (chosen === id && target.agent === agent && target.message === message && target.library === library && target.warning === warning) return;
+  const choose = (id, { agent = null, message = null, library = false, warning = false, workspace = '', at = null, recap = false } = {}) => {
+    if (chosen === id && target.agent === agent && target.message === message && target.library === library && target.warning === warning &&
+      target.workspace === workspace && target.at === at && target.recap === recap) return;
     const url = new URL(window.location.href);
-    url.searchParams.delete('demo');
-    url.searchParams.delete('session');
-    url.searchParams.delete('agent');
-    url.searchParams.delete('message');
-    url.searchParams.delete('library');
-    url.searchParams.delete('warning');
+    for (const key of ['demo', 'session', 'agent', 'message', 'library', 'warning', 'workspace', 'at', 'recap']) url.searchParams.delete(key);
     if (id === 'demo') url.searchParams.set('demo', '1');
     else if (id) url.searchParams.set('session', id);
     if (agent) url.searchParams.set('agent', agent);
     if (message) url.searchParams.set('message', message);
     if (library) url.searchParams.set('library', '1');
     if (warning) url.searchParams.set('warning', '1');
+    if (workspace) url.searchParams.set('workspace', workspace);
+    if (at !== null) url.searchParams.set('at', at);
+    if (recap) url.searchParams.set('recap', '1');
     window.history.pushState(null, '', url);
-    applyRoute({ id, agent, message, library, warning });
+    applyRoute({ id, agent, message, library, warning, workspace, at, recap });
   };
   const changeSource = (next) => {
     live.resetForSource(next);
@@ -425,6 +444,25 @@ function App() {
     setExpanded(false);
     setSection('session');
     setReplaying(true);
+  };
+  const closeReplay = () => {
+    setReplaying(false);
+    if (target.at === null) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('at');
+    const message = target.agent && target.agent !== 'claude' ? null : target.message;
+    if (!message) url.searchParams.delete('message');
+    window.history.replaceState(null, '', url);
+    setTarget({ ...target, message, at: null });
+  };
+  const showWorkspace = (view) => choose('', { workspace: view });
+  const closeRecap = () => {
+    setRecap(false);
+    if (!target.recap) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('recap');
+    window.history.replaceState(null, '', url);
+    setTarget({ ...target, recap: false });
   };
 
   return <div className={'shell' + (!overview && !library ? ' office-shell' : '')}>
@@ -463,6 +501,8 @@ function App() {
       <header className="topbar">
         <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>{library ? 'Skills & Tools' : overview ? 'Tổng quan' : 'Claude Code'}</strong></div>
         <div className="topbar-right">
+          {['available', 'downloaded'].includes(updates?.status) && <button className="button secondary update-indicator" type="button"
+            onClick={() => showWorkspace('updates')}><i className="state-dot active" />Có bản Orbit mới</button>}
           <span className={'connection' + (demo || replaying ? ' demo' : '')}><i />{replaying ? 'Đang phát lại' : demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>
           {!demo && !replaying && <button type="button" className="icon-button refresh" title="Làm mới session" aria-label="Làm mới session" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
         </div>
@@ -474,8 +514,11 @@ function App() {
             demo={demo || live.demoOnly} catalogReady={live.ready || Boolean(live.source)} />
         </> : overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
-          <Overview catalog={live} demo={sample} demoUsage={demoUsage} warningSettings={warningSettings} open={choose} reload={() => setRefresh(refresh + 1)}
-            preferences={preferences} togglePin={togglePin} openSource={() => setSource(true)} />
+          {workspace ? <WorkspaceTools active={workspace} onChoose={showWorkspace} open={choose} catalog={live} demo={sample}
+            recording={demoRecording} settings={warningSettings} updates={updates} previewInbox={previewInbox} setPreviewInbox={setPreviewInbox} /> :
+            <Overview catalog={live} demo={sample} demoUsage={demoUsage} warningSettings={warningSettings} open={choose} reload={() => setRefresh(refresh + 1)}
+              preferences={preferences} togglePin={togglePin} openSource={() => setSource(true)}
+              tools={<WorkspaceNav onChoose={showWorkspace} updates={updates} />} />}
         </> : <>
         <button type="button" className="return-local session-back" onClick={() => choose('')}><ArrowLeft size={14} />Tổng quan workspace</button>
         <div className="page-heading session-heading">
@@ -501,6 +544,7 @@ function App() {
             {liveSession && !replaying && <button type="button" className="button secondary replay-entry" onClick={openReplay}>
               <Film size={16} />Phát lại
             </button>}
+            {liveSession && <button type="button" className="button secondary" onClick={() => setRecap(true)}><LayoutList size={16} />Tổng kết</button>}
             {!live.demoOnly && <label className="select-wrap session-picker">
               <Folder size={16} />
               <select aria-label="Chọn session" value={chosen} onChange={(event) => choose(event.target.value)}>
@@ -515,7 +559,8 @@ function App() {
           </div>
         </div>
         {live.error && !demo && !replaying && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
-        {replaying && <ReplayControls replay={replay} close={() => setReplaying(false)} />}
+        {replaying && <ReplayControls replay={replay} close={closeReplay} />}
+        {recap && liveSession && <SessionRecap session={liveSession} recording={demo ? demoRecording : null} close={closeRecap} open={choose} />}
         {session ? <>
           <div className="metrics" aria-label="Thống kê session">
             <Metric icon={Network} tone="violet" label="Tổng agent" value={session.agents.length} />
@@ -558,11 +603,16 @@ function App() {
               </div>
               {pane === 'conversation' ? <>
                 {replaying && <ReplayAgentSummary agent={agent} />}
+                {agentHistory && <label className="select-wrap replay-conversation-source"><select aria-label="Nguồn hội thoại phát lại"
+                  value={showingAgentChat ? 'agent' : 'claude'} onChange={(event) => setAgentConversation(event.target.value === 'agent')}>
+                  <option value="claude">Hội thoại chính</option><option value="agent">Transcript của {agent.name}</option>
+                </select><ChevronDown size={14} /></label>}
                 <Suspense fallback={<p className="no-events">Đang mở hội thoại…</p>}>
-                  <Conversation key={session.id + ':' + (replaying ? 'replay' : target.message || '')} sessionId={session.id}
-                    focusMessage={replaying ? undefined : target.message} onReplySeen={replaying ? undefined : markReplySeen}
+                  <Conversation key={session.id + ':' + (replaying ? `replay:${showingAgentChat ? agent.id : 'claude'}` : 'live') + ':' + (target.message || '')} sessionId={session.id}
+                    focusMessage={target.message && (!replaying || (showingAgentChat ? agent.id === target.agent : !target.agent || target.agent === 'claude')) ? target.message : undefined}
+                    assistantName={showingAgentChat ? agent.name : 'Claude'} onReplySeen={replaying ? undefined : markReplySeen}
                     demoMessages={demo && !replaying ? session.messages : undefined}
-                    replayMessages={replaying ? session.messages : undefined} />
+                    replayMessages={replaying ? (showingAgentChat ? replayMessagesAt(agentHistory.messages, replay.cursor) : session.messages) : undefined} />
                 </Suspense>
               </> : <Inspector agent={agent} index={agent.colorIndex ?? selectedIndex} asOf={asOf} usage={usage} now={now}
                 limits={warningSettings.limits} warnings={warnings.get(agent.id)}

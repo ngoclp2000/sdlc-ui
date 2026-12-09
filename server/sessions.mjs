@@ -8,6 +8,8 @@ import { buildReplay } from './replay.mjs';
 import { defaultClaudeSource } from './source.mjs';
 import { transcriptUsage, usageTimeline } from './usage.mjs';
 import { agentUsageWarnings, usageAttentionNotices, usageCrossings } from './usage-alerts.mjs';
+import { findTranscriptMatches, sessionRecap, transcriptErrors } from './workspace-insights.mjs';
+import { projectUsageReport, reportPeriod, usagePeriods } from './usage-report.mjs';
 
 const maxCacheBytes = 64 * 1024 * 1024;
 const maxCachedFiles = 512;
@@ -293,31 +295,57 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
     return entry.crossings.filter((crossing) => crossing.time > since && crossing.time <= through);
   }
 
+  async function scanSessions(since, visit) {
+    const items = await getCatalog();
+    const results = [];
+    for (let index = 0; index < items.length; index += 6) {
+      const batch = await Promise.all(items.slice(index, index + 6).map(async (item) => {
+        try {
+          const logs = await recentTranscript(item, since);
+          return logs ? visit(item, logs.main, logs.children) : [];
+        } catch (error) {
+          if (!unavailableLog.has(error.code)) throw error;
+          return [];
+        }
+      }));
+      results.push(...batch.flat());
+    }
+    return results;
+  }
+
   return {
-    async usageCrossings({ settings, since, through }) {
-      const items = await getCatalog();
-      const alerts = [];
-      for (let index = 0; index < items.length; index += 6) {
-        const batch = await Promise.all(items.slice(index, index + 6).map(async (item) => {
-          try {
-            const logs = await recentTranscript(item, since);
-            if (!logs) return [];
-            const { main, children } = logs;
-            const crossings = scanCrossings(usageTimeline(main, children), settings, since, through);
-            if (!crossings.length) return [];
-            const names = new Map(agentObservations(item, main, children, through).map((agent) => [agent.id, agent.name]));
-            return crossings.map((crossing) => ({
-              ...crossing, sessionId: item.id, sessionTitle: item.title || item.project,
-              agentName: names.get(crossing.agentId) || crossing.agentId,
-            }));
-          } catch (error) {
-            if (!unavailableLog.has(error.code)) throw error;
-            return [];
-          }
+    async usageCrossings({ settings, since, through, includeErrors = false }) {
+      const alerts = await scanSessions(since, (item, main, children) => {
+        const crossings = scanCrossings(usageTimeline(main, children), settings, since, through);
+        if (!crossings.length && !includeErrors) return [];
+        const agents = agentObservations(item, main, children, through);
+        const names = new Map(agents.map((agent) => [agent.id, agent.name]));
+        const errors = includeErrors ? transcriptErrors(agents).filter((event) => event.time > since && event.time <= through)
+          .map((event) => ({ agentId: event.agentId, eventId: event.id, time: event.time,
+            warnings: [{ kind: 'error', label: 'Lỗi · ' + event.title, detail: event.detail }] })) : [];
+        return [...crossings, ...errors].map((crossing) => ({
+          ...crossing, sessionId: item.id, sessionTitle: item.title || item.project,
+          agentName: names.get(crossing.agentId) || crossing.agentId,
         }));
-        alerts.push(...batch.flat());
-      }
+      });
       return alerts.sort((a, b) => a.time - b.time);
+    },
+    async search(options) {
+      const matches = await scanSessions(0, (session, main, children) => findTranscriptMatches(session, main, children, options));
+      return matches.sort((a, b) => b.time - a.time).slice(0, 60);
+    },
+    async report(days, grouping, zone) {
+      const period = reportPeriod(days, grouping, zone);
+      const rows = await scanSessions(period.since, (session, main, children) => ({
+        session, buckets: usagePeriods(usageTimeline(main, children), period),
+      }));
+      return projectUsageReport(rows, period);
+    },
+    async recap(id) {
+      const session = await find(id);
+      if (!session) return null;
+      const { main, children } = await loadTranscript(session, await agentFiles(session));
+      return sessionRecap(session, main, children);
     },
     async workspace(id) {
       const session = await find(id);

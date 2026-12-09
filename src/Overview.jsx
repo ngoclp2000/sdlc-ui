@@ -72,6 +72,8 @@ function AttentionPanel({ rows, open, toggle }) {
               <small>{session.project} {pinned && <span className="pinned-caption"><Pin size={11} />Đã ghim</span>}</small>
             </span>
           </button>
+          {notices.some((notice) => notice.kind === 'done') && <button type="button" className="button secondary attention-recap"
+            onClick={() => open(session.id, { recap: true })}>Tổng kết</button>}
           <PinButton session={session} pinned={pinned} toggle={toggle} />
         </div>
         {notices.length > 0 && <div className="attention-notices">
@@ -95,7 +97,7 @@ function AttentionPanel({ rows, open, toggle }) {
   </section>;
 }
 
-export default function Overview({ catalog, demo, demoUsage, warningSettings, open, reload, preferences, togglePin, openSource }) {
+export default function Overview({ catalog, demo, demoUsage, warningSettings, open, reload, preferences, togglePin, openSource, tools }) {
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('all');
   const [page, setPage] = useState(0);
@@ -131,6 +133,7 @@ export default function Overview({ catalog, demo, demoUsage, warningSettings, op
       </div>
       <button className="button secondary" onClick={() => open('demo')}><Play size={15} />Xem demo</button>
     </div>
+    {tools}
     {catalog.source && <SourcePath source={catalog.source} onOpen={openSource} />}
     {!catalog.demoOnly && <div className="overview-metrics" aria-label="Thống kê workspace">
       <div className="overview-metric"><span className="metric-icon violet"><Layers size={18} /></span><div><small>Session đã lưu</small><strong>{sessions.length}</strong></div></div>

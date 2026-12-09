@@ -31,23 +31,28 @@ function agentReplay(agent) {
 export function buildReplay(session, main, children) {
   const observations = agentObservations(session, main, children, Date.now(), true);
   const agents = observations.map(agentReplay);
+  const known = new Set(agents.map((agent) => agent.id));
   const events = observations.flatMap((agent) => agent.log.events.map((event) => ({
-    ...event, id: agent.id + ':' + event.id, agentId: agent.id,
+    ...event, id: agent.id + ':' + event.id, agentId: known.has(event.taskAgentId) ? event.taskAgentId : agent.id,
   }))).sort((a, b) => a.time - b.time);
   const messages = replayConversation(main);
+  const subagentMessages = children.flatMap((child) => {
+    const messages = replayConversation(child.records, true);
+    return messages.length ? [{ id: child.id, messages }] : [];
+  });
   const usage = usageTimeline(main, children);
   const marks = new Set();
   for (const agent of agents) {
     for (const state of agent.states) marks.add(state.time);
   }
   for (const event of events) marks.add(event.time);
-  for (const message of messages) {
+  for (const message of [...messages, ...subagentMessages.flatMap((agent) => agent.messages)]) {
     for (const version of message.versions) marks.add(version.time);
   }
   for (const item of usage) marks.add(item.time);
   const times = [...marks].sort((a, b) => a - b);
   return {
-    id: session.id, agents, events, messages, usage, times, idleAfter: activityWindow,
+    id: session.id, agents, events, messages, subagentMessages, usage, times, idleAfter: activityWindow,
     start: times[0] ?? null, end: times.at(-1) ?? null,
   };
 }

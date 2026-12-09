@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, ChevronDown, Film, Pause, Play, Radio, RotateCcw, StepBack, StepForward } from 'lucide-react';
 import { getJson } from './api';
-import { createDemoRecording, indexReplay, projectReplay, replayNeighbor } from './replay';
+import { indexReplay, projectReplay, replayNeighbor } from './replay';
 
 const clock = new Intl.DateTimeFormat('vi-VN', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 1,
@@ -15,7 +15,7 @@ function elapsed(ms) {
   return parts.join(':');
 }
 
-export function useReplay(id, demoSize) {
+export function useReplay(id, demoRecording, initialAt) {
   const [recording, setRecording] = useState(null);
   const [cursor, setCursor] = useState(null);
   const [playing, setPlaying] = useState(false);
@@ -32,7 +32,7 @@ export function useReplay(id, demoSize) {
     const controller = new AbortController();
     const load = async () => {
       try {
-        const data = id === 'demo' ? createDemoRecording(demoSize) :
+        const data = id === 'demo' ? demoRecording :
           await getJson('/api/sessions/' + id + '/replay', controller.signal);
         if (controller.signal.aborted) return;
         if (data.start === null) {
@@ -40,14 +40,14 @@ export function useReplay(id, demoSize) {
           return;
         }
         setRecording(indexReplay(data));
-        setCursor(data.start);
+        setCursor(Math.min(data.end, Math.max(data.start, initialAt ?? data.start)));
       } catch (problem) {
         if (!controller.signal.aborted) setError(problem.message);
       }
     };
     load();
     return () => controller.abort();
-  }, [id, demoSize, attempt]);
+  }, [id, demoRecording, initialAt, attempt]);
 
   useEffect(() => {
     if (!playing || !recording) return;

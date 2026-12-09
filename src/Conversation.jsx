@@ -38,13 +38,13 @@ const components = {
   img: ({ alt }) => <span>{alt ? '[Ảnh] ' + alt : '[Ảnh]'}</span>,
 };
 
-const Message = memo(function Message({ message, highlighted }) {
+const Message = memo(function Message({ message, highlighted, assistantName }) {
   const claude = message.role === 'assistant';
   return <article className={'chat-message ' + message.role + (highlighted ? ' highlighted-message' : '')}
     data-message-id={message.id} tabIndex={highlighted ? -1 : undefined}>
     <div className="message-meta">
       <span className="message-avatar" aria-hidden="true">{claude ? 'C' : 'B'}</span>
-      <strong>{claude ? 'Claude' : 'Bạn'}</strong>
+      <strong>{claude ? assistantName : assistantName === 'Claude' ? 'Bạn' : 'Yêu cầu'}</strong>
       <time dateTime={new Date(message.time).toISOString()}>{clock.format(message.time)}</time>
     </div>
     <div className="message-body"><Markdown remarkPlugins={markdownPlugins} components={components}>{message.text}</Markdown></div>
@@ -59,7 +59,7 @@ function mergeMessages(older, newer) {
   return [...result.values()];
 }
 
-export default function Conversation({ sessionId, demoMessages, replayMessages, focusMessage, onReplySeen }) {
+export default function Conversation({ sessionId, demoMessages, replayMessages, focusMessage, onReplySeen, assistantName = 'Claude' }) {
   const [feed, setFeed] = useState({ messages: [], hasOlder: false, hasNewer: false });
   const [error, setError] = useState('');
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -73,7 +73,10 @@ export default function Conversation({ sessionId, demoMessages, replayMessages, 
   const olderRequest = useRef(null);
   const anchorHeight = useRef(null);
   const lastRecorded = useRef(null);
-  const messages = replayMessages ? replayMessages.slice(-replayLimit) : demoMessages || feed.messages;
+  const targetIndex = replayMessages && focusMessage && !latestMode ? replayMessages.findIndex((message) => message.id === focusMessage) : -1;
+  const replayStart = replayMessages ? Math.min(Math.max(0, replayMessages.length - replayLimit),
+    targetIndex < 0 ? Infinity : Math.max(0, targetIndex - Math.floor(replayLimit / 2))) : 0;
+  const messages = replayMessages ? replayMessages.slice(replayStart, replayStart + replayLimit) : demoMessages || feed.messages;
   const sample = Boolean(demoMessages || replayMessages);
   const url = '/api/sessions/' + sessionId + '/conversation';
 
@@ -218,10 +221,10 @@ export default function Conversation({ sessionId, demoMessages, replayMessages, 
     </div>
     {(error || targetMissing) && <p className="conversation-error" role="status">{error || 'Tin nhắn này không còn trong transcript.'}</p>}
     <div className="conversation-scroll" ref={scroller} onScroll={onScroll} tabIndex={0} aria-label="Tin nhắn trong session">
-      {(feed.hasOlder || replayMessages?.length > replayLimit) && <button type="button" className="conversation-older" disabled={loadingOlder} onClick={olderMessages}>
+      {(feed.hasOlder || replayStart > 0) && <button type="button" className="conversation-older" disabled={loadingOlder} onClick={olderMessages}>
         {loadingOlder ? 'Đang tải…' : 'Tải tin nhắn cũ hơn'}
       </button>}
-      {messages.length ? messages.map((message) => <Message key={message.id} message={message}
+      {messages.length ? messages.map((message) => <Message key={message.id} message={message} assistantName={assistantName}
         highlighted={message.id === focusMessage && !latestMode} />) :
         <div className="conversation-empty"><MessagesSquare size={22} /><p>{replayMessages
           ? 'Chưa có tin nhắn tại thời điểm này.' : 'Tin nhắn và phản hồi sẽ hiện khi Claude ghi vào transcript.'}</p></div>}

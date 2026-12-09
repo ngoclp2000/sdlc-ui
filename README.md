@@ -6,7 +6,7 @@ Nhãn trên đầu nhân viên hiển thị tác vụ và tệp hoặc lệnh li
 
 ## Ứng dụng desktop
 
-Mở lần chạy thành công của [Build Orbit desktop](https://github.com/ngoclp2000/sdlc-ui/actions/workflows/desktop.yml). Trong **Artifacts**, tải gói phù hợp và giải nén tệp tải về.
+Tải gói phù hợp từ [Orbit Releases](https://github.com/ngoclp2000/sdlc-ui/releases/latest) và mở trên máy.
 
 | Hệ điều hành | Gói |
 | --- | --- |
@@ -22,7 +22,16 @@ Bật **Tự khởi động ẩn khi đăng nhập** trong menu khay hoặc menu
 
 Trong **Session cần chú ý**, session đã ghim luôn ở đầu. Tổng quan cũng đưa lỗi, lượt hoàn tất và phản hồi Claude chưa đọc trong 24 giờ gần đây lên trước. Bấm vào một trạng thái để mở đúng agent hoặc tin nhắn. Ghim và dấu đã đọc được lưu trong hồ sơ Orbit trên máy.
 
-Các gói của workflow dùng để thử nghiệm. Bản Windows chưa có chữ ký nhà phát hành và bản macOS chưa được Apple notarize. Trên Linux, cấp quyền thực thi cho tệp AppImage trước khi mở.
+Bản Windows chưa có chữ ký nhà phát hành và bản macOS chưa được Apple notarize. Trên Linux, cấp quyền thực thi cho tệp AppImage trước khi mở.
+
+Orbit kiểm tra bản phát hành mới và hiện nhắc trong app khi có bộ cài phù hợp. Vào **Cập nhật Orbit** để chọn tải. Orbit xác minh kích thước và SHA-256 của bộ cài trước khi cho mở. Trên Windows và macOS, mở bộ cài để cập nhật. Trên Linux, Orbit mở thư mục chứa AppImage mới để bạn thay tệp đang dùng.
+
+## Công cụ ở Tổng quan
+
+- **Hộp cảnh báo** ghi lại các lần vượt ngưỡng token hoặc context và lỗi trong transcript. Khi khởi động hoặc đổi nguồn, Orbit Desktop bổ sung lịch sử 24 giờ gần nhất mà không gửi lại thông báo cũ. Bấm vào cảnh báo để nhảy thẳng tới agent và mốc phát lại. Bạn có thể đánh dấu đã xem và tạm tắt thông báo hệ điều hành của một session trong một giờ. Các cảnh báo vẫn được lưu vào hộp trong thời gian đó.
+- **Tìm xuyên session** tìm theo tên hoặc đường dẫn file, lệnh, tool và nội dung hội thoại. Chọn kết quả để mở transcript ở đúng mốc và agent liên quan.
+- **Báo cáo token** lọc theo dự án, nhóm theo ngày hoặc tuần trong 7 hoặc 30 ngày theo múi giờ của máy. Báo cáo tách input mới, output, cache đọc, cache ghi và liệt kê các session dùng nhiều token nhất.
+- **Tổng kết** trong một session hiển thị thời gian, token, phản hồi gần nhất, các file được tool xác nhận đã sửa và các lỗi có trong transcript. Bấm vào file hoặc lỗi để mở mốc tương ứng trong phát lại.
 
 ## Theo dõi hội thoại
 

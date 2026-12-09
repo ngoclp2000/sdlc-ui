@@ -20,6 +20,23 @@ export function createSessionApi({
   return async function sessionsApi(url, method) {
     if (method !== 'GET') return reply(405, { error: 'Phương thức không được hỗ trợ.' });
     try {
+      if (url.pathname === '/api/search' && store) {
+        const query = url.searchParams.get('q')?.trim() || '';
+        const kind = url.searchParams.get('kind') || 'all';
+        if (!query || query.length > 160 || !['all', 'file', 'tool', 'conversation'].includes(kind)) {
+          return reply(400, { error: 'Nhập từ khóa tìm kiếm hợp lệ.' });
+        }
+        return reply(200, { matches: await store.search({ query, kind }) });
+      }
+      if (url.pathname === '/api/report' && store) {
+        const days = url.searchParams.get('days') === '30' ? 30 : 7;
+        const grouping = url.searchParams.get('group') === 'week' ? 'week' : 'day';
+        const requested = url.searchParams.get('zone') || 'UTC';
+        let zone;
+        try { zone = new Intl.DateTimeFormat('en', { timeZone: requested }).resolvedOptions().timeZone; }
+        catch { return reply(400, { error: 'Múi giờ báo cáo không hợp lệ.' }); }
+        return reply(200, await store.report(days, grouping, zone));
+      }
       if (url.pathname === '/api/catalog' && store) {
         const id = url.searchParams.get('session');
         if (id && !/^[a-f\d]{20}$/.test(id)) return reply(400, { error: 'Session không hợp lệ.' });
@@ -33,10 +50,13 @@ export function createSessionApi({
         const sessions = store ? await store.list({ needsAttention, warningSettings }) : [];
         return reply(200, source ? { demoOnly, sessions, source } : { demoOnly, sessions });
       }
-      const route = /^\/api\/sessions\/([a-f\d]{20})(?:\/(conversation|replay))?$/.exec(url.pathname);
+      const route = /^\/api\/sessions\/([a-f\d]{20})(?:\/(conversation|replay|summary))?$/.exec(url.pathname);
       if (route && store) {
         const [, id, mode] = route;
-        if (mode === 'replay') {
+        if (mode === 'summary') {
+          const recap = await store.recap(id);
+          if (recap) return reply(200, recap);
+        } else if (mode === 'replay') {
           const recording = await store.replay(id);
           if (recording) return reply(200, recording);
         } else if (mode === 'conversation') {

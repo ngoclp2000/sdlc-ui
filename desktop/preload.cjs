@@ -13,3 +13,16 @@ contextBridge.exposeInMainWorld('orbitCatalog', {
 contextBridge.exposeInMainWorld('orbitNotifications', {
   configure: (settings) => ipcRenderer.invoke('orbit-notifications:configure', settings),
 });
+
+contextBridge.exposeInMainWorld('orbitInbox', {
+  list: () => ipcRenderer.invoke('orbit-inbox:list'),
+  markRead: (id) => ipcRenderer.invoke('orbit-inbox:read', id),
+  mute: (id, muted) => ipcRenderer.invoke('orbit-inbox:mute', { id, muted }),
+});
+
+contextBridge.exposeInMainWorld('orbitUpdates', {
+  state: () => ipcRenderer.invoke('orbit-updates:state'),
+  check: () => ipcRenderer.invoke('orbit-updates:check'),
+  download: () => ipcRenderer.invoke('orbit-updates:download'),
+  install: () => ipcRenderer.invoke('orbit-updates:install'),
+});
