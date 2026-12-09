@@ -2,6 +2,7 @@ import React, { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Crosshair, Grid2X2, ListFilter, Maximize, TriangleAlert } from 'lucide-react';
 import { statusLabels } from './model';
 import AgentMetrics from './AgentMetrics.jsx';
+import { OfficeMotionControl, useOfficeMotion } from './OfficeMotion.jsx';
 import { drawOffice } from './pixel-art';
 import { drawEmployee } from './pixel-person';
 import { officeActivityDetail, officeRoute, officeSize, workspaceRoster, zones } from './workspace';
@@ -58,7 +59,7 @@ function walk(unit, distance) {
   }
 }
 
-function useOfficeAnimation(floor, people, stage, buttons, roster, selected, snapPositions) {
+function useOfficeAnimation(floor, people, stage, buttons, roster, selected, snapPositions, animated) {
   const update = useRef(null);
   useLayoutEffect(() => {
     const background = floor.current.getContext('2d', { alpha: false });
@@ -66,10 +67,8 @@ function useOfficeAnimation(floor, people, stage, buttons, roster, selected, sna
     if (!background || !sprites) return;
     drawOffice(background);
     const units = new Map();
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
     let selection;
-    let latest = [];
-    let snap = false;
+    let still = false;
     let inView = true;
     let animation = 0;
     let timer = 0;
@@ -85,7 +84,6 @@ function useOfficeAnimation(floor, people, stage, buttons, roster, selected, sna
 
     function render(time) {
       animation = 0;
-      const still = reduce.matches || snap;
       const elapsed = last ? Math.min(time - last, 65) : 0;
       last = time;
       sprites.clearRect(0, 0, width, height);
@@ -107,8 +105,11 @@ function useOfficeAnimation(floor, people, stage, buttons, roster, selected, sna
       }
       if (still || document.hidden || !inView) return;
       const moving = ordered.some((unit) => unit.route.length);
-      if (moving || ordered.some((unit) => unit.agent.work.working)) {
-        timer = window.setTimeout(() => { animation = requestAnimationFrame(render); }, moving ? 18 : 145);
+      if (moving || ordered.some((unit) => unit.agent.status === 'active')) {
+        timer = window.setTimeout(() => {
+          timer = 0;
+          animation = requestAnimationFrame(render);
+        }, moving ? 18 : 145);
       }
     }
 
@@ -116,15 +117,10 @@ function useOfficeAnimation(floor, people, stage, buttons, roster, selected, sna
       stop();
       if (inView && !document.hidden) animation = requestAnimationFrame(render);
     }
-    const onPreference = () => {
-      placeEmployees(units, latest, snap || reduce.matches);
-      refresh();
-    };
     update.current = (next, id, frozen) => {
-      latest = next;
       selection = id;
-      snap = frozen;
-      placeEmployees(units, latest, snap || reduce.matches);
+      still = frozen;
+      placeEmployees(units, next, still);
       if (inView && !document.hidden && !animation && !timer) animation = requestAnimationFrame(render);
     };
     const observer = new IntersectionObserver(([entry]) => {
@@ -133,19 +129,17 @@ function useOfficeAnimation(floor, people, stage, buttons, roster, selected, sna
     });
     observer.observe(stage.current);
     document.addEventListener('visibilitychange', refresh);
-    reduce.addEventListener('change', onPreference);
     return () => {
       update.current = null;
       stop();
       observer.disconnect();
       document.removeEventListener('visibilitychange', refresh);
-      reduce.removeEventListener('change', onPreference);
     };
   }, [floor, people, stage, buttons]);
 
   useLayoutEffect(() => {
-    update.current?.(roster, selected, snapPositions);
-  }, [roster, selected, snapPositions]);
+    update.current?.(roster, selected, snapPositions || !animated);
+  }, [roster, selected, snapPositions, animated]);
 }
 
 function fitRoom(room) {
@@ -169,10 +163,11 @@ export default function PixelOffice({ agents, selected, onSelect, openDirectory,
   const people = useRef(null);
   const stage = useRef(null);
   const buttons = useRef(new Map());
+  const motion = useOfficeMotion();
   const metricId = useId();
   const usageByAgent = useMemo(() => new Map(usage?.agents.map((entry) => [entry.id, entry])), [usage]);
   const { visible, counts, warned } = useMemo(() => workspaceRoster(agents, selected, asOf, warnings), [agents, selected, asOf, warnings]);
-  useOfficeAnimation(floor, people, stage, buttons, visible, selected, snapPositions);
+  useOfficeAnimation(floor, people, stage, buttons, visible, selected, snapPositions, motion.animated);
   const selectedRoom = visible.find((agent) => agent.id === selected)?.work.zone;
   const focus = following ? selectedRoom : roomId;
   const room = zones[focus];
@@ -180,7 +175,7 @@ export default function PixelOffice({ agents, selected, onSelect, openDirectory,
   const shown = room ? visible.filter((agent) => agent.work.zone === focus).length : visible.length;
   const hidden = roomCount - shown;
   const chooseRoom = (id) => { setFollowing(false); setRoomId(id); };
-  return <div className="pixel-office">
+  return <div className="pixel-office" data-motion={motion.animated ? 'on' : 'off'}>
     <div className="office-rooms" role="group" aria-label="Chọn phòng">
       <button type="button" className="office-all" aria-pressed={!focus} onClick={() => chooseRoom('')}>
         <Grid2X2 size={13} /> Toàn cảnh
@@ -247,6 +242,7 @@ export default function PixelOffice({ agents, selected, onSelect, openDirectory,
       {hidden > 0 && <button type="button" className="office-footer-button" onClick={() => openDirectory(focus || 'all')}>
         <ListFilter size={14} /> Xem thêm {hidden} agent
       </button>}
+      <OfficeMotionControl motion={motion} />
     </div>
   </div>;
 }

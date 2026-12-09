@@ -22,6 +22,8 @@ Bật **Tự khởi động ẩn khi đăng nhập** trong menu khay hoặc menu
 
 Bật **Văn phòng nổi** ở Tổng quan, trong menu **Orbit** hoặc trong khay hệ thống. Cửa sổ nhỏ nằm trên các ứng dụng khác và cập nhật cả khi cửa sổ chính đã ẩn. Nó hiện ba agent có hoạt động mới nhất và đếm các agent còn lại. Rê chuột hoặc dùng phím Tab để xem tool, file hoặc lệnh. Bấm nhân viên để mở đúng session và agent. Kéo phần tiêu đề để di chuyển, bấm **–** để thu gọn hoặc **×** để tắt. Orbit nhớ tùy chọn này khi mở lại. Vị trí và thứ tự cửa sổ trên Linux phụ thuộc trình quản lý cửa sổ, đặc biệt khi dùng Wayland.
 
+Ở văn phòng chính và văn phòng nổi, mục **Chuyển động văn phòng** mặc định theo tùy chọn giảm chuyển động của hệ điều hành. Chọn **Bật hoạt ảnh** hoặc **Tắt hoạt ảnh** để đặt riêng cho Orbit. Hai cửa sổ dùng chung lựa chọn. Hoạt ảnh chạy khi agent có hoạt động ghi trong transcript. Khi dừng ở một mốc phát lại, hình ảnh đứng tại mốc đang xem.
+
 Trong **Session cần chú ý**, session đã ghim luôn ở đầu. Tổng quan cũng đưa lỗi, lượt hoàn tất và phản hồi Claude chưa đọc trong 24 giờ gần đây lên trước. Bấm vào một trạng thái để mở đúng agent hoặc tin nhắn. Ghim và dấu đã đọc được lưu trong hồ sơ Orbit trên máy.
 
 Bản Windows chưa có chữ ký nhà phát hành và bản macOS chưa được Apple notarize. Trên Linux, cấp quyền thực thi cho tệp AppImage trước khi mở.

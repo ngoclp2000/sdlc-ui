@@ -183,4 +183,4 @@
   .office-rooms button { padding-inline: 6px; }
   .office-sign { padding-inline: 2px; font-size: clamp(6px, 1.52cqw, 10px); }
 }
-@media (prefers-reduced-motion: reduce) { .office-world { transition: none; } }
+.pixel-office[data-motion="off"] .office-world { transition: none; }

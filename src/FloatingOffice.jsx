@@ -3,6 +3,7 @@ import { ArrowUpRight, Maximize2, Minus, Radio, X } from 'lucide-react';
 import { getJson } from './api';
 import { advanceDemo, createDemo, demoLength } from './model';
 import { drawEmployee } from './pixel-person';
+import { OfficeMotionControl, useOfficeMotion } from './OfficeMotion.jsx';
 import { officeActivityDetail, workspaceActivity, zones } from './workspace';
 import './floating-office.css';
 
@@ -47,7 +48,7 @@ function useFloatingFeed() {
   return { data, error };
 }
 
-function Desk({ agent }) {
+function Desk({ agent, animated }) {
   const canvas = useRef(null);
   const zone = agent?.work.zone || 'standby';
   const color = zones[zone].color;
@@ -56,15 +57,11 @@ function Desk({ agent }) {
   useEffect(() => {
     const context = canvas.current.getContext('2d');
     if (!context) return;
-    const motion = matchMedia('(prefers-reduced-motion: reduce)');
-    let frame = 0;
-    let started;
-    let last = -Infinity;
-    function paint(time) {
-      started ??= time;
-      const elapsed = time - started;
-      const phase = motion.matches ? 0 : Math.floor(elapsed / 145);
-      const walk = agent && !motion.matches ? Math.min(1, elapsed / 680) : 1;
+    const started = performance.now();
+    function paint() {
+      const elapsed = performance.now() - started;
+      const phase = animated ? Math.floor(elapsed / 145) : 0;
+      const walk = agent && animated ? Math.min(1, elapsed / 680) : 1;
       const rect = (shade, x, y, w, h) => { context.fillStyle = shade; context.fillRect(x, y, w, h); };
       rect('#27283a', 0, 0, 98, 40);
       rect('#323044', 0, 7, 98, 2);
@@ -90,8 +87,9 @@ function Desk({ agent }) {
       rect('#74586a', 84, 46, 3, 5);
       rect('#1d2032', 56, 20, 24, 16);
       rect(working ? '#485a62' : '#333c50', 58, 22, 20, 10);
-      rect(working ? color : '#5a6881', 61, 24, 7 + phase % 4, 1);
+      rect(working ? color : '#5a6881', 61, 24, 5 + (phase % 5) * 2, 1);
       rect(working ? '#aabcb1' : '#515d72', 61, 27, 12, 1);
+      if (agent && Math.floor(phase / 2) % 2 === 0) rect(working ? color : '#7f95b1', 74, 26, 2, 4);
       rect('#a17c7d', 60, 37, 14, 2);
       rect('#393044', 83, 20, 2, 16);
       rect('#b77076', 80, 18, 8, 3);
@@ -101,15 +99,11 @@ function Desk({ agent }) {
         agent: { index, status: 'active', work: { zone, working } },
       }, phase, false);
     }
-    function update(time) {
-      if (time - last >= 80) { paint(time); last = time; }
-      if (agent && !motion.matches) frame = requestAnimationFrame(update);
-    }
-    function start() { cancelAnimationFrame(frame); update(performance.now()); }
-    start();
-    motion.addEventListener('change', start);
-    return () => { cancelAnimationFrame(frame); motion.removeEventListener('change', start); };
-  }, [agent?.id, agent?.sessionId, working, zone, color, index, agent?.current?.startedAt]);
+    paint();
+    if (!agent || !animated) return;
+    const timer = setInterval(paint, 80);
+    return () => clearInterval(timer);
+  }, [agent?.id, agent?.sessionId, working, zone, color, index, agent?.current?.startedAt, animated]);
   return <canvas ref={canvas} width={98} height={62} aria-hidden="true" />;
 }
 
@@ -120,6 +114,7 @@ export default function FloatingOffice() {
   const [compact, setCompact] = useState(false);
   const [pointed, setPointed] = useState('');
   const [actionError, setActionError] = useState('');
+  const motion = useOfficeMotion();
   const { agents, active, sessions } = data || empty;
   const staff = agents.map((agent) => ({ ...agent, work: workspaceActivity(agent) }));
   const selected = staff.find((agent) => agentKey(agent) === pointed) || staff[0];
@@ -154,6 +149,7 @@ export default function FloatingOffice() {
         {!compact && <small><i className={active && !error ? 'working' : ''} />{status}</small>}
       </div>
       <div className="floating-controls">
+        {!compact && <OfficeMotionControl motion={motion} />}
         <button type="button" aria-label={compact ? 'Mở rộng' : 'Thu gọn'} onClick={changeSize}>{compact ? <Maximize2 size={14} /> : <Minus size={15} />}</button>
         {bridge && <button type="button" aria-label="Ẩn văn phòng nổi" onClick={() => void invoke(bridge.hide())}><X size={15} /></button>}
       </div>
@@ -162,13 +158,13 @@ export default function FloatingOffice() {
       <div className="floating-stage" aria-label="Nhân viên đang hoạt động">
         {Array.from({ length: 3 }, (_, seat) => {
           const agent = staff[seat];
-          if (!agent) return <div className="floating-desk empty-desk" key={seat}><Desk /></div>;
-          return <button className={'floating-desk' + (agent === selected ? ' selected' : '')} key={seat} type="button"
+          if (!agent) return <div className="floating-desk empty-desk" key={'empty-' + seat}><Desk /></div>;
+          return <button className={'floating-desk' + (agent === selected ? ' selected' : '')} key={agentKey(agent)} type="button"
             aria-label={'Mở ' + agent.name + ' · ' + agent.work.label} title={agent.work.detail || agent.work.label}
             onFocus={() => setPointed(agentKey(agent))} onBlur={() => setPointed('')}
             onPointerEnter={() => setPointed(agentKey(agent))} onPointerLeave={() => setPointed('')}
             onClick={() => open(agent)}>
-            <Desk agent={agent} /><span>{agent.name}</span>
+            <Desk agent={agent} animated={motion.animated} /><span>{agent.name}</span>
           </button>;
         })}
       </div>

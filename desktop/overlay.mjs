@@ -43,7 +43,7 @@ export async function createOverlay({ profile, url, preload }) {
       title: 'Văn phòng nổi · Orbit', frame: false, show: false, alwaysOnTop: true, skipTaskbar: true, autoHideMenuBar: true,
       resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
       backgroundColor: '#171923',
-      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload },
+      webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false, preload },
     });
     window = panel;
     panel.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

@@ -770,6 +770,10 @@ button.workspace-tool-row { border-top: 1px solid var(--line-soft); }
 .update-indicator { min-height: 28px; }
 .attention-recap { min-height: 28px; }
 .replay-conversation-source { margin: 7px 10px; }
+.office-motion {
+  min-height: 26px; max-width: 116px; padding: 3px 5px; border: 1px solid #55485f; border-radius: 5px;
+  background: #252130; color: var(--text); font-family: inherit; font-size: 10px;
+}
 
 @media (max-width: 680px) {
   .inbox-row { grid-template-columns: 1fr; }
