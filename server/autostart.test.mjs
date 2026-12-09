@@ -23,7 +23,7 @@ test('Linux registers the permanent AppImage for the user and detects a disabled
   assert.equal(await autostart.isEnabled(), true);
   const escaped = appImage.replaceAll('\\', '\\\\\\\\').replaceAll('%', '%%');
   assert.match(await readFile(file, 'utf8'), /\[Desktop Entry\]/);
-  assert.ok((await readFile(file, 'utf8')).includes(`Exec="${escaped}" ${loginArgument}`));
+  assert.ok((await readFile(file, 'utf8')).includes(`orbit "${escaped}" ${loginArgument}`));
   await appendFile(file, 'Hidden=true\n');
   assert.equal(await autostart.isEnabled(), false);
   await autostart.setEnabled(false);

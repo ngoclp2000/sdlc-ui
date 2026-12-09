@@ -18,7 +18,9 @@ function xml(value) {
 function unixEntry(platform, executable) {
   if (!isAbsolute(executable) || /[\0\r\n]/.test(executable)) throw new Error('Đường dẫn Orbit không hợp lệ.');
   if (platform === 'linux') {
-    return `[Desktop Entry]\nType=Application\nName=Orbit SDLC\nExec=${desktopArgument(executable)} ${loginArgument}\nTerminal=false\n`;
+    // Some launchers validate the first argument before expanding %% in the path.
+    const command = `/bin/sh -c ${desktopArgument('exec "$@"')} orbit ${desktopArgument(executable)} ${loginArgument}`;
+    return `[Desktop Entry]\nType=Application\nName=Orbit SDLC\nExec=${command}\nTerminal=false\n`;
   }
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
