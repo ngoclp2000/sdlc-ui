@@ -9,6 +9,7 @@
     "server/**/*.mjs",
     "!server/**/*.test.mjs",
     "build/icon.png",
+    "build/trayTemplate*.png",
     "package.json"
   ],
   "npmRebuild": false,

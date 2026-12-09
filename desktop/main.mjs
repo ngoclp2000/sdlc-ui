@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, session, shell, Tray } from 'electron';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { localJsonHeaders } from '../server/api.mjs';
@@ -9,6 +9,8 @@ const scheme = 'orbit';
 const appHost = 'app';
 const entryUrl = scheme + '://' + appHost + '/';
 const deliveredNotifications = new Set();
+let tray;
+let quitting = false;
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -120,6 +122,11 @@ function openWindow(url = entryUrl) {
       preload: join(app.getAppPath(), 'desktop', 'preload.cjs'),
     },
   });
+  window.on('close', (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    window.hide();
+  });
   window.webContents.on('will-navigate', (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
@@ -129,6 +136,36 @@ function openWindow(url = entryUrl) {
   });
   navigate(window, url);
   return window;
+}
+
+function revealWindow(url) {
+  if (quitting) return;
+  const window = BrowserWindow.getAllWindows()[0];
+  if (!window) {
+    openWindow(url);
+    return;
+  }
+  if (window.isMinimized()) window.restore();
+  if (!window.isVisible()) window.show();
+  window.focus();
+  if (url) navigate(window, url);
+}
+
+function createTray(quitItem) {
+  const build = join(app.getAppPath(), 'build');
+  const icon = process.platform === 'darwin'
+    ? nativeImage.createFromPath(join(build, 'trayTemplate.png'))
+    : nativeImage.createFromPath(join(build, 'icon.png')).resize({ width: 32, height: 32 });
+  if (process.platform === 'darwin') icon.setTemplateImage(true);
+  const item = new Tray(icon);
+  item.setToolTip('Orbit SDLC · Đang theo dõi');
+  item.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Mở Orbit', click: () => revealWindow() },
+    { type: 'separator' },
+    quitItem,
+  ]));
+  item.on('click', () => revealWindow());
+  return item;
 }
 
 function closeNotifications() {
@@ -155,15 +192,7 @@ function showUsageNotification(alert, sources) {
     url.searchParams.set('session', alert.sessionId);
     url.searchParams.set('agent', alert.agentId);
     url.searchParams.set('warning', '1');
-    const window = BrowserWindow.getAllWindows()[0];
-    if (!window) {
-      openWindow(url.href);
-      return;
-    }
-    if (window.isMinimized()) window.restore();
-    window.show();
-    window.focus();
-    navigate(window, url.href);
+    revealWindow(url.href);
   });
   notification.show();
 }
@@ -173,12 +202,6 @@ if (process.platform === 'win32') app.setAppUserModelId('com.ngoclp2000.orbit-sd
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
-    const window = BrowserWindow.getAllWindows()[0];
-    if (window?.isMinimized()) window.restore();
-    window?.focus();
-  });
-
   app.whenReady().then(async () => {
     nativeTheme.themeSource = 'dark';
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => {
@@ -189,27 +212,35 @@ if (!app.requestSingleInstanceLock()) {
     const notifications = await startUsageNotifications({ profile, sources: sourceSettings,
       deliver: (alert) => showUsageNotification(alert, sourceSettings) });
     app.once('before-quit', () => {
+      quitting = true;
       notifications.stop();
       closeNotifications();
+      tray?.destroy();
     });
     startProtocol(sourceSettings);
     registerControls(sourceSettings, notifications);
+    const quitItem = { label: 'Thoát hẳn', role: 'quit' };
     Menu.setApplicationMenu(Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+      process.platform === 'darwin' ? { role: 'appMenu', submenu: [
+        { role: 'about' }, { type: 'separator' }, { role: 'services' }, { type: 'separator' },
+        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, quitItem,
+      ] } : { label: 'Orbit', submenu: [quitItem] },
       { role: 'editMenu' },
       { role: 'viewMenu', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] },
       { role: 'windowMenu' },
     ]));
+    try {
+      tray = createTray(quitItem);
+    } catch (error) {
+      console.error('Orbit tray:', error.message);
+    }
     openWindow();
-    app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) openWindow();
-    });
+    app.on('activate', () => revealWindow());
+    app.on('second-instance', () => revealWindow());
   }).catch((error) => {
     console.error(error);
     app.exit(1);
   });
 
-  app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin') app.quit();
-  });
+  app.on('window-all-closed', () => { /* The tray and notification monitor remain active. */ });
 }

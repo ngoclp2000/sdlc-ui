@@ -16,6 +16,8 @@ Mở lần chạy thành công của [Build Orbit desktop](https://github.com/ng
 
 App đã chứa Electron. Khi mở lần đầu, **Tổng quan workspace** tự quét các session của tài khoản đang chạy app. Chọn session theo tiêu đề, project hoặc ID để vào màn hình theo dõi. Orbit đọc log cục bộ bằng giao thức nội bộ của app.
 
+Bấm **X** để ẩn cửa sổ. Orbit tiếp tục theo dõi và gửi thông báo từ khay hệ thống hoặc thanh menu trên macOS. Chọn **Mở Orbit** từ biểu tượng khay để quay lại cửa sổ, hoặc mở Orbit từ launcher. Chọn **Thoát hẳn** trong menu Orbit hoặc menu khay để dừng theo dõi. Trên Linux, biểu tượng khay phụ thuộc vào desktop environment.
+
 Trong **Session cần chú ý**, session đã ghim luôn ở đầu. Tổng quan cũng đưa lỗi, lượt hoàn tất và phản hồi Claude chưa đọc trong 24 giờ gần đây lên trước. Bấm vào một trạng thái để mở đúng agent hoặc tin nhắn. Ghim và dấu đã đọc được lưu trong hồ sơ Orbit trên máy.
 
 Các gói của workflow dùng để thử nghiệm. Bản Windows chưa có chữ ký nhà phát hành và bản macOS chưa được Apple notarize. Trên Linux, cấp quyền thực thi cho tệp AppImage trước khi mở.
@@ -75,7 +77,7 @@ Nếu chạy bản web trong WSL, khởi động Orbit trong cùng distro với 
 
 - **Token & Context** tách input mới, output, cache đọc và cache ghi theo session và theo agent. Context là tổng token đầu vào của lần gọi gần nhất có ghi số liệu cho agent đã chọn. Orbit hiển thị phần trăm khi có giới hạn từ log hoặc khi bạn chọn giới hạn tham chiếu. Kéo timeline phát lại để xem số liệu tích lũy đến thời điểm đó.
 - Văn phòng gắn cảnh báo trên đầu agent từ **80% context** hoặc **250.000 token ghi nhận** trong session. Các cảnh báo có số liệu trong 24 giờ gần nhất đưa session vào **Session cần chú ý** của Tổng quan và mở đúng agent khi bấm. Mở **Ngưỡng cảnh báo** trong **Token & Context** để đổi hai mốc. Sau khi compact, cảnh báo context được tính lại từ lần gọi kế tiếp.
-- Orbit Desktop gửi thông báo hệ điều hành khi agent vượt ngưỡng trong lúc ứng dụng đang chạy, kể cả khi cửa sổ thu nhỏ. Bấm thông báo để mở session và agent liên quan. Một lần vượt ngưỡng gửi một thông báo. Cảnh báo context có thể gửi lại sau khi context giảm xuống dưới ngưỡng hoặc sau khi compact rồi tăng trở lại.
+- Orbit Desktop gửi thông báo hệ điều hành khi agent vượt ngưỡng, kể cả khi cửa sổ đã ẩn xuống khay. Bấm thông báo để mở session và agent liên quan. Một lần vượt ngưỡng gửi một thông báo. Cảnh báo context có thể gửi lại sau khi context giảm xuống dưới ngưỡng hoặc sau khi compact rồi tăng trở lại.
 - **Skills & Tools** liệt kê skill và lệnh cá nhân, tài nguyên của dự án được chọn, số lần gọi ghi trong session và tên các server MCP trong `.mcp.json`. Trong Orbit Desktop, có thể đổi chế độ hiển thị skill hoặc thêm và gỡ quy tắc chặn theo tên tool trong `settings.json` cá nhân của nguồn đang chọn. Các quy tắc của dự án hiển thị theo chế độ chỉ đọc.
 
 ## Bản xem trước với dữ liệu mẫu
