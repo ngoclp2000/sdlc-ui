@@ -546,6 +546,7 @@ function App() {
               <Film size={16} />Phát lại
             </button>}
             {liveSession && <button type="button" className="button secondary" onClick={() => setRecap(true)}><LayoutList size={16} />Tổng kết</button>}
+            {liveSession && !demo && window.orbitOverlay && <OverlayTracking key={chosen} sessionId={chosen} agent={agent} />}
             {!live.demoOnly && <label className="select-wrap session-picker">
               <Folder size={16} />
               <select aria-label="Chọn session" value={chosen} onChange={(event) => choose(event.target.value)}>
@@ -646,6 +647,31 @@ function Metric({ icon: Icon, label, value, tone }) {
   return <div className="metric">
     <span className={'metric-icon ' + tone}><Icon size={18} /></span>
     <div><span>{label}</span><strong>{value}</strong></div>
+  </div>;
+}
+
+function OverlayTracking({ sessionId, agent }) {
+  const [feedback, setFeedback] = useState('');
+
+  async function pin(value) {
+    if (!value) return;
+    const agentId = value === 'agent' ? agent?.id : null;
+    try {
+      const response = await window.orbitOverlay.pin({ sessionId, agentId });
+      if (response.error) throw new Error(response.error);
+      setFeedback(agentId ? 'Đã ghim ' + agent.name : 'Đã ghim session');
+    } catch (error) { setFeedback(error.message); }
+  }
+
+  return <div className="overlay-tracking">
+    <label className="select-wrap">
+      <select aria-label="Ghim vào văn phòng nổi" value="" onChange={(event) => void pin(event.target.value)}>
+        <option value="">Văn phòng nổi</option>
+        <option value="session">Ghim session này</option>
+        {agent && <option value="agent">Ghim {agent.name}</option>}
+      </select><ChevronDown size={14} />
+    </label>
+    {feedback && <small role="status">{feedback}</small>}
   </div>;
 }
 

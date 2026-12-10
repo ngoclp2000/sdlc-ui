@@ -32,7 +32,7 @@ jobs:
             artifact: Orbit-Windows-x64
             args: --win nsis --x64
             files: release/*.exe
-          - os: macos-latest
+          - os: macos-15-intel
             artifact: Orbit-macOS
             args: --mac dmg --x64 --arm64
             files: release/*.dmg
@@ -50,7 +50,7 @@ jobs:
       - run: npm run package -- ${{ matrix.args }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - name: Verify floating office motion on Windows
+      - name: Verify floating office on Windows
         if: runner.os == 'Windows'
         timeout-minutes: 2
         run: node build/verify-office-motion.mjs "release/win-unpacked/Orbit SDLC.exe"

@@ -10,6 +10,7 @@ import { transcriptUsage, usageTimeline } from './usage.mjs';
 import { agentUsageWarnings, usageAttentionNotices, usageCrossings } from './usage-alerts.mjs';
 import { findTranscriptMatches, sessionRecap, transcriptErrors } from './workspace-insights.mjs';
 import { projectUsageReport, reportPeriod, usagePeriods } from './usage-report.mjs';
+import { overlayFeed } from './overlay-feed.mjs';
 
 const maxCacheBytes = 64 * 1024 * 1024;
 const maxCachedFiles = 512;
@@ -295,13 +296,13 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
     return entry.crossings.filter((crossing) => crossing.time > since && crossing.time <= through);
   }
 
-  async function scanSessions(since, visit) {
+  async function scanSessions(since, visit, includeId) {
     const items = await getCatalog();
     const results = [];
     for (let index = 0; index < items.length; index += 6) {
       const batch = await Promise.all(items.slice(index, index + 6).map(async (item) => {
         try {
-          const logs = await recentTranscript(item, since);
+          const logs = item.id === includeId ? await loadTranscript(item, await agentFiles(item)) : await recentTranscript(item, since);
           return logs ? visit(item, logs.main, logs.children) : [];
         } catch (error) {
           if (!unavailableLog.has(error.code)) throw error;
@@ -314,16 +315,16 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
   }
 
   return {
-    async overlay(now = Date.now()) {
+    async overlay(now = Date.now(), pin = null) {
       const agents = await scanSessions(now - activityWindow, (item, main, children) =>
         agentObservations(item, main, children, now).flatMap((agent, colorIndex) => {
           const lastAt = agent.log.lastTime || agent.startedAt;
-          if (agent.status !== 'active' || !lastAt || now - lastAt >= activityWindow) return [];
+          if (item.id !== pin?.sessionId && (agent.status !== 'active' || !lastAt || now - lastAt >= activityWindow)) return [];
           return [{ id: agent.id, name: agent.name, colorIndex, lastAt, status: agent.status,
-            sessionId: item.id, project: item.project, current: agent.log.pending || null, events: agent.log.events.slice(0, 1) }];
-        }));
-      agents.sort((a, b) => b.lastAt - a.lastAt);
-      return { agents: agents.slice(0, 3), active: agents.length, sessions: new Set(agents.map((agent) => agent.sessionId)).size };
+            sessionId: item.id, sessionTitle: item.title || item.project, project: item.project,
+            current: agent.status === 'active' ? agent.log.pending || null : null, events: agent.log.events.slice(0, 1) }];
+        }), pin?.sessionId);
+      return overlayFeed(agents, pin);
     },
     async usageCrossings({ settings, since, through, includeErrors = false }) {
       const alerts = await scanSessions(since, (item, main, children) => {

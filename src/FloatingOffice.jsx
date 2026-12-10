@@ -1,39 +1,40 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Maximize2, Minus, Radio, X } from 'lucide-react';
+import { ArrowUpRight, Maximize2, Minus, MousePointer2, Pin, PinOff, Radio, X } from 'lucide-react';
 import { getJson } from './api';
-import { advanceDemo, createDemo, demoLength } from './model';
+import { advanceDemo, createDemo, demoLength, statusLabels } from './model';
+import { overlayFeed } from '../server/overlay-feed.mjs';
 import { drawEmployee } from './pixel-person';
 import { OfficeMotionControl, useOfficeMotion } from './OfficeMotion.jsx';
 import { officeActivityDetail, workspaceActivity, zones } from './workspace';
 import './floating-office.css';
 
-const empty = { active: 0, sessions: 0, agents: [] };
+const empty = { active: 0, sessions: 0, agents: [], additional: 0 };
+const emptyPreferences = { pin: null, clickThrough: false, shortcut: '' };
 const format = new Intl.NumberFormat('vi-VN');
 
-function demoSnapshot(size, step) {
+function demoSnapshot(size, step, pin) {
   let demo = createDemo(size);
   const now = Date.now();
   for (let index = 0; index < step; index++) demo = advanceDemo(demo, index, now + index);
-  const agents = demo.agents.filter((agent) => agent.status === 'active');
-  const visible = [...agents].sort((a, b) => b.lastAt - a.lastAt).slice(0, 3);
-  return { demoOnly: true, active: agents.length, sessions: agents.length ? 1 : 0,
-    agents: visible.map((agent) => ({ ...agent, sessionId: 'demo', project: demo.project, colorIndex: demo.agents.indexOf(agent) })) };
+  const agents = demo.agents.map((agent, colorIndex) => ({ ...agent, sessionId: 'demo', project: demo.project, sessionTitle: demo.title, colorIndex }));
+  return { demoOnly: true, ...overlayFeed(agents, pin) };
 }
 
-function useFloatingFeed() {
+function useFloatingFeed(pin) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const step = useRef(0);
   useEffect(() => {
     let timer;
-    let step = 0;
     const demoSize = new URLSearchParams(location.search).has('crowd') ? 96 : 5;
     const controller = new AbortController();
+    const query = pin ? '?' + new URLSearchParams({ session: pin.sessionId, ...(pin.agentId && { agent: pin.agentId }) }) : '';
     async function refresh() {
       let interval = 3000;
       try {
-        const result = await getJson('/api/overlay', controller.signal);
+        const result = await getJson('/api/overlay' + query, controller.signal);
         if (controller.signal.aborted) return;
-        setData(result.demoOnly ? demoSnapshot(demoSize, step++ % (demoLength + 1)) : result);
+        setData(result.demoOnly ? demoSnapshot(demoSize, step.current++ % (demoLength + 1), pin) : result);
         setError('');
         if (result.demoOnly) interval = 4700;
       } catch (problem) {
@@ -44,7 +45,7 @@ function useFloatingFeed() {
     }
     void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, []);
+  }, [pin?.sessionId, pin?.agentId]);
   return { data, error };
 }
 
@@ -53,6 +54,8 @@ function Desk({ agent, animated }) {
   const zone = agent?.work.zone || 'standby';
   const color = zones[zone].color;
   const working = Boolean(agent?.work.working);
+  const status = agent?.status;
+  const moving = animated && status === 'active';
   const index = agent?.colorIndex || 0;
   useEffect(() => {
     const context = canvas.current.getContext('2d');
@@ -60,8 +63,8 @@ function Desk({ agent, animated }) {
     const started = performance.now();
     function paint() {
       const elapsed = performance.now() - started;
-      const phase = animated ? Math.floor(elapsed / 145) : 0;
-      const walk = agent && animated ? Math.min(1, elapsed / 680) : 1;
+      const phase = moving ? Math.floor(elapsed / 145) : 0;
+      const walk = moving ? Math.min(1, elapsed / 680) : 1;
       const rect = (shade, x, y, w, h) => { context.fillStyle = shade; context.fillRect(x, y, w, h); };
       rect('#27283a', 0, 0, 98, 40);
       rect('#323044', 0, 7, 98, 2);
@@ -89,43 +92,89 @@ function Desk({ agent, animated }) {
       rect(working ? '#485a62' : '#333c50', 58, 22, 20, 10);
       rect(working ? color : '#5a6881', 61, 24, 5 + (phase % 5) * 2, 1);
       rect(working ? '#aabcb1' : '#515d72', 61, 27, 12, 1);
-      if (agent && Math.floor(phase / 2) % 2 === 0) rect(working ? color : '#7f95b1', 74, 26, 2, 4);
+      if (status === 'active' && Math.floor(phase / 2) % 2 === 0) rect(working ? color : '#7f95b1', 74, 26, 2, 4);
       rect('#a17c7d', 60, 37, 14, 2);
       rect('#393044', 83, 20, 2, 16);
       rect('#b77076', 80, 18, 8, 3);
       rect(working ? '#f8cf8a' : '#906a76', 81, 21, 6, 2);
       if (agent) drawEmployee(context, {
         x: 17 + Math.round(20 * walk), y: 55, route: walk < 1 ? [1] : [],
-        agent: { index, status: 'active', work: { zone, working } },
+        agent: { index, status, work: { zone, working } },
       }, phase, false);
     }
     paint();
-    if (!agent || !animated) return;
+    if (!moving) return;
     const timer = setInterval(paint, 80);
     return () => clearInterval(timer);
-  }, [agent?.id, agent?.sessionId, working, zone, color, index, agent?.current?.startedAt, animated]);
+  }, [agent?.id, agent?.sessionId, working, zone, color, index, agent?.current?.startedAt, moving, status]);
   return <canvas ref={canvas} width={98} height={62} aria-hidden="true" />;
 }
 
 const agentKey = (agent) => agent.sessionId + ':' + agent.id;
 
+function PinChoices({ agents, pin, choose, close }) {
+  const sessions = [...new Map(agents.map((agent) => [agent.sessionId, agent])).values()];
+  return <section className="floating-pin-menu" aria-label="Chọn ghim văn phòng" onKeyDown={(event) => { if (event.key === 'Escape') close(); }}>
+    <header><strong>Ghim vào văn phòng</strong>{pin && <button type="button" onClick={() => choose(null)}><PinOff size={12} />Bỏ ghim</button>}</header>
+    {agents.length ? <>
+      {agents.map((agent) => <button key={agentKey(agent)} type="button" onClick={() => choose({ sessionId: agent.sessionId, agentId: agent.id })}>
+        <Pin size={12} /><span>Agent · {agent.name}</span><small>{agent.project}</small>
+      </button>)}
+      {sessions.map((session) => <button key={session.sessionId} type="button" onClick={() => choose({ sessionId: session.sessionId, agentId: null })}>
+        <Pin size={12} /><span>Session · {session.sessionTitle}</span>
+      </button>)}
+    </> : <p>Mở một session trong Orbit để ghim.</p>}
+  </section>;
+}
+
 export default function FloatingOffice() {
-  const { data, error } = useFloatingFeed();
+  const bridge = window.orbitOverlay;
+  const [preferences, setPreferences] = useState(emptyPreferences);
+  const { pin, clickThrough, shortcut } = preferences;
+  const { data, error } = useFloatingFeed(pin);
   const [compact, setCompact] = useState(false);
   const [pointed, setPointed] = useState('');
   const [actionError, setActionError] = useState('');
+  const [pinMenu, setPinMenu] = useState(false);
+  const pinButton = useRef(null);
+  const pinMenuId = 'orbit-overlay-pins';
   const motion = useOfficeMotion();
-  const { agents, active, sessions } = data || empty;
+  const { agents, active, sessions, additional, pinLabel } = data || empty;
   const staff = agents.map((agent) => ({ ...agent, work: workspaceActivity(agent) }));
   const selected = staff.find((agent) => agentKey(agent) === pointed) || staff[0];
-  const bridge = window.orbitOverlay;
+
+  useEffect(() => {
+    if (!bridge) return;
+    let current = true;
+    let received = false;
+    const unsubscribe = bridge.subscribe((state) => {
+      received = true;
+      setPreferences(state);
+      if (state.clickThrough) setPinMenu(false);
+    });
+    void bridge.state().then((result) => { if (current && !received && !result.error) setPreferences(result); })
+      .catch((problem) => { if (current) setActionError(problem.message); });
+    return () => { current = false; unsubscribe(); };
+  }, [bridge]);
 
   async function invoke(action) {
     try {
       setActionError('');
       const result = await action;
       if (result?.error) throw new Error(result.error);
+      return result;
     } catch (problem) { setActionError(problem.message); }
+  }
+
+  function closePinMenu() {
+    setPinMenu(false);
+    pinButton.current?.focus();
+  }
+
+  async function choosePin(target) {
+    if (!bridge) setPreferences({ ...emptyPreferences, pin: target });
+    else if (!await invoke(bridge.pin(target))) return;
+    closePinMenu();
   }
 
   function open(agent = null) {
@@ -141,43 +190,59 @@ export default function FloatingOffice() {
   }
 
   const status = error ? 'Mất kết nối' : !data ? 'Đang đọc session' : active ? format.format(active) + ' agent hoạt động' : 'Văn phòng đang nghỉ';
-  return <main className={'floating-surface' + (compact ? ' is-compact' : '')} aria-label="Văn phòng nổi Orbit">
+  const pinnedName = pinLabel ? (pin?.agentId ? 'Đã ghim agent · ' : 'Đã ghim session · ') + pinLabel : 'Không tìm thấy mục đã ghim';
+  return <main className={'floating-surface' + (compact ? ' is-compact' : '') + (clickThrough ? ' is-pass-through' : '')} aria-label="Văn phòng nổi Orbit">
     <header className="floating-header">
       <span className="floating-mark"><Radio size={14} /></span>
       <div className="floating-title">
-        <strong>{compact ? status : 'Văn phòng nổi'}</strong>
-        {!compact && <small><i className={active && !error ? 'working' : ''} />{status}</small>}
+        <strong>{compact ? (clickThrough ? 'Đang bấm xuyên' : status) : 'Văn phòng nổi'}</strong>
+        {!compact && <small className={clickThrough ? 'floating-mouse-status' : ''}>
+          <i className={active && !error ? 'working' : ''} /><span>{clickThrough ? 'Đang bấm xuyên' : status}</span>
+        </small>}
       </div>
-      <div className="floating-controls">
+      {clickThrough ? <kbd className="floating-shortcut">{shortcut || 'Menu Orbit'}</kbd> : <div className="floating-controls">
         {!compact && <OfficeMotionControl motion={motion} />}
+        {bridge && !compact && <button type="button" aria-label="Bấm xuyên cửa sổ nổi" aria-pressed={clickThrough}
+          title={shortcut || 'Dùng menu Orbit để tắt bấm xuyên'} onClick={() => { setPinMenu(false); void invoke(bridge.toggleClickThrough()); }}>
+          <MousePointer2 size={14} />
+        </button>}
         <button type="button" aria-label={compact ? 'Mở rộng' : 'Thu gọn'} onClick={changeSize}>{compact ? <Maximize2 size={14} /> : <Minus size={15} />}</button>
         {bridge && <button type="button" aria-label="Ẩn văn phòng nổi" onClick={() => void invoke(bridge.hide())}><X size={15} /></button>}
-      </div>
+      </div>}
     </header>
     {!compact && <>
-      <div className="floating-stage" aria-label="Nhân viên đang hoạt động">
+      <div className="floating-stage" aria-label={pin ? 'Nhân viên trong văn phòng nổi' : 'Nhân viên đang hoạt động'}>
         {Array.from({ length: 3 }, (_, seat) => {
           const agent = staff[seat];
           if (!agent) return <div className="floating-desk empty-desk" key={'empty-' + seat}><Desk /></div>;
+          const label = agent.work.label || statusLabels[agent.status];
+          const pinned = agent.id === pin?.agentId && agent.sessionId === pin.sessionId;
           return <button className={'floating-desk' + (agent === selected ? ' selected' : '')} key={agentKey(agent)} type="button"
-            aria-label={'Mở ' + agent.name + ' · ' + agent.work.label} title={agent.work.detail || agent.work.label}
+            aria-label={'Mở ' + agent.name + ' · ' + label} title={agent.work.detail || label} data-pinned={pinned || undefined}
             onFocus={() => setPointed(agentKey(agent))} onBlur={() => setPointed('')}
             onPointerEnter={() => setPointed(agentKey(agent))} onPointerLeave={() => setPointed('')}
             onClick={() => open(agent)}>
-            <Desk agent={agent} animated={motion.animated} /><span>{agent.name}</span>
+            <Desk agent={agent} animated={motion.animated} /><span>{pinned && <Pin aria-label="Đã ghim" size={10} />}{agent.name}</span>
           </button>;
         })}
       </div>
       <div className="floating-activity">
         {error || actionError ? <strong role="status">{actionError || error}</strong> : selected ? <>
-          <strong style={{ '--task-color': zones[selected.work.zone].color }}>{selected.work.label}</strong>
+          <strong style={{ '--task-color': zones[selected.work.zone].color }}>{selected.work.label || statusLabels[selected.status]}</strong>
           <span title={selected.work.detail}>{officeActivityDetail(selected) || selected.project}</span>
         </> : <span>{data ? 'Tác vụ mới sẽ hiện khi Claude Code ghi log.' : 'Đang kết nối với Claude Code…'}</span>}
       </div>
       <footer className="floating-footer">
-        <span>{active > 3 ? '+' + format.format(active - 3) + ' agent khác · ' : ''}{format.format(sessions)} session{data?.demoOnly ? ' · Demo' : ''}</span>
-        <button type="button" onClick={() => open()}>Tổng quan <ArrowUpRight size={13} /></button>
+        <span title={pin ? pinnedName : undefined}>{pin ? pinnedName : <>{additional > 0 ? '+' + format.format(additional) + ' agent khác · ' : ''}
+          {format.format(sessions)} session{data?.demoOnly ? ' · Demo' : ''}</>}</span>
+        <div>
+          <button type="button" ref={pinButton} aria-expanded={pinMenu && !clickThrough} aria-controls={pinMenuId} onClick={() => setPinMenu(!pinMenu)}>
+            <Pin size={13} /> Ghim
+          </button>
+          <button type="button" onClick={() => open()}>Tổng quan <ArrowUpRight size={13} /></button>
+        </div>
       </footer>
+      {pinMenu && !clickThrough && <div id={pinMenuId}><PinChoices agents={staff} pin={pin} choose={choosePin} close={closePinMenu} /></div>}
     </>}
   </main>;
 }

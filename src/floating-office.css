@@ -63,3 +63,34 @@ body:has(.floating-surface.is-compact) #root { width: min(254px, 100vw); }
 }
 .floating-footer button { gap: 3px; color: #f8cf91; font-size: 10px; }
 .floating-surface button:focus-visible { outline: 2px solid #f8cf91; outline-offset: -2px; }
+.floating-surface { position: relative; }
+.floating-title small span, .floating-footer > span, .floating-pin-menu button span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.floating-title i { flex: none; }
+.floating-title .floating-mouse-status { color: #f8cf91; }
+.floating-shortcut {
+  color: #f8cf91; font: 10px var(--mono); white-space: nowrap;
+  padding: 4px 6px; border: 1px solid #55485f; border-radius: 4px;
+}
+.floating-footer { gap: 5px; }
+.floating-footer > div { display: flex; flex: none; gap: 4px; }
+.floating-desk[data-pinned] { border-color: #f8cf91; }
+.floating-desk[data-pinned] span svg { display: inline-block; margin-right: 3px; vertical-align: -1px; color: #f8cf91; }
+.floating-surface.is-pass-through .floating-footer button { opacity: .56; }
+.floating-pin-menu {
+  position: absolute; z-index: 2; right: 10px; bottom: 36px; width: min(274px, calc(100% - 20px)); max-height: 151px;
+  overflow: auto; padding: 4px;
+  background: #211e2d; border: 1px solid #6b5266; border-radius: 6px;
+  box-shadow: 0 5px 14px #090910aa;
+}
+.floating-pin-menu header { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 3px 6px; font-size: 11px; }
+.floating-pin-menu button {
+  display: flex; align-items: center; gap: 5px; padding: 4px 5px; min-height: 22px; width: 100%;
+  text-align: left; color: var(--dim); border: 1px solid transparent; background: none; font-size: 10px;
+}
+.floating-pin-menu header button { width: auto; white-space: nowrap; color: #f8cf91; }
+.floating-pin-menu button:hover { color: var(--light); background: #30283b; border-color: #55485f; }
+.floating-pin-menu button svg { flex: none; }
+.floating-pin-menu button small { margin-left: auto; max-width: 33%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.floating-pin-menu p { margin: 5px; color: var(--dim); font-size: 10px; }

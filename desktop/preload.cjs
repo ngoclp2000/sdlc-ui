@@ -32,4 +32,12 @@ contextBridge.exposeInMainWorld('orbitOverlay', {
   hide: () => ipcRenderer.invoke('orbit-overlay:hide'),
   resize: (compact) => ipcRenderer.invoke('orbit-overlay:resize', compact),
   open: (target) => ipcRenderer.invoke('orbit-overlay:open', target),
+  state: () => ipcRenderer.invoke('orbit-overlay:state'),
+  pin: (target) => ipcRenderer.invoke('orbit-overlay:pin', target),
+  toggleClickThrough: () => ipcRenderer.invoke('orbit-overlay:click-through'),
+  subscribe: (receive) => {
+    const listener = (_event, state) => receive(state);
+    ipcRenderer.on('orbit-overlay:state-change', listener);
+    return () => ipcRenderer.removeListener('orbit-overlay:state-change', listener);
+  },
 });

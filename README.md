@@ -24,6 +24,10 @@ Bật **Văn phòng nổi** ở Tổng quan, trong menu **Orbit** hoặc trong k
 
 Ở văn phòng chính và văn phòng nổi, mục **Chuyển động văn phòng** mặc định theo tùy chọn giảm chuyển động của hệ điều hành. Chọn **Bật hoạt ảnh** hoặc **Tắt hoạt ảnh** để đặt riêng cho Orbit. Hai cửa sổ dùng chung lựa chọn. Hoạt ảnh chạy khi agent có hoạt động ghi trong transcript. Khi dừng ở một mốc phát lại, hình ảnh đứng tại mốc đang xem.
 
+Mở **Ghim** ở chân cửa sổ nổi để chọn một agent hoặc session. Trong màn session, dùng danh sách **Ghim vào văn phòng nổi** để ghim session hoặc agent đang chọn. Ghim agent giữ một bàn cho họ kể cả khi đã nghỉ. Ghim session chỉ hiện nhân viên của session đó. Orbit nhớ một mục ghim cho tới khi bạn thay hoặc chọn **Bỏ ghim**.
+
+Chọn **Bấm xuyên cửa sổ nổi** trong menu khay hoặc menu **Orbit** để chuột đi thẳng tới ứng dụng bên dưới. Bật hoặc tắt bằng **Ctrl+Alt+Shift+O** trên Windows/Linux hoặc **⌘+⌥+⇧+O** trên macOS. Nếu hệ điều hành không đăng ký được phím tắt, menu vẫn dùng được. Chế độ bấm xuyên tắt khi mở lại cửa sổ nổi hoặc khởi động lại Orbit.
+
 Trong **Session cần chú ý**, session đã ghim luôn ở đầu. Tổng quan cũng đưa lỗi, lượt hoàn tất và phản hồi Claude chưa đọc trong 24 giờ gần đây lên trước. Bấm vào một trạng thái để mở đúng agent hoặc tin nhắn. Ghim và dấu đã đọc được lưu trong hồ sơ Orbit trên máy.
 
 Bản Windows chưa có chữ ký nhà phát hành và bản macOS chưa được Apple notarize. Trên Linux, cấp quyền thực thi cho tệp AppImage trước khi mở.

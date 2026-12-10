@@ -104,7 +104,10 @@ try {
   await delay(800);
   const first = await overlay.evaluate(frame);
   await until(() => overlay.evaluate(frame), (value) => value && value !== first, 'ongoing animation in the overlay');
-  console.log('Packaged Orbit office animates with the override, including under reduced-motion emulation.');
+  assert.equal((await overlay.evaluate('window.orbitOverlay.toggleClickThrough()')).clickThrough, true);
+  await until(() => overlay.evaluate('Boolean(document.querySelector(".is-pass-through"))'), Boolean, 'click-through indication');
+  assert.equal((await overlay.evaluate('window.orbitOverlay.toggleClickThrough()')).clickThrough, false);
+  console.log('Packaged Orbit office animates under reduced-motion emulation and applies both click-through states.');
 } catch (error) {
   console.error(logs);
   throw error;

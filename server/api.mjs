@@ -2,6 +2,7 @@ import { createSessionStore } from './sessions.mjs';
 import { configFolderMessage, defaultClaudeSource } from './source.mjs';
 import { catalog } from './catalog.mjs';
 import { readUsageAlertQuery } from './usage-alerts.mjs';
+import { parseOverlayPin } from './overlay-feed.mjs';
 
 export const localJsonHeaders = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -21,7 +22,12 @@ export function createSessionApi({
     if (method !== 'GET') return reply(405, { error: 'Phương thức không được hỗ trợ.' });
     try {
       if (url.pathname === '/api/overlay') {
-        return reply(200, demoOnly ? { demoOnly: true } : await store.overlay());
+        if (demoOnly) return reply(200, { demoOnly: true });
+        const { searchParams } = url;
+        const hasPin = searchParams.has('session') || searchParams.has('agent');
+        const pin = hasPin ? parseOverlayPin({ sessionId: searchParams.get('session'), agentId: searchParams.get('agent') }) : null;
+        if (pin === undefined) return reply(400, { error: 'Ghim văn phòng không hợp lệ.' });
+        return reply(200, await store.overlay(Date.now(), pin));
       }
       if (url.pathname === '/api/search' && store) {
         const query = url.searchParams.get('q')?.trim() || '';

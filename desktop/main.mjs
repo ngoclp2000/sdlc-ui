@@ -8,6 +8,7 @@ import { createAutostart, loginArgument } from './autostart.mjs';
 import { createInbox } from './inbox.mjs';
 import { createUpdater } from './updates.mjs';
 import { createOverlay } from './overlay.mjs';
+import { parseOverlayPin } from '../server/overlay-feed.mjs';
 
 const scheme = 'orbit';
 const appHost = 'app';
@@ -127,6 +128,15 @@ function registerControls(settings, notifications, inbox, updater, overlay) {
     });
   }
   handle('orbit-overlay:show', () => overlay.setEnabled(true));
+  handle('orbit-overlay:state', () => overlay.state());
+  handle('orbit-overlay:pin', (_window, value) => {
+    const pin = value === null ? null : parseOverlayPin(value);
+    if (pin === undefined) throw new Error('Ghim văn phòng không hợp lệ.');
+    return overlay.setPin(pin);
+  });
+  handle('orbit-overlay:click-through', (window) => {
+    if (overlay.controls(window)) return overlay.toggleClickThrough();
+  });
   handle('orbit-overlay:hide', (window) => {
     if (overlay.controls(window)) return overlay.setEnabled(false);
   });
@@ -137,13 +147,13 @@ function registerControls(settings, notifications, inbox, updater, overlay) {
     if (!overlay.controls(window)) return;
     const url = new URL(entryUrl);
     if (target !== null) {
-      if (typeof target?.sessionId !== 'string' || !/^[a-f\d]{20}$/.test(target.sessionId) ||
-        typeof target.agentId !== 'string' || !/^[a-z\d_.:-]{1,160}$/i.test(target.agentId)) {
-        throw new Error('Agent không hợp lệ.');
+      const pin = parseOverlayPin(target);
+      if (!pin) throw new Error('Agent không hợp lệ.');
+      url.searchParams.set('session', pin.sessionId);
+      if (pin.agentId) {
+        url.searchParams.set('agent', pin.agentId);
+        url.searchParams.set('warning', '1');
       }
-      url.searchParams.set('session', target.sessionId);
-      url.searchParams.set('agent', target.agentId);
-      url.searchParams.set('warning', '1');
     }
     revealWindow(url.href);
   });
@@ -250,9 +260,14 @@ async function configureMenus(autostart, overlay) {
     const floating = { label: 'Văn phòng nổi', type: 'checkbox', checked: overlay.enabled, click: () => {
       void overlay.setEnabled(!overlay.enabled).catch((error) => dialog.showErrorBox('Văn phòng nổi', error.message));
     } };
-    appMenu(startup, floating, quit, separator);
+    const { clickThrough, shortcut } = overlay.state();
+    const mouse = { label: 'Bấm xuyên cửa sổ nổi', sublabel: shortcut, type: 'checkbox', checked: clickThrough, enabled: overlay.enabled, click: () => {
+      try { overlay.toggleClickThrough(); }
+      catch (error) { dialog.showErrorBox('Bấm xuyên cửa sổ nổi', error.message); }
+    } };
+    appMenu(startup, [floating, mouse], quit, separator);
     tray?.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Mở Orbit', click: () => revealWindow() }, floating, startup, separator, quit,
+      { label: 'Mở Orbit', click: () => revealWindow() }, floating, mouse, startup, separator, quit,
     ]));
   }
 
@@ -263,9 +278,9 @@ async function configureMenus(autostart, overlay) {
 function appMenu(startup, floating, quit, separator) {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     process.platform === 'darwin' ? { role: 'appMenu', submenu: [
-      { role: 'about' }, separator, floating, startup, separator, { role: 'services' }, separator,
+      { role: 'about' }, separator, ...floating, startup, separator, { role: 'services' }, separator,
       { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, separator, quit,
-    ] } : { label: 'Orbit', submenu: [floating, startup, separator, quit] },
+    ] } : { label: 'Orbit', submenu: [...floating, startup, separator, quit] },
     { role: 'editMenu' },
     { role: 'viewMenu', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { role: 'togglefullscreen' }] },
     { role: 'windowMenu' },
@@ -303,6 +318,10 @@ function showUsageNotification(alert, sources) {
 }
 
 app.setName('Orbit SDLC');
+if (process.platform === 'linux' && process.env.XDG_SESSION_TYPE === 'wayland') {
+  const features = app.commandLine.getSwitchValue('enable-features').split(',').filter(Boolean);
+  if (!features.includes('GlobalShortcutsPortal')) app.commandLine.appendSwitch('enable-features', [...features, 'GlobalShortcutsPortal'].join(','));
+}
 if (process.platform === 'win32') app.setAppUserModelId('com.ngoclp2000.orbit-sdlc');
 const loginLaunch = process.argv.includes(loginArgument);
 if (!app.requestSingleInstanceLock({ loginLaunch })) {
@@ -355,6 +374,7 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
     });
     app.once('before-quit', () => {
       quitting = true;
+      overlay.dispose();
       notifications.stop();
       closeNotifications();
       tray?.destroy();

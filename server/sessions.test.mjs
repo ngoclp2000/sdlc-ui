@@ -106,5 +106,19 @@ test('floating office finds recent child activity in an older session and limits
   assert.deepEqual([office.active, office.sessions], [4, 2]);
   assert.deepEqual(office.agents.map((agent) => agent.current.detail), ['file-1', 'file-2', 'file-3']);
   assert.equal(office.agents[0].sessionId, (await store.list()).find((item) => item.sessionId === sessionId).id);
-  assert.deepEqual(await store.overlay(now + 100_000), { agents: [], active: 0, sessions: 0 });
+  assert.deepEqual(await store.overlay(now + 100_000), { agents: [], active: 0, sessions: 0, pinLabel: '', additional: 0 });
+
+  const pinnedId = office.agents[0].sessionId;
+  const pinnedAgent = await store.overlay(now, { sessionId: pinnedId, agentId: 'claude' });
+  assert.equal(pinnedAgent.agents[0].id, 'claude');
+  assert.equal(pinnedAgent.agents[0].status, 'idle');
+  assert.equal(pinnedAgent.active, 4);
+  assert.equal(pinnedAgent.additional, 2);
+
+  const pinnedSession = await store.overlay(now + 100_000, { sessionId: pinnedId, agentId: null });
+  assert.equal(pinnedSession.pinLabel, 'Older session');
+  assert.equal(pinnedSession.active, 0);
+  assert.equal(pinnedSession.sessions, 1);
+  assert.equal(pinnedSession.agents.length, 3);
+  assert.ok(pinnedSession.agents.every((agent) => agent.sessionId === pinnedId));
 });

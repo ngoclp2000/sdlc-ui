@@ -768,6 +768,8 @@ button.workspace-tool-row { border-top: 1px solid var(--line-soft); }
 .recap-tokens dd { margin: 2px 0 0; font: 600 12px var(--mono); }
 .recap-row { border-top: 1px solid var(--line-soft); padding-inline: 6px; }
 .update-indicator { min-height: 28px; }
+.overlay-tracking { display: grid; gap: 3px; }
+.overlay-tracking small { color: var(--muted); font-size: 10px; overflow-wrap: anywhere; max-width: 160px; }
 .attention-recap { min-height: 28px; }
 .replay-conversation-source { margin: 7px 10px; }
 .office-motion {
