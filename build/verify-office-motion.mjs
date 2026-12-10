@@ -107,7 +107,23 @@ try {
   assert.equal((await overlay.evaluate('window.orbitOverlay.toggleClickThrough()')).clickThrough, true);
   await until(() => overlay.evaluate('Boolean(document.querySelector(".is-pass-through"))'), Boolean, 'click-through indication');
   assert.equal((await overlay.evaluate('window.orbitOverlay.toggleClickThrough()')).clickThrough, false);
-  console.log('Packaged Orbit office animates under reduced-motion emulation and applies both click-through states.');
+  assert.equal((await main.evaluate(`window.orbitClaude.configure(${JSON.stringify(config)}, true)`)).enabled, true);
+  const settings = JSON.parse(await readFile(join(config, 'settings.json'), 'utf8'));
+  const hook = settings.hooks.PermissionRequest[0].hooks[0];
+  const pending = fetch(hook.url, { method: 'POST', headers: { ...hook.headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session_id: '00000000-0000-4000-8000-000000000001', transcript_path: log,
+      hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'npm test' } }) }).catch(() => null);
+  const requestControl = 'document.querySelector(".floating-waiting")';
+  await until(() => overlay.evaluate(`Boolean(${requestControl})`), Boolean, 'waiting request on overlay');
+  await overlay.evaluate(`${requestControl}.click()`);
+  const approve = '[...document.querySelectorAll(".waiting-dialog button")].find((button) => button.textContent === "Cho phép lần này")';
+  await until(async () => {
+    try { return await main.evaluate(`Boolean(${approve})`); } catch { return false; }
+  }, Boolean, 'linked permission dialog');
+  await main.evaluate(`${approve}.click()`);
+  const response = await pending;
+  assert.deepEqual((await response.json()).hookSpecificOutput.decision, { behavior: 'allow' });
+  console.log('Packaged Orbit verifies office animation, click-through, and approving the exact Claude Code hook from the overlay.');
 } catch (error) {
   console.error(logs);
   throw error;

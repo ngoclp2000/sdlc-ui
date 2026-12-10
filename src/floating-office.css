@@ -94,3 +94,12 @@ body:has(.floating-surface.is-compact) #root { width: min(254px, 100vw); }
 .floating-pin-menu button svg { flex: none; }
 .floating-pin-menu button small { margin-left: auto; max-width: 33%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .floating-pin-menu p { margin: 5px; color: var(--dim); font-size: 10px; }
+.floating-waiting {
+  display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; min-height: 28px; padding: 3px 6px;
+  color: #f8cf91; background: #3b3029; border: 1px solid #72543f; border-radius: 5px; font: inherit; text-align: left;
+}
+.floating-waiting:hover { background: #4a3a2d; }
+.floating-waiting > svg { flex: none; }
+.floating-waiting > strong { color: inherit; }
+.floating-waiting > span { flex: 1; color: #e9d3b6; }
+.compact-waiting { -webkit-app-region: no-drag; overflow: hidden; white-space: nowrap; font-size: 11px; }

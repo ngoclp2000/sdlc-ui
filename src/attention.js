@@ -25,6 +25,8 @@ export function prioritizeSessions(sessions, preferences) {
       notice.kind !== 'reply' || isNewReply(notice, preferences.seen[session.id]));
     return { session, notices, pinned: pinnedOrder.has(session.id) };
   }).sort((a, b) => {
+    const waiting = Number(b.notices[0]?.kind === 'waiting') - Number(a.notices[0]?.kind === 'waiting');
+    if (waiting) return waiting;
     const priority = Number(b.pinned) - Number(a.pinned);
     if (priority) return priority;
     if (a.pinned && b.pinned) return pinnedOrder.get(a.session.id) - pinnedOrder.get(b.session.id);

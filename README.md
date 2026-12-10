@@ -28,6 +28,15 @@ Mở **Ghim** ở chân cửa sổ nổi để chọn một agent hoặc session
 
 Chọn **Bấm xuyên cửa sổ nổi** trong menu khay hoặc menu **Orbit** để chuột đi thẳng tới ứng dụng bên dưới. Bật hoặc tắt bằng **Ctrl+Alt+Shift+O** trên Windows/Linux hoặc **⌘+⌥+⇧+O** trên macOS. Nếu hệ điều hành không đăng ký được phím tắt, menu vẫn dùng được. Chế độ bấm xuyên tắt khi mở lại cửa sổ nổi hoặc khởi động lại Orbit.
 
+### Đang chờ bạn
+
+Trong Orbit Desktop, mở **Nguồn dữ liệu → Bật tương tác Claude Code**. Orbit thêm hook vào `settings.json` cá nhân của nguồn hiện tại và giữ các hook đã có. Mở lại session Claude Code nếu session đang chạy chưa nhận các hook mới. Có thể gỡ hook của Orbit từ cùng màn hình. [Tài liệu hook Claude Code](https://code.claude.com/docs/en/hooks)
+
+- Khi Claude chờ người dùng, mục **Đang chờ bạn** hiện trên Văn phòng nổi và đưa session lên **Session cần chú ý**. Bấm để mở đúng yêu cầu, kèm tên session và agent.
+- Trong Orbit, bạn có thể duyệt quyền một lần, từ chối, trả lời câu hỏi của Claude, duyệt kế hoạch và điền biểu mẫu MCP có các trường đơn giản. Orbit gửi đúng quyết định cho lần gọi đó và giữ nguyên quy tắc quyền đã lưu của Claude Code.
+- Chọn **Chuyển về Claude Code** để Claude hiện hộp thoại ở nơi session đang chạy. Orbit cũng nhường lại hộp thoại khi đóng app hoặc sau khoảng 4 phút 30 giây. Các hộp thoại xác thực qua URL và dạng biểu mẫu MCP ngoài phạm vi hỗ trợ được xử lý trong Claude Code.
+- Các hook kết nối qua địa chỉ loopback của máy chạy Orbit. Với Claude Code trong WSL và Orbit chạy trên Windows, WSL cần kết nối được tới loopback Windows, chẳng hạn khi dùng mạng mirrored. Cài đặt hoặc chính sách của Claude Code có thể giới hạn HTTP hook. Các thông báo nghỉ thông thường không tạo yêu cầu cần xử lý.
+
 Trong **Session cần chú ý**, session đã ghim luôn ở đầu. Tổng quan cũng đưa lỗi, lượt hoàn tất và phản hồi Claude chưa đọc trong 24 giờ gần đây lên trước. Bấm vào một trạng thái để mở đúng agent hoặc tin nhắn. Ghim và dấu đã đọc được lưu trong hồ sơ Orbit trên máy.
 
 Bản Windows chưa có chữ ký nhà phát hành và bản macOS chưa được Apple notarize. Trên Linux, cấp quyền thực thi cho tệp AppImage trước khi mở.

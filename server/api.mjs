@@ -3,6 +3,7 @@ import { configFolderMessage, defaultClaudeSource } from './source.mjs';
 import { catalog } from './catalog.mjs';
 import { readUsageAlertQuery } from './usage-alerts.mjs';
 import { parseOverlayPin } from './overlay-feed.mjs';
+import { uuid } from './interaction-protocol.mjs';
 
 export const localJsonHeaders = {
   'Content-Type': 'application/json; charset=utf-8',
@@ -17,6 +18,7 @@ function reply(status, body) {
 export function createSessionApi({
   demoOnly = false, configDir, source = demoOnly ? null : defaultClaudeSource(configDir),
   store = demoOnly ? null : createSessionStore(source.configDir),
+  interactions,
 } = {}) {
   return async function sessionsApi(url, method) {
     if (method !== 'GET') return reply(405, { error: 'Phương thức không được hỗ trợ.' });
@@ -27,7 +29,15 @@ export function createSessionApi({
         const hasPin = searchParams.has('session') || searchParams.has('agent');
         const pin = hasPin ? parseOverlayPin({ sessionId: searchParams.get('session'), agentId: searchParams.get('agent') }) : null;
         if (pin === undefined) return reply(400, { error: 'Ghim văn phòng không hợp lệ.' });
-        return reply(200, await store.overlay(Date.now(), pin));
+        const [office, requests] = await Promise.all([store.overlay(Date.now(), pin), store.linkRequests(interactions?.waiting() || [])]);
+        return reply(200, { ...office, requests });
+      }
+      if (url.pathname.startsWith('/api/interaction/') && interactions && store) {
+        const id = url.pathname.slice('/api/interaction/'.length);
+        const request = uuid.test(id) && interactions.get(id);
+        if (!request) return reply(404, { error: 'Yêu cầu này không còn trong Orbit.' });
+        const [linked] = await store.linkRequests([request]);
+        return reply(200, linked);
       }
       if (url.pathname === '/api/search' && store) {
         const query = url.searchParams.get('q')?.trim() || '';
@@ -57,7 +67,21 @@ export function createSessionApi({
         const needsAttention = url.searchParams.get('attention') === '1';
         const warningSettings = readUsageAlertQuery(url.searchParams.get('usageAlerts'));
         const sessions = store ? await store.list({ needsAttention, warningSettings }) : [];
-        return reply(200, source ? { demoOnly, sessions, source } : { demoOnly, sessions });
+        if (needsAttention && store && interactions) {
+          const waiting = await store.linkRequests(interactions.waiting());
+          const index = new Map(sessions.map((item) => [item.id, item]));
+          for (const request of waiting) {
+            const { sessionId: id, nativeSession, project, sessionTitle, time } = request;
+            let item = index.get(id);
+            if (!item) {
+              item = { id, sessionId: nativeSession, project, title: sessionTitle, createdAt: time, updatedAt: time, attention: [] };
+              sessions.push(item);
+              index.set(id, item);
+            }
+            item.attention.unshift({ ...request, kind: 'waiting', requestId: request.id });
+          }
+        }
+        return reply(200, source ? { demoOnly, sessions, source, ...(interactions && { interactionSetup: interactions.setup() }) } : { demoOnly, sessions });
       }
       const route = /^\/api\/sessions\/([a-f\d]{20})(?:\/(conversation|replay|summary))?$/.exec(url.pathname);
       if (route && store) {
@@ -83,6 +107,8 @@ export function createSessionApi({
           const eventAgent = url.searchParams.get('agent');
           if (session) {
             session.agents = session.agents.map((agent) => agent.id === eventAgent ? agent : { ...agent, events: agent.events.slice(0, 3) });
+            session.requests = await store.linkRequests((interactions?.waiting() || []).filter((request) => request.nativeSession === session.sessionId.toLowerCase()));
+            session.requests = session.requests.filter((request) => request.sessionId === session.id);
             return reply(200, session);
           }
         }

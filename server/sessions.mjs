@@ -315,6 +315,17 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
   }
 
   return {
+    async linkRequests(requests) {
+      if (!requests.length) return [];
+      const items = await getCatalog();
+      return requests.map(({ nativeSession, projectKey, ...request }) => {
+        const matches = items.filter((item) => item.sessionId.toLowerCase() === nativeSession);
+        const item = matches.find((candidate) => candidate.projectKey === projectKey) || (matches.length === 1 ? matches[0] : null);
+        const project = item?.project || 'Claude Code';
+        return { ...request, project, sessionTitle: item?.title || project, recorded: Boolean(item), nativeSession,
+          sessionId: item?.id || createHash('sha256').update((projectKey || 'Claude Code') + '/' + nativeSession).digest('hex').slice(0, 20) };
+      });
+    },
     async overlay(now = Date.now(), pin = null) {
       const agents = await scanSessions(now - activityWindow, (item, main, children) =>
         agentObservations(item, main, children, now).flatMap((agent, colorIndex) => {

@@ -28,11 +28,37 @@ export default function SourceDialog({ close, demoOnly, demo, choose, currentSou
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [interaction, setInteraction] = useState(null);
+  const [interactionError, setInteractionError] = useState('');
   useEffect(() => { dialog.current.showModal(); }, []);
   const activeConfig = currentSource?.configDir;
+  const claude = bridge && window.orbitClaude;
   useEffect(() => {
     if (activeConfig) setFolder(activeConfig);
   }, [activeConfig]);
+  useEffect(() => {
+    if (!claude || !activeConfig) return;
+    let current = true;
+    setInteraction(null);
+    setInteractionError('');
+    void claude.setup().then((result) => {
+      if (!current) return;
+      setInteraction(result);
+      if (result.error) setInteractionError(result.error);
+    }).catch((problem) => { if (current) setInteractionError(problem.message); });
+    return () => { current = false; };
+  }, [claude, activeConfig]);
+
+  async function changeInteractions() {
+    setBusy('hooks');
+    setInteractionError('');
+    try {
+      const result = await claude.configure(activeConfig, !interaction.enabled);
+      if (!result || result.error) throw new Error(result?.error || 'Không đổi được hook Claude Code.');
+      setInteraction(result);
+    } catch (problem) { setInteractionError(problem.message); }
+    finally { setBusy(''); }
+  }
 
   async function perform(action) {
     setBusy(action);
@@ -92,6 +118,14 @@ export default function SourceDialog({ close, demoOnly, demo, choose, currentSou
           {saved && <p className="source-saved" role="status"><Check size={14} />Đã lưu thư mục quét.</p>}
         </form> : <p>Để đổi nguồn trong bản web cục bộ, đặt <code>CLAUDE_CONFIG_DIR</code> rồi khởi động lại Orbit.</p>}
       </>}
+      {claude && <section className="source-interactions" aria-label="Đang chờ bạn">
+        <h3>Đang chờ bạn</h3>
+        <p>Dùng hook cục bộ trong settings.json của nguồn này để nhận yêu cầu và trả lời ngay trong Orbit.</p>
+        <button type="button" className="button secondary" disabled={Boolean(busy) || !interaction || (!interaction.enabled && !interaction.ready)}
+          onClick={() => void changeInteractions()}>{interaction?.enabled ? 'Tắt tương tác Claude Code' : 'Bật tương tác Claude Code'}</button>
+        {interaction?.enabled && <p role="status">Đã bật. Mở lại session Claude Code nếu session đang chạy chưa nhận hook mới.</p>}
+        {interactionError && <p role="alert" className="source-error">{interactionError}</p>}
+      </section>}
       {!demoOnly && <div className="source-footer">
         <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => { choose(demo ? '' : 'demo'); dialog.current.close(); }}>
           {demo ? 'Mở session cục bộ' : 'Mở dữ liệu mẫu'}<ArrowUpRight size={15} />

@@ -187,7 +187,7 @@ function updateSetting(settings, change) {
   throw new Error('Thay đổi Skills & Tools không hợp lệ.');
 }
 
-export async function writeCatalogSetting(configDir, change) {
+export async function editPersonalSettings(configDir, update) {
   const personal = path.join(configDir, 'settings.json');
   const entry = await lstat(personal).catch((error) => {
     if (error.code !== 'ENOENT') throw error;
@@ -200,7 +200,7 @@ export async function writeCatalogSetting(configDir, change) {
       }
       throw error;
     });
-    if (!updateSetting(previous.value, change)) return;
+    if (!update(previous.value)) return;
     const temporary = path.join(path.dirname(target), '.orbit-settings-' + randomUUID() + '.tmp');
     try {
       const indent = previous.text?.match(/\r?\n([ \t]+)"/)?.[1] || '  ';
@@ -224,4 +224,8 @@ export async function writeCatalogSetting(configDir, change) {
     }
   }
   throw new Error('settings.json vừa được ứng dụng khác cập nhật. Tải lại rồi thử lại.');
+}
+
+export function writeCatalogSetting(configDir, change) {
+  return editPersonalSettings(configDir, (settings) => updateSetting(settings, change));
 }

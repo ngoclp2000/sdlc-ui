@@ -22,6 +22,7 @@ import ReplayControls, { useReplay } from './ReplayControls.jsx';
 import { createDemoRecording, replayMessagesAt } from './replay';
 import WorkspaceTools, { WorkspaceNav, useUpdateState, workspaceViews } from './WorkspaceTools.jsx';
 import SessionRecap from './SessionRecap.jsx';
+import WaitingRequest from './WaitingRequest.jsx';
 import { drawEmployee, employeeColors } from './pixel-person';
 import './style.css';
 
@@ -261,6 +262,7 @@ function routeDetails() {
     message: params.get('message'),
     library: params.has('library'),
     warning: params.has('warning'),
+    request: params.get('request'),
     recap: params.has('recap'),
     workspace: workspaceViews.includes(workspace) ? workspace : '',
     at: Number.isFinite(at) && at > 0 ? at : null,
@@ -401,11 +403,11 @@ function App() {
   const subagents = session?.agents.filter((item) => item.id !== 'claude') || [];
   const active = session?.agents.filter((item) => item.status === 'active').length || 0;
   const done = subagents.filter((item) => item.status === 'done').length;
-  const choose = (id, { agent = null, message = null, library = false, warning = false, workspace = '', at = null, recap = false } = {}) => {
+  const choose = (id, { agent = null, message = null, library = false, warning = false, workspace = '', at = null, recap = false, request = null } = {}) => {
     if (chosen === id && target.agent === agent && target.message === message && target.library === library && target.warning === warning &&
-      target.workspace === workspace && target.at === at && target.recap === recap) return;
+      target.workspace === workspace && target.at === at && target.recap === recap && target.request === request) return;
     const url = new URL(window.location.href);
-    for (const key of ['demo', 'session', 'agent', 'message', 'library', 'warning', 'workspace', 'at', 'recap']) url.searchParams.delete(key);
+    for (const key of ['demo', 'session', 'agent', 'message', 'library', 'warning', 'workspace', 'at', 'recap', 'request']) url.searchParams.delete(key);
     if (id === 'demo') url.searchParams.set('demo', '1');
     else if (id) url.searchParams.set('session', id);
     if (agent) url.searchParams.set('agent', agent);
@@ -415,8 +417,9 @@ function App() {
     if (workspace) url.searchParams.set('workspace', workspace);
     if (at !== null) url.searchParams.set('at', at);
     if (recap) url.searchParams.set('recap', '1');
+    if (request) url.searchParams.set('request', request);
     window.history.pushState(null, '', url);
-    applyRoute({ id, agent, message, library, warning, workspace, at, recap });
+    applyRoute({ id, agent, message, library, warning, workspace, at, recap, request });
   };
   const changeSource = (next) => {
     live.resetForSource(next);
@@ -457,6 +460,12 @@ function App() {
     setTarget({ ...target, message, at: null });
   };
   const showWorkspace = (view) => choose('', { workspace: view });
+  const closeRequest = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('request');
+    window.history.replaceState(null, '', url);
+    setTarget({ ...target, request: null });
+  };
   const closeRecap = () => {
     setRecap(false);
     if (!target.recap) return;
@@ -561,6 +570,12 @@ function App() {
           </div>
         </div>
         {live.error && !demo && !replaying && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
+        {!replaying && liveSession?.requests?.length > 0 && <div className="workspace-tools-nav" aria-label="Đang chờ bạn">
+          {liveSession.requests.map((request) => <button type="button" key={request.id} className="button secondary"
+            onClick={() => choose(chosen, { agent: request.agentId, request: request.id, warning: true })}>
+            <CircleAlert size={14} />{request.label} · {request.agentName}
+          </button>)}
+        </div>}
         {replaying && <ReplayControls replay={replay} close={closeReplay} />}
         {recap && liveSession && <SessionRecap session={liveSession} recording={demo ? demoRecording : null} close={closeRecap} open={choose} />}
         {session ? <>
@@ -640,6 +655,8 @@ function App() {
     </div>
     {source && <SourceDialog close={() => setSource(false)} demoOnly={live.demoOnly} demo={demo} choose={choose}
       currentSource={live.source} onChanged={changeSource} />}
+    {chosen && target.request && <WaitingRequest key={target.request} id={target.request} demo={demo}
+      close={closeRequest} changed={() => setRefresh((value) => value + 1)} />}
   </div>;
 }
 

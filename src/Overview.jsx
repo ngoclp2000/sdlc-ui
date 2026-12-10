@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import {
-  Activity, ArrowRight, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Clock3, Folder, Layers,
+  Activity, ArrowRight, BellRing, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Clock3, Folder, Layers,
   MessagesSquare, Pin, PinOff, Play, RefreshCw, Search, Terminal, TriangleAlert,
 } from 'lucide-react';
 import { prioritizeSessions } from './attention';
 import { SourcePath } from './SourceDialog.jsx';
 import { agentUsageWarnings, usageAttentionNotices } from '../server/usage-alerts.mjs';
+import { demoQuestion } from './demo-interaction';
 
 const pageSize = 10;
 const recentWindow = 15 * 60 * 1_000;
@@ -44,10 +45,12 @@ const noticeTypes = {
   reply: { icon: MessagesSquare, label: 'Phản hồi mới' },
   context: { icon: TriangleAlert },
   tokens: { icon: TriangleAlert },
+  waiting: { icon: BellRing },
 };
 
 function noticeTarget(notice) {
   if (!notice) return undefined;
+  if (notice.requestId) return { agent: notice.agentId, request: notice.requestId, warning: true };
   return notice.messageId ? { message: notice.messageId } : { agent: notice.agentId, warning: notice.kind === 'context' || notice.kind === 'tokens' };
 }
 
@@ -79,7 +82,7 @@ function AttentionPanel({ rows, open, toggle }) {
         {notices.length > 0 && <div className="attention-notices">
           {notices.map((notice) => {
             const { icon: Icon, label = notice.label } = noticeTypes[notice.kind];
-            return <button type="button" className={'attention-notice ' + notice.kind} key={notice.kind}
+            return <button type="button" className={'attention-notice ' + notice.kind} key={notice.requestId || notice.kind}
               title={notice.detail || label}
               onClick={() => open(session.id, noticeTarget(notice))}>
               <Icon size={14} /><span>{label} · {notice.agentName}{notice.count > 1 && ` (+${notice.count - 1})`}</span>
@@ -109,11 +112,13 @@ export default function Overview({ catalog, demo, demoUsage, warningSettings, op
   const needle = searchable(query);
   const demoReply = demo.messages.findLast((message) => message.role === 'assistant');
   const demoDone = demo.agents.find((agent) => agent.status === 'done');
+  const question = catalog.demoOnly ? demoQuestion() : null;
   const demoNotices = [
     demoReply && { kind: 'reply', time: demoReply.time, messageId: demoReply.id, agentName: 'Claude', detail: demoReply.text },
     demoDone && { kind: 'done', time: demoDone.lastAt, agentId: demoDone.id, agentName: demoDone.name, detail: demoDone.description },
     ...usageAttentionNotices(agentUsageWarnings(demoUsage, warningSettings), new Map(demo.agents.map((agent) => [agent.id, agent.name])), 0),
   ].filter(Boolean).sort((a, b) => b.time - a.time);
+  if (question?.state === 'waiting') demoNotices.unshift(question);
   const rows = prioritizeSessions(catalog.demoOnly ? [{ ...demo, attention: demoNotices }] : sessions, preferences);
   const attention = rows.filter((row) => row.pinned || row.notices.length);
   const results = rows.filter(({ session: item }) =>
@@ -133,6 +138,9 @@ export default function Overview({ catalog, demo, demoUsage, warningSettings, op
         <p>Theo dõi các session Claude Code trên máy này.</p>
       </div>
       <div className="heading-actions">
+        {window.orbitClaude && !catalog.interactionSetup?.enabled && <button type="button" className="button secondary" onClick={openSource}>
+          <BellRing size={15} />Thiết lập Đang chờ bạn
+        </button>}
         {window.orbitOverlay && <button type="button" className="button secondary" onClick={() => {
           setOverlayError('');
           void window.orbitOverlay.show().then((result) => { if (result?.error) setOverlayError(result.error); })

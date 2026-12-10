@@ -6,7 +6,7 @@ import { createSessionStore } from '../server/sessions.mjs';
 import { customClaudeSource, defaultClaudeSource, verifyClaudeSource } from '../server/source.mjs';
 import { writeCatalogSetting } from '../server/catalog.mjs';
 
-export async function createSourceSettings(profile, fallback = defaultClaudeSource()) {
+export async function createSourceSettings(profile, fallback = defaultClaudeSource(), interactions) {
   const file = join(profile, 'claude-source.json');
   let active = fallback;
   try {
@@ -16,7 +16,8 @@ export async function createSourceSettings(profile, fallback = defaultClaudeSour
     if (error.code && error.code !== 'ENOENT') console.error('Orbit source settings:', error.code);
   }
   let store = createSessionStore(active.configDir);
-  let api = createSessionApi({ source: active, store });
+  await interactions?.useSource(active.configDir);
+  let api = createSessionApi({ source: active, store, interactions });
   let queue = Promise.resolve();
 
   function enqueue(action) {
@@ -41,7 +42,8 @@ export async function createSourceSettings(profile, fallback = defaultClaudeSour
       }
       active = next;
       store = createSessionStore(active.configDir);
-      api = createSessionApi({ source: active, store });
+      await interactions?.useSource(active.configDir);
+      api = createSessionApi({ source: active, store, interactions });
       return active;
     });
   }
@@ -57,6 +59,9 @@ export async function createSourceSettings(profile, fallback = defaultClaudeSour
         if (expectedFolder !== active.configDir) throw new Error('Nguồn Claude Code đã đổi. Hãy tải lại Skills & Tools.');
         await writeCatalogSetting(active.configDir, change);
       });
+    },
+    configureInteractions(expectedFolder, enabled) {
+      return enqueue(() => interactions?.configure(expectedFolder, enabled));
     },
   };
 }

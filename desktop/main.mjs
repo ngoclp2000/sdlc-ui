@@ -9,6 +9,8 @@ import { createInbox } from './inbox.mjs';
 import { createUpdater } from './updates.mjs';
 import { createOverlay } from './overlay.mjs';
 import { parseOverlayPin } from '../server/overlay-feed.mjs';
+import { createClaudeInteractions } from '../server/claude-interactions.mjs';
+import { uuid } from '../server/interaction-protocol.mjs';
 
 const scheme = 'orbit';
 const appHost = 'app';
@@ -66,7 +68,7 @@ function startProtocol(sourceSettings) {
   });
 }
 
-function registerControls(settings, notifications, inbox, updater, overlay) {
+function registerControls(settings, notifications, inbox, updater, overlay, interactions) {
   const handle = (name, action) => ipcMain.handle(name, async (event, value) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const frame = event.senderFrame;
@@ -102,6 +104,12 @@ function registerControls(settings, notifications, inbox, updater, overlay) {
   handle('orbit-catalog:save', async (_window, request) => {
     await settings.configure(request?.folder, request?.change);
     return { ok: true };
+  });
+  handle('orbit-claude:setup', () => interactions?.setup() || { ready: false, enabled: false, error: 'Không khởi tạo được kết nối Claude Code.' });
+  handle('orbit-claude:configure', (_window, value) => settings.configureInteractions(value?.folder, value?.enabled));
+  handle('orbit-claude:respond', (_window, value) => {
+    if (!interactions || typeof value?.id !== 'string' || !uuid.test(value.id)) throw new Error('Yêu cầu không hợp lệ.');
+    return interactions.respond(value.id, value.action);
   });
   handle('orbit-notifications:configure', async (_window, value) => {
     await notifications.configure(value);
@@ -154,6 +162,7 @@ function registerControls(settings, notifications, inbox, updater, overlay) {
         url.searchParams.set('agent', pin.agentId);
         url.searchParams.set('warning', '1');
       }
+      if (typeof target.requestId === 'string' && uuid.test(target.requestId)) url.searchParams.set('request', target.requestId);
     }
     revealWindow(url.href);
   });
@@ -344,7 +353,11 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
       callback(permission === 'clipboard-sanitized-write');
     });
     const profile = app.getPath('userData');
-    const sourceSettings = await createSourceSettings(profile);
+    const interactions = await createClaudeInteractions(profile).catch((error) => {
+      console.error('Orbit Claude hooks:', error.code || error.message);
+      return null;
+    });
+    const sourceSettings = await createSourceSettings(profile, undefined, interactions);
     const overlay = await createOverlay({ profile, url: entryUrl + '?overlay=1', preload: join(app.getAppPath(), 'desktop', 'preload.cjs') });
     const inbox = await createInbox(profile);
     const updater = createUpdater({ profile, version: app.getVersion(), platform: process.platform, arch: process.arch,
@@ -375,12 +388,13 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
     app.once('before-quit', () => {
       quitting = true;
       overlay.dispose();
+      interactions?.close();
       notifications.stop();
       closeNotifications();
       tray?.destroy();
     });
     startProtocol(sourceSettings);
-    registerControls(sourceSettings, notifications, inbox, updater, overlay);
+    registerControls(sourceSettings, notifications, inbox, updater, overlay, interactions);
     try {
       tray = createTray();
     } catch (error) {

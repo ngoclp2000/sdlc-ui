@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Maximize2, Minus, MousePointer2, Pin, PinOff, Radio, X } from 'lucide-react';
+import { ArrowUpRight, BellRing, Maximize2, Minus, MousePointer2, Pin, PinOff, Radio, X } from 'lucide-react';
 import { getJson } from './api';
 import { advanceDemo, createDemo, demoLength, statusLabels } from './model';
 import { overlayFeed } from '../server/overlay-feed.mjs';
 import { drawEmployee } from './pixel-person';
 import { OfficeMotionControl, useOfficeMotion } from './OfficeMotion.jsx';
+import { demoQuestion } from './demo-interaction';
 import { officeActivityDetail, workspaceActivity, zones } from './workspace';
 import './floating-office.css';
 
@@ -17,7 +18,8 @@ function demoSnapshot(size, step, pin) {
   const now = Date.now();
   for (let index = 0; index < step; index++) demo = advanceDemo(demo, index, now + index);
   const agents = demo.agents.map((agent, colorIndex) => ({ ...agent, sessionId: 'demo', project: demo.project, sessionTitle: demo.title, colorIndex }));
-  return { demoOnly: true, ...overlayFeed(agents, pin) };
+  const question = demoQuestion();
+  return { demoOnly: true, ...overlayFeed(agents, pin), requests: question.state === 'waiting' ? [question] : [] };
 }
 
 function useFloatingFeed(pin) {
@@ -136,10 +138,11 @@ export default function FloatingOffice() {
   const [pointed, setPointed] = useState('');
   const [actionError, setActionError] = useState('');
   const [pinMenu, setPinMenu] = useState(false);
+  const [waitingMenu, setWaitingMenu] = useState(false);
   const pinButton = useRef(null);
   const pinMenuId = 'orbit-overlay-pins';
   const motion = useOfficeMotion();
-  const { agents, active, sessions, additional, pinLabel } = data || empty;
+  const { agents, active, sessions, additional, pinLabel, requests = [] } = data || empty;
   const staff = agents.map((agent) => ({ ...agent, work: workspaceActivity(agent) }));
   const selected = staff.find((agent) => agentKey(agent) === pointed) || staff[0];
 
@@ -150,7 +153,7 @@ export default function FloatingOffice() {
     const unsubscribe = bridge.subscribe((state) => {
       received = true;
       setPreferences(state);
-      if (state.clickThrough) setPinMenu(false);
+      if (state.clickThrough) { setPinMenu(false); setWaitingMenu(false); }
     });
     void bridge.state().then((result) => { if (current && !received && !result.error) setPreferences(result); })
       .catch((problem) => { if (current) setActionError(problem.message); });
@@ -177,10 +180,12 @@ export default function FloatingOffice() {
     closePinMenu();
   }
 
-  function open(agent = null) {
-    if (bridge) return invoke(bridge.open(agent && { sessionId: agent.sessionId, agentId: agent.id }));
-    const params = agent ? '?' + new URLSearchParams({ ...(agent.sessionId === 'demo' ? { demo: '1' } : { session: agent.sessionId }),
-      agent: agent.id, warning: '1' }) : '';
+  function open(agent = null, request = null) {
+    const target = request ? { sessionId: request.sessionId, agentId: request.agentId, requestId: request.id } :
+      agent && { sessionId: agent.sessionId, agentId: agent.id };
+    if (bridge) return invoke(bridge.open(target));
+    const params = target ? '?' + new URLSearchParams({ ...(target.sessionId === 'demo' ? { demo: '1' } : { session: target.sessionId }),
+      agent: target.agentId, warning: '1', ...(target.requestId && { request: target.requestId }) }) : '';
     location.href = '/' + params;
   }
 
@@ -189,13 +194,22 @@ export default function FloatingOffice() {
     if (bridge) void invoke(bridge.resize(!compact));
   }
 
+  function showWaiting() {
+    if (requests.length === 1) { void open(null, requests[0]); return; }
+    if (compact) changeSize();
+    setPinMenu(false);
+    setWaitingMenu(!waitingMenu);
+  }
+
   const status = error ? 'Mất kết nối' : !data ? 'Đang đọc session' : active ? format.format(active) + ' agent hoạt động' : 'Văn phòng đang nghỉ';
   const pinnedName = pinLabel ? (pin?.agentId ? 'Đã ghim agent · ' : 'Đã ghim session · ') + pinLabel : 'Không tìm thấy mục đã ghim';
   return <main className={'floating-surface' + (compact ? ' is-compact' : '') + (clickThrough ? ' is-pass-through' : '')} aria-label="Văn phòng nổi Orbit">
     <header className="floating-header">
       <span className="floating-mark"><Radio size={14} /></span>
       <div className="floating-title">
-        <strong>{compact ? (clickThrough ? 'Đang bấm xuyên' : status) : 'Văn phòng nổi'}</strong>
+        <strong>{compact && requests.length && !clickThrough ? <button className="floating-waiting compact-waiting" type="button" onClick={showWaiting}>
+          <BellRing size={12} />Đang chờ bạn · {requests.length}
+        </button> : compact ? (requests.length ? 'Có yêu cầu đang chờ' : clickThrough ? 'Đang bấm xuyên' : status) : 'Văn phòng nổi'}</strong>
         {!compact && <small className={clickThrough ? 'floating-mouse-status' : ''}>
           <i className={active && !error ? 'working' : ''} /><span>{clickThrough ? 'Đang bấm xuyên' : status}</span>
         </small>}
@@ -227,7 +241,11 @@ export default function FloatingOffice() {
         })}
       </div>
       <div className="floating-activity">
-        {error || actionError ? <strong role="status">{actionError || error}</strong> : selected ? <>
+        {error || actionError ? <strong role="status">{actionError || error}</strong> : requests.length > 0 ?
+          <button type="button" className="floating-waiting" onClick={showWaiting} aria-expanded={requests.length > 1 ? waitingMenu : undefined}
+            title={requests[0].detail}><BellRing size={14} /><strong>Đang chờ bạn</strong>
+            <span>{requests.length === 1 ? requests[0].label + ' · ' + requests[0].agentName : format.format(requests.length) + ' yêu cầu'}</span>
+          </button> : selected ? <>
           <strong style={{ '--task-color': zones[selected.work.zone].color }}>{selected.work.label || statusLabels[selected.status]}</strong>
           <span title={selected.work.detail}>{officeActivityDetail(selected) || selected.project}</span>
         </> : <span>{data ? 'Tác vụ mới sẽ hiện khi Claude Code ghi log.' : 'Đang kết nối với Claude Code…'}</span>}
@@ -236,13 +254,21 @@ export default function FloatingOffice() {
         <span title={pin ? pinnedName : undefined}>{pin ? pinnedName : <>{additional > 0 ? '+' + format.format(additional) + ' agent khác · ' : ''}
           {format.format(sessions)} session{data?.demoOnly ? ' · Demo' : ''}</>}</span>
         <div>
-          <button type="button" ref={pinButton} aria-expanded={pinMenu && !clickThrough} aria-controls={pinMenuId} onClick={() => setPinMenu(!pinMenu)}>
+          <button type="button" ref={pinButton} aria-expanded={pinMenu && !clickThrough} aria-controls={pinMenuId} onClick={() => { setWaitingMenu(false); setPinMenu(!pinMenu); }}>
             <Pin size={13} /> Ghim
           </button>
           <button type="button" onClick={() => open()}>Tổng quan <ArrowUpRight size={13} /></button>
         </div>
       </footer>
       {pinMenu && !clickThrough && <div id={pinMenuId}><PinChoices agents={staff} pin={pin} choose={choosePin} close={closePinMenu} /></div>}
+      {waitingMenu && !clickThrough && requests.length > 1 && <section className="floating-pin-menu" aria-label="Các yêu cầu đang chờ"
+        onKeyDown={(event) => { if (event.key === 'Escape') setWaitingMenu(false); }}>
+        <header><strong>Đang chờ bạn</strong></header>
+        {requests.map((request) => <button key={request.id} type="button" title={request.detail}
+          onClick={() => { setWaitingMenu(false); void open(null, request); }}>
+          <BellRing size={12} /><span>{request.label} · {request.agentName}</span><small>{request.project}</small>
+        </button>)}
+      </section>}
     </>}
   </main>;
 }
