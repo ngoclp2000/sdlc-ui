@@ -25,13 +25,14 @@ async function commandFor(workspace, configDir) {
   return { executable, base: [], cwd: workspace.root, config: windows && typeof configDir === 'string' && /^\\\\wsl/i.test(configDir) ? '' : configDir };
 }
 
-export async function runClaude({ workspace, configDir, prompt, skill, sessionId, resume, signal }) {
+export async function runClaude({ workspace, configDir, prompt, skill, sessionId, resume, forkFrom, signal }) {
   const { executable, base, cwd, config } = await commandFor(workspace, configDir);
   const env = { ...process.env };
   if (config) env.CLAUDE_CONFIG_DIR = config;
   else delete env.CLAUDE_CONFIG_DIR;
   const args = [...base, '--print', '--output-format', 'json', '--permission-mode', 'default',
     resume ? '--resume' : '--session-id', sessionId];
+  if (forkFrom) args.push('--resume', forkFrom, '--fork-session');
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { cwd, env, signal, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let output = '';

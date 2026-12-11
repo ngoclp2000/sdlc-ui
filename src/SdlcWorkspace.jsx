@@ -111,12 +111,15 @@ function RunHistory({ runs, focusedRun, report, stop }) {
   if (!runs.length) return <p className="sdlc-empty">Chưa có lần chạy cho work item này.</p>;
   return <div className="sdlc-runs">{runs.map((run, index) => <details key={run.id}
     open={found ? run.id === focusedRun : index === 0} data-focused={run.id === focusedRun || undefined}>
-    <summary ref={run.id === focusedRun ? target : null}><ChevronRight size={14} /><span><strong>{run.flow.name}</strong><small>{formatTime(run.createdAt)} · {run.source === 'manual' ? 'Chạy thủ công' : 'Theo lịch'}</small></span>
+    <summary ref={run.id === focusedRun ? target : null}><ChevronRight size={14} /><span><strong>{run.flow.name}</strong>
+      <small>{formatTime(run.createdAt)} · {run.retry ? (run.retry.mode === 'step' ? 'Chạy lại từ bước ' + (run.retry.from + 1) : 'Chạy lại cả luồng') :
+        run.source === 'manual' ? 'Chạy thủ công' : 'Theo lịch'}</small></span>
       <span className="sdlc-run-status" data-status={run.status}>{runLabels[run.status]}</span></summary>
     <div className="sdlc-run-body">
       {run.error && <pre>{run.error}</pre>}
       {run.steps.map((step, number) => <div key={number} className="sdlc-run-step">
-        <div><strong>{number + 1}. {step.name}</strong><span className="sdlc-run-status" data-status={step.status}>{runLabels[step.status]}</span></div>
+        <div><strong>{number + 1}. {step.name}</strong><span className="sdlc-run-status" data-status={step.status}>
+          {step.reused ? 'Dùng lại kết quả' : runLabels[step.status]}</span></div>
         <small>{step.skill ? '/' + step.skill + ' · ' : ''}{step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}{step.sessionId && ' · ' + step.sessionId}</small>
         {step.result && <details open={run.id === focusedRun && step.status === 'failed'}><summary>Kết quả của bước</summary><pre>{step.result}</pre></details>}
         {step.nextAction && <p>Việc tiếp theo · {step.nextAction}</p>}
@@ -298,7 +301,11 @@ export default function SdlcWorkspace() {
         <button type="button" aria-pressed={screen === 'checkout'} disabled={busy} onClick={() => setScreen('checkout')}><Folder size={15} /> Work items</button>
       </div>
       <div hidden={screen !== 'overview'}><SdlcOverview workspaces={state.workspaces} overview={state.overview}
-        open={openActivity} busy={busy} /></div>
+        open={openActivity} busy={busy} retry={(row, mode) => request(async () => {
+          await call('retry', { runId: row.id, mode });
+          await refreshState();
+          setMessage('Đã xếp hàng chạy lại #' + workItemParts(row.item).id + '.');
+        })} /></div>
     </> : <section className="panel sdlc-start"><FolderOpen size={28} /><h2>{ready ? 'Chọn thư mục checkout' : 'Đang mở hồ sơ SDLC…'}</h2>
       {ready && <p>Chọn thư mục gốc chứa .specify để đọc spec, testcase và báo cáo đang có trên máy.</p>}</section>}
     {entry && screen === 'checkout' &&

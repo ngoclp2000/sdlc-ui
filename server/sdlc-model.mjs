@@ -46,6 +46,8 @@ export function checkoutOverview(runs, jobs) {
   const active = [];
   const issues = [];
   const decided = new Set();
+  const keyOf = ({ workspace, item, flow }) => JSON.stringify([workspace, item, flow.id || flow.name]);
+  const pending = new Set(runs.filter(({ status }) => status === 'running' || status === 'queued').map(keyOf));
   // The run history is newest first. A successful retry resolves the same flow's older failure.
   for (const { id, workspace, item, flow, status, createdAt, start, end, steps } of runs) {
     const row = { id, workspace, item, flowName: flow.name, status, at: end ?? start ?? createdAt,
@@ -55,10 +57,14 @@ export function checkoutOverview(runs, jobs) {
       continue;
     }
     if (!['passed', 'failed', 'interrupted'].includes(status)) continue;
-    const key = JSON.stringify([workspace, item, flow.id || flow.name]);
+    const key = keyOf({ workspace, item, flow });
     if (decided.has(key)) continue;
     decided.add(key);
-    if (status !== 'passed') issues.push(row);
+    if (status !== 'passed') {
+      const failedStep = steps.findIndex((step) => step.status === 'failed' || step.status === 'interrupted');
+      issues.push({ ...row, retryPending: pending.has(key),
+        retryStep: failedStep >= 0 && flow.steps[failedStep] ? { index: failedStep, name: flow.steps[failedStep].name } : null });
+    }
   }
   const upcoming = jobs.filter((job) => job.enabled && Number.isFinite(job.nextAt))
     .map(({ id, workspace, item, flow, nextAt, zone, frequency }) =>

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Activity, CalendarClock, ChevronRight, CircleAlert, Folder, Search } from 'lucide-react';
+import { Activity, CalendarClock, ChevronRight, CircleAlert, Folder, RotateCcw, Search } from 'lucide-react';
 import { runLabels, workItemParts } from '../server/sdlc-model.mjs';
 
 const columns = [
@@ -31,7 +31,21 @@ function OverviewRow({ row, checkout, showPath, scheduled, open, busy }) {
   </button>;
 }
 
-function OverviewColumn({ column, rows, checkouts, duplicate, filtered, open, busy }) {
+function RetryControls({ row, retry, busy }) {
+  if (row.retryPending) return <p className="sdlc-retry-pending">Đã có lần chạy đang chờ hoặc đang thực hiện.</p>;
+  const step = row.retryStep;
+  return <details className="sdlc-retry">
+    <summary><RotateCcw size={13} /> Chạy lại</summary>
+    <div>
+      {step ? <button type="button" className="button secondary" disabled={busy} onClick={() => retry(row, 'step')}>
+        Từ bước {step.index + 1} · {step.name}
+      </button> : <p>Lỗi xảy ra ngoài một bước cụ thể.</p>}
+      <button type="button" className="button secondary" disabled={busy} onClick={() => retry(row, 'full')}>Chạy lại cả luồng</button>
+    </div>
+  </details>;
+}
+
+function OverviewColumn({ column, rows, checkouts, duplicate, filtered, open, retry, busy }) {
   const [expanded, setExpanded] = useState(false);
   const { icon: Icon, key, label, empty } = column;
   return <section className="panel sdlc-overview-column" data-queue={key} aria-label={label}>
@@ -40,15 +54,17 @@ function OverviewColumn({ column, rows, checkouts, duplicate, filtered, open, bu
     </div>
     {!!rows.length ? <ul className="sdlc-overview-list">{(expanded ? rows : rows.slice(0, limit)).map((row) => {
       const checkout = checkouts.get(row.workspace);
-      return <li key={row.id}><OverviewRow row={row} checkout={checkout} showPath={duplicate.has(checkout.name)}
-        scheduled={key === 'upcoming'} open={open} busy={busy} /></li>;
+      return <li key={row.id} className={key === 'issues' ? 'sdlc-overview-issue' : undefined}>
+        <OverviewRow row={row} checkout={checkout} showPath={duplicate.has(checkout.name)} scheduled={key === 'upcoming'} open={open} busy={busy} />
+        {key === 'issues' && <RetryControls row={row} retry={retry} busy={busy} />}
+      </li>;
     })}</ul> : <p className="sdlc-overview-empty">{filtered ? 'Không có mục khớp bộ lọc.' : empty}</p>}
     {rows.length > limit && <button type="button" className="sdlc-overview-more" aria-expanded={expanded}
       onClick={() => setExpanded(!expanded)}>{expanded ? 'Thu gọn' : `Xem thêm ${rows.length - limit} mục`}</button>}
   </section>;
 }
 
-export default function SdlcOverview({ workspaces, overview, open, busy }) {
+export default function SdlcOverview({ workspaces, overview, open, retry, busy }) {
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState('');
   const checkouts = new Map(workspaces.map((row) => [row.id, row]));
@@ -82,7 +98,7 @@ export default function SdlcOverview({ workspaces, overview, open, busy }) {
     </div>
     <div className="sdlc-overview-grid">
       {columns.map((column) => <OverviewColumn key={column.key} column={column}
-        rows={overview[column.key].filter(matches)} filtered={Boolean(search || scope)} checkouts={checkouts} duplicate={duplicate} open={open} busy={busy} />)}
+        rows={overview[column.key].filter(matches)} filtered={Boolean(search || scope)} checkouts={checkouts} duplicate={duplicate} open={open} retry={retry} busy={busy} />)}
     </div>
   </section>;
 }

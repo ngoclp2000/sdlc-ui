@@ -146,3 +146,61 @@ test('the overview shows activity from every checkout even when the work item ke
   assert.deepEqual(second.overview, first.overview);
   assert.ok(second.runs.every(({ workspace }) => workspace === 'second'));
 });
+
+test('retries a failed work item in its own checkout with the saved flow, using a separate report and session', async (t) => {
+  const { temporary, root, profile } = await fixture(t);
+  const calls = [];
+  const service = await createSdlcService(profile, { runner: async (request) => {
+    calls.push(request);
+    if ([2, 4].includes(calls.length)) throw new Error('Fixture step failed');
+    return { text: 'Kết quả ' + calls.length, sessionId: request.sessionId };
+  } });
+  t.after(service.close);
+  const first = await service.configure(root);
+  const flow = await service.save({ name: 'Rà soát', steps: [
+    { ...defaultStep, handoff: 'Đối chiếu {{result}}' },
+    { ...defaultStep, name: 'Kiểm thử', history: 'keep', output: 'tests.md', prompt: 'Đọc {{previousResult}}' },
+    { ...defaultStep, name: 'Tổng hợp', history: 'keep', output: 'summary.md' },
+  ] });
+  await service.run({ flowId: flow.id, item: key });
+  const original = await finished(service);
+  assert.equal(original.status, 'failed');
+  assert.deepEqual(service.state().overview.issues[0].retryStep, { index: 1, name: 'Kiểm thử' });
+  await service.save({ ...flow, name: 'Đã thay cấu hình', steps: [defaultStep] });
+  const secondPath = path.join(temporary, 'checkout thứ hai');
+  await mkdir(path.join(secondPath, '.specify/specs', key), { recursive: true });
+  const second = await service.configure(secondPath);
+
+  const attempts = await Promise.allSettled([
+    service.retry({ runId: original.id, mode: 'step' }),
+    service.retry({ runId: original.id, mode: 'step' }),
+  ]);
+  assert.equal(attempts.filter(({ status }) => status === 'fulfilled').length, 1);
+  assert.equal(service.state().active, second.active);
+  assert.deepEqual(service.state().runs, []);
+  await service.select(first.active);
+  const partial = await finished(service);
+  assert.deepEqual(partial.retry, { of: original.id, mode: 'step', from: 1 });
+  assert.equal(partial.status, 'failed');
+  assert.deepEqual(partial.steps.map(({ status }) => status), ['passed', 'passed', 'failed']);
+  assert.equal(partial.steps[0].reused, true);
+  assert.equal(calls[2].forkFrom, original.steps[0].sessionId);
+  assert.notEqual(calls[2].sessionId, original.steps[0].sessionId);
+  assert.match(calls[2].prompt, /Đọc Kết quả 1[\s\S]*Đối chiếu Kết quả 1/);
+  assert.equal(calls[3].sessionId, calls[2].sessionId);
+  assert.equal(calls[3].resume, true);
+  assert.notEqual(partial.steps[0].reportFile, original.steps[0].reportFile);
+  assert.match(await readFile(path.join(root, partial.steps[0].reportFile), 'utf8'), /Kết quả 1/);
+  assert.match(await readFile(path.join(root, original.steps[0].reportFile), 'utf8'), /Kết quả 1/);
+
+  await service.retry({ runId: partial.id, mode: 'full' });
+  const full = await finished(service);
+  assert.equal(full.flow.name, 'Rà soát');
+  assert.equal(full.status, 'passed');
+  assert.equal(full.steps.length, 3);
+  assert.ok(full.steps.every((step) => !step.reused));
+  assert.notEqual(calls[4].sessionId, calls[0].sessionId);
+  assert.equal(calls[4].resume, false);
+  assert.deepEqual(service.state().overview.issues, []);
+  await assert.rejects(service.retry({ runId: partial.id, mode: 'full' }), /kết quả mới hơn/);
+});

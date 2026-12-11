@@ -53,7 +53,8 @@ let data = {
       ] },
     { id: 'failed-checks', workspace: 'demo-release', item: items[0].key, flow: checks, status: 'failed',
       createdAt: now - 3_000_000, end: now - 2_520_000, source: 'manual', steps: [
-        { ...initial.steps[1], name: 'Chạy kiểm thử xuất bản', status: 'failed', result: 'TC-03 không chuyển sang trạng thái Đang duyệt.' },
+        { ...checks.steps[0], status: 'passed', result: 'Đã rà soát spec.' },
+        { ...checks.steps[1], status: 'failed', result: 'TC-03 không chuyển sang trạng thái Đang duyệt.' },
       ] },
   ],
 };
@@ -66,6 +67,19 @@ function state(item) {
     runs: data.runs.filter((row) => row.workspace === data.active && (!item || row.item === item)),
     otherSchedules: data.jobs.filter((row) => row.workspace !== data.active && row.enabled).length,
     overview: checkoutOverview(data.runs, data.jobs) });
+}
+
+function simulate(record, previous = [], retry) {
+  const run = { ...record, retry, status: 'running', createdAt: Date.now(), source: 'manual', steps: previous };
+  data.runs.unshift(run);
+  setTimeout(() => {
+    if (run.status !== 'running') return;
+    run.steps = [...previous, ...run.flow.steps.slice(previous.length)
+      .map((step) => ({ ...step, status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.' }))];
+    run.end = Date.now();
+    run.status = 'passed';
+  }, 1200);
+  return { id: run.id };
 }
 
 function artifacts(key) {
@@ -99,21 +113,21 @@ export async function demoSdlc(action, payload) {
     data.flows = [...data.flows.filter((row) => row.id !== flow.id), flow];
     return flow;
   }
+  if (action === 'retry') {
+    const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload.runId);
+    if (!issue || issue.retryPending) return { error: 'Luồng đã có lần chạy mới.' };
+    const original = data.runs.find(({ id }) => id === issue.id);
+    const { workspace, item, flow } = original;
+    const from = payload.mode === 'step' ? issue.retryStep.index : 0;
+    return simulate({ id: crypto.randomUUID(), workspace, item, flow },
+      original.steps.slice(0, from).map((step) => ({ ...step, reused: true })), { of: issue.id, mode: payload.mode, from });
+  }
   if (action === 'run' || action === 'schedule') {
     const flow = data.flows.find((row) => row.id === payload.flowId);
     const record = { id: crypto.randomUUID(), workspace: data.active, item: payload.item, flow };
     if (action === 'schedule') {
       data.jobs.unshift({ ...record, enabled: true, nextAt: payload.schedule.at, frequency: payload.schedule.frequency, zone: payload.schedule.zone });
-    } else {
-      const run = { ...record, status: 'running', createdAt: Date.now(), source: 'manual', steps: [] };
-      data.runs.unshift(run);
-      setTimeout(() => {
-        if (run.status !== 'running') return;
-        run.steps = flow.steps.map((step) => ({ ...step, status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.' }));
-        run.end = Date.now();
-        run.status = 'passed';
-      }, 1200);
-    }
+    } else return simulate(record);
     return { id: record.id };
   }
   if (action === 'removeSchedule') data.jobs = data.jobs.filter((entry) => entry.id !== payload);
