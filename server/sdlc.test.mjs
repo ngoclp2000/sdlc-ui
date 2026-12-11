@@ -12,7 +12,17 @@ import { listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from '
 const key = 'QLTruyenThong/RC5/1301382';
 async function fixture(t) {
   const temporary = await mkdtemp(path.join(tmpdir(), 'orbit-sdlc-'));
-  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const services = [];
+  t.after(async () => {
+    try { await Promise.all(services.map((service) => service.close())); }
+    finally { await rm(temporary, { recursive: true, force: true }); }
+  });
+  const profile = path.join(temporary, 'profile');
+  async function openService(options) {
+    const service = await createSdlcService(profile, options);
+    services.push(service);
+    return service;
+  }
   const root = path.join(temporary, 'checkout');
   const items = path.join(root, '.specify', 'specs', key);
   const testData = path.join(root, '.specify', 'tests', 'testdata', 'QLTruyenThong', 'RC5');
@@ -26,7 +36,7 @@ async function fixture(t) {
     suites: [{ title: 'Xuất bản', specs: [{ title: 'Phân quyền', tests: [{ status: 'unexpected',
       results: [{ error: { message: 'Denied' } }] }] }] }],
   }));
-  return { temporary, profile: path.join(temporary, 'profile'), root, items };
+  return { temporary, profile, root, items, openService };
 }
 
 async function finished(service, matches = () => true) {
@@ -62,13 +72,12 @@ test('maps spec and test data by work item and parses the Playwright result with
 });
 
 test('runs custom skills and preserves or clears Claude history between steps; expands report and next action', async (t) => {
-  const { root, profile } = await fixture(t);
+  const { root, openService } = await fixture(t);
   const calls = [];
-  const service = await createSdlcService(profile, { runner: async (request) => {
+  const service = await openService({ runner: async (request) => {
     calls.push(request);
     return { text: 'Kết quả ' + calls.length, sessionId: request.sessionId };
   } });
-  t.after(service.close);
   await service.configure(root);
   const flow = await service.save({ name: 'Rà soát', steps: [
     { ...defaultStep, skill: 'speckit.plan', handoff: 'Kiểm tra {{result}} cho #{{workItem}}' },
@@ -88,7 +97,7 @@ test('runs custom skills and preserves or clears Claude history between steps; e
 });
 
 test('schedules run once, persist a snapshot, and apply the failure transition', async (t) => {
-  const { root, profile } = await fixture(t);
+  const { root, openService } = await fixture(t);
   let now = Date.parse('2026-12-11T03:00:00Z');
   let calls = 0;
   const options = { clock: () => now, runner: async (request) => {
@@ -96,8 +105,7 @@ test('schedules run once, persist a snapshot, and apply the failure transition',
     if (calls === 1) throw new Error('Test failed');
     return { text: 'Follow-up', sessionId: request.sessionId };
   } };
-  let service = await createSdlcService(profile, options);
-  t.after(() => service.close());
+  let service = await openService(options);
   await service.configure(root);
   const flow = await service.save({ name: 'Bản đã đặt lịch', steps: [
     { ...defaultStep, onFailure: 'next' }, { ...defaultStep, output: 'follow-up.md' },
@@ -106,7 +114,7 @@ test('schedules run once, persist a snapshot, and apply the failure transition',
   await service.save({ ...flow, name: 'Đã chỉnh sửa' });
   await service.close();
   now += 2001;
-  service = await createSdlcService(profile, options);
+  service = await openService(options);
   const run = await finished(service);
   assert.equal(run.flow.name, 'Bản đã đặt lịch');
   assert.equal(run.status, 'failed');
@@ -121,7 +129,7 @@ test('daily scheduling follows local clock time after a daylight saving change',
 });
 
 test('the overview shows activity from every checkout even when the work item key is shared', async (t) => {
-  const { profile } = await fixture(t);
+  const { profile, openService } = await fixture(t);
   const now = Date.parse('2026-12-11T03:00:00Z');
   const alpha = { id: 'review', name: 'Review spec', steps: [defaultStep] };
   const beta = { ...alpha, id: 'test', name: 'Testcase' };
@@ -141,8 +149,7 @@ test('the overview shows activity from every checkout even when the work item ke
     ],
     jobs: [job('later', 'first', now + 3000, true), job('soon', 'second', now + 2000, true), job('done', 'second', null, false)],
   }));
-  const service = await createSdlcService(profile, { clock: () => now });
-  t.after(service.close);
+  const service = await openService({ clock: () => now });
   const first = service.state(key);
   assert.equal(first.active, 'first');
   assert.ok(first.runs.every(({ workspace }) => workspace === 'first'));
@@ -155,14 +162,13 @@ test('the overview shows activity from every checkout even when the work item ke
 });
 
 test('retries a failed work item in its own checkout with the saved flow, using a separate report and session', async (t) => {
-  const { temporary, root, profile } = await fixture(t);
+  const { temporary, root, openService } = await fixture(t);
   const calls = [];
-  const service = await createSdlcService(profile, { runner: async (request) => {
+  const service = await openService({ runner: async (request) => {
     calls.push(request);
     if ([2, 4].includes(calls.length)) throw new Error('Fixture step failed');
     return { text: 'Kết quả ' + calls.length, sessionId: request.sessionId };
   } });
-  t.after(service.close);
   const first = await service.configure(root);
   const flow = await service.save({ name: 'Rà soát', steps: [
     { ...defaultStep, handoff: 'Đối chiếu {{result}}' },
@@ -233,8 +239,8 @@ test('retries a failed work item in its own checkout with the saved flow, using 
 });
 
 test('keeps a retry’s original failure available when older run history is pruned', async (t) => {
-  const { root, profile } = await fixture(t);
-  const service = await createSdlcService(profile);
+  const { root, profile, openService } = await fixture(t);
+  const service = await openService();
   const { active: workspace } = await service.configure(root);
   const flow = await service.save({ name: 'Rà soát', steps: [defaultStep] });
   await service.close();
@@ -247,10 +253,9 @@ test('keeps a retry’s original failure available when older run history is pru
     run('unrelated-old-run', 'passed'),
   ]);
 
-  const reopened = await createSdlcService(profile, {
+  const reopened = await openService({
     runner: async ({ sessionId }) => ({ text: 'OK', sessionId }),
   });
-  t.after(reopened.close);
   await reopened.run({ flowId: flow.id, item: key });
   const runs = reopened.state(key).runs;
   assert.equal(runs.find(({ id }) => id === 'recent-retry').retry.of, 'original-failure');
@@ -260,14 +265,13 @@ test('keeps a retry’s original failure available when older run history is pru
 });
 
 test('promotes individual retry fields to the saved step without modifying run or schedule snapshots', async (t) => {
-  const { root, profile } = await fixture(t);
+  const { root, openService } = await fixture(t);
   const calls = [];
-  const service = await createSdlcService(profile, { runner: async (request) => {
+  const service = await openService({ runner: async (request) => {
     calls.push(request);
     if (calls.length === 2) throw new Error('Fixture failure');
     return { text: 'OK', sessionId: request.sessionId };
   } });
-  t.after(service.close);
   await service.configure(root);
   const flow = await service.save({ name: 'Thử nghiệm', steps: [
     { ...defaultStep },
@@ -314,13 +318,12 @@ test('promotes individual retry fields to the saved step without modifying run o
 });
 
 test('records step edits and retry provenance, and restores a single field even after the retry leaves history', async (t) => {
-  const { temporary, root, profile } = await fixture(t);
+  const { temporary, root, profile, openService } = await fixture(t);
   let calls = 0;
-  const service = await createSdlcService(profile, { runner: async ({ sessionId }) => {
+  const service = await openService({ runner: async ({ sessionId }) => {
     if (++calls === 1) throw new Error('Fixture error');
     return { text: 'OK', sessionId };
   } });
-  t.after(() => service.close());
   const { active: workspace } = await service.configure(root);
   const flow = await service.save({ name: 'Rà soát', steps: [{ ...defaultStep, prompt: 'Bản gốc', skill: 'review-base' }] });
   const stepId = flow.steps[0].id;
@@ -356,8 +359,7 @@ test('records step edits and retry provenance, and restores a single field even 
   await service.close();
 
   await replaceRuns(profile, []);
-  const reopened = await createSdlcService(profile);
-  t.after(reopened.close);
+  const reopened = await openService();
   const history = await reopened.stepHistory(query);
   assert.equal(history.find(({ id }) => id === promptChange.id).origin.runId, run.id);
   assert.equal(history.find(({ id }) => id === promptChange.id).runAvailable, false);
@@ -373,7 +375,7 @@ test('records step edits and retry provenance, and restores a single field even 
 });
 
 test('migrates a legacy profile once and resumes its saved schedule after upgrading', async (t) => {
-  const { profile, root } = await fixture(t);
+  const { profile, root, openService } = await fixture(t);
   const workspace = 'legacy-checkout';
   let now = Date.parse('2026-12-11T03:00:00Z');
   const flow = { id: 'legacy-flow', workspace, name: 'Kiểm thử', steps: [{ ...defaultStep, id: 'legacy-step', prompt: 'Prompt đã lưu' }] };
@@ -396,8 +398,7 @@ test('migrates a legacy profile once and resumes its saved schedule after upgrad
     calls.push(prompt);
     return { text: 'OK', sessionId };
   } };
-  let service = await createSdlcService(profile, options);
-  t.after(() => service.close());
+  let service = await openService(options);
   const imported = service.state(key);
   assert.equal(imported.active, workspace);
   assert.deepEqual(imported.flows, [flow]);
@@ -410,7 +411,7 @@ test('migrates a legacy profile once and resumes its saved schedule after upgrad
   assert.equal(await readFile(json, 'utf8'), text);
 
   now += 1001;
-  service = await createSdlcService(profile, options);
+  service = await openService(options);
   const scheduled = await finished(service, (run) => run.source === job.id);
   assert.equal(scheduled.source, job.id);
   assert.match(calls[0], /^Prompt của lịch cũ/);
@@ -420,7 +421,7 @@ test('migrates a legacy profile once and resumes its saved schedule after upgrad
   assert.equal((await service.stepHistory(query))[0].origin.kind, 'restore');
   await service.close();
 
-  service = await createSdlcService(profile, options);
+  service = await openService(options);
   await service.tick();
   assert.equal(service.state().runs.length, 3);
   assert.equal(calls.length, 1);
