@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createSdlcService } from './sdlc-service.mjs';
+import { defaultStep, nextDaily } from './sdlc-model.mjs';
+import { listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from './sdlc-workspace.mjs';
+
+const key = 'QLTruyenThong/RC5/1301382';
+async function fixture(t) {
+  const temporary = await mkdtemp(path.join(tmpdir(), 'orbit-sdlc-'));
+  t.after(() => rm(temporary, { recursive: true, force: true }));
+  const root = path.join(temporary, 'checkout');
+  const items = path.join(root, '.specify', 'specs', key);
+  const testData = path.join(root, '.specify', 'tests', 'testdata', 'QLTruyenThong', 'RC5');
+  await mkdir(path.join(items, 'report', '2026-12-04T17-02-55', 'playwright-reports'), { recursive: true });
+  await mkdir(testData, { recursive: true });
+  await writeFile(path.join(items, 'spec.md'), '# Luồng xuất bản');
+  await writeFile(path.join(items, 'testcase.md'), '# Testcase');
+  await writeFile(path.join(testData, '1301382.json'), '{"case":"publish"}');
+  await writeFile(path.join(items, 'report', '2026-12-04T17-02-55', 'results.json'), JSON.stringify({
+    stats: { expected: 5, unexpected: 1, flaky: 1, skipped: 2 },
+    suites: [{ title: 'Xuất bản', specs: [{ title: 'Phân quyền', tests: [{ status: 'unexpected',
+      results: [{ error: { message: 'Denied' } }] }] }] }],
+  }));
+  return { temporary, profile: path.join(temporary, 'profile'), root, items };
+}
+
+async function finished(service) {
+  for (let count = 0; count < 100; count++) {
+    const run = service.state().runs[0];
+    if (run && !['queued', 'running'].includes(run.status)) return run;
+    await delay(20);
+  }
+  throw new Error('Workflow did not complete');
+}
+
+test('maps spec and test data by work item and parses the Playwright result without exposing unrelated files', async (t) => {
+  const { root, items } = await fixture(t);
+  const workspace = await normalizeWorkspace(root, { tfs: 'https://tfs.example/Collection/Project' });
+  assert.deepEqual(await scanWorkItems(workspace), [{ key, module: 'QLTruyenThong', release: 'RC5', id: '1301382' }]);
+  await writeFile(path.join(items, '.env'), 'IGNORE=fixture');
+  if (process.platform !== 'win32') await symlink(path.join(items, '.env'), path.join(items, 'linked.txt'));
+  const data = await listArtifacts(workspace, key);
+  assert.equal(data.link, 'https://tfs.example/Collection/Project/_workitems/edit/1301382');
+  assert.deepEqual(data.documents.map((item) => item.kind).sort(), ['data', 'spec', 'testcase']);
+  const file = data.reports.find((entry) => entry.name === 'results.json');
+  const result = await readArtifact(workspace, key, file.path);
+  assert.deepEqual(result.results.metrics, { passed: 5, failed: 1, flaky: 1, skipped: 2 });
+  assert.equal(result.results.failures[0].name, 'Xuất bản › Phân quyền');
+  await assert.rejects(() => readArtifact(workspace, key, '../.env'), /Không tìm thấy/);
+  await assert.rejects(() => normalizeWorkspace(root, { specs: '../elsewhere' }), /nằm trong/);
+});
+
+test('runs custom skills and preserves or clears Claude history between steps; expands report and next action', async (t) => {
+  const { root, profile } = await fixture(t);
+  const calls = [];
+  const service = await createSdlcService(profile, { runner: async (request) => {
+    calls.push(request);
+    return { text: 'Kết quả ' + calls.length, sessionId: request.sessionId };
+  } });
+  t.after(service.close);
+  await service.configure(root);
+  const flow = await service.save({ name: 'Rà soát', steps: [
+    { ...defaultStep, skill: 'speckit.plan', handoff: 'Kiểm tra {{result}} cho #{{workItem}}' },
+    { ...defaultStep, history: 'keep', output: 'testcase.md', prompt: 'Đọc {{testcasePath}}' },
+    { ...defaultStep, history: 'new', output: 'release-notes.md' },
+  ] });
+  await service.run({ flowId: flow.id, item: key });
+  const run = await finished(service);
+  assert.equal(run.status, 'passed');
+  assert.deepEqual(calls.map((call) => call.resume), [false, true, false]);
+  assert.equal(calls[0].skill, 'speckit.plan');
+  assert.equal(calls[0].sessionId, calls[1].sessionId);
+  assert.notEqual(calls[1].sessionId, calls[2].sessionId);
+  assert.match(calls[1].prompt, /Việc cần làm tiếp: Kiểm tra Kết quả 1 cho #1301382/);
+  assert.match(await readFile(path.join(root, run.steps[1].reportFile), 'utf8'), /Kết quả 2/);
+  assert.match(await readFile(path.join(root, run.reportPath, 'orbit-run.md'), 'utf8'), /Rà soát/);
+});
+
+test('schedules run once, persist a snapshot, and apply the failure transition', async (t) => {
+  const { root, profile } = await fixture(t);
+  let now = Date.parse('2026-12-11T03:00:00Z');
+  let calls = 0;
+  const options = { clock: () => now, runner: async (request) => {
+    calls++;
+    if (calls === 1) throw new Error('Test failed');
+    return { text: 'Follow-up', sessionId: request.sessionId };
+  } };
+  let service = await createSdlcService(profile, options);
+  t.after(() => service.close());
+  await service.configure(root);
+  const flow = await service.save({ name: 'Bản đã đặt lịch', steps: [
+    { ...defaultStep, onFailure: 'next' }, { ...defaultStep, output: 'follow-up.md' },
+  ] });
+  await service.schedule({ flowId: flow.id, item: key, schedule: { zone: 'Asia/Ho_Chi_Minh', frequency: 'once', at: now + 2000 } });
+  await service.save({ ...flow, name: 'Đã chỉnh sửa' });
+  await service.close();
+  now += 2001;
+  service = await createSdlcService(profile, options);
+  const run = await finished(service);
+  assert.equal(run.flow.name, 'Bản đã đặt lịch');
+  assert.equal(run.status, 'failed');
+  assert.deepEqual(run.steps.map((step) => step.status), ['failed', 'passed']);
+  await service.tick();
+  assert.equal(service.state().runs.length, 1);
+});
+
+test('daily scheduling follows local clock time after a daylight saving change', () => {
+  const job = { zone: 'America/New_York', hour: 9, minute: 30 };
+  assert.equal(new Date(nextDaily(job, Date.parse('2026-03-07T14:30:00Z'))).toISOString(), '2026-03-08T13:30:00.000Z');
+});

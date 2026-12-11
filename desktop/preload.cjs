@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('orbitCatalog', {
   save: (folder, change) => ipcRenderer.invoke('orbit-catalog:save', { folder, change }),
 });
 
+contextBridge.exposeInMainWorld('orbitSdlc', (action, payload) => ipcRenderer.invoke('orbit-sdlc', { action, payload }));
+
 contextBridge.exposeInMainWorld('orbitClaude', {
   setup: () => ipcRenderer.invoke('orbit-claude:setup'),
   configure: (folder, enabled) => ipcRenderer.invoke('orbit-claude:configure', { folder, enabled }),

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { excerpt } from './transcript.mjs';
 
 const toolNames = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
-const skillNames = /^[\w-]+(?::[\w-]+)*$/;
+const skillNames = /^[\w-]+(?:[.:][\w-]+)*$/;
 const modes = new Set(['on', 'name-only', 'user-invocable-only', 'off']);
 const builtIns = ['Agent', 'AskUserQuestion', 'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Skill', 'WebFetch', 'WebSearch', 'Write'];
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);

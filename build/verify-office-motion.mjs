@@ -123,7 +123,24 @@ try {
   await main.evaluate(`${approve}.click()`);
   const response = await pending;
   assert.deepEqual((await response.json()).hookSpecificOutput.decision, { behavior: 'allow' });
-  console.log('Packaged Orbit verifies office animation, click-through, and approving the exact Claude Code hook from the overlay.');
+  const checkout = join(root, 'TFS Workspace');
+  const item = 'QLTruyenThong/RC5/1301382';
+  const specs = join(checkout, '.specify', 'specs', item);
+  const dataset = join(checkout, '.specify', 'tests', 'testdata', 'QLTruyenThong', 'RC5');
+  await mkdir(specs, { recursive: true });
+  await mkdir(dataset, { recursive: true });
+  await writeFile(join(specs, 'spec.md'), '# Fixture');
+  await writeFile(join(dataset, '1301382.json'), '{}');
+  const sdlc = (action, payload) => main.evaluate(`window.orbitSdlc(${JSON.stringify(action)},${JSON.stringify(payload)})`);
+  assert.ok((await sdlc('configure', { root: checkout })).active);
+  assert.equal((await sdlc('items'))[0].key, item);
+  const artifacts = await sdlc('artifacts', item);
+  assert.ok(artifacts.documents.some((entry) => entry.kind === 'data'));
+  const flow = await sdlc('save', { name: 'Fixture', steps: [{ name: 'Review', prompt: 'Review {{workItem}}', skill: 'speckit.plan' }] });
+  const job = await sdlc('schedule', { item, flowId: flow.id, schedule: { at: Date.now() + 60_000, zone: 'Asia/Ho_Chi_Minh' } });
+  assert.equal((await sdlc('state')).jobs[0].id, job.id);
+  await sdlc('removeSchedule', job.id);
+  console.log('Packaged Orbit verifies local checkout discovery, saved workflows, scheduled jobs and the Claude overlay.');
 } catch (error) {
   console.error(logs);
   throw error;

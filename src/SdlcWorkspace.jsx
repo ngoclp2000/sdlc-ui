@@ -1,0 +1,304 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUpRight, BookOpen, Braces, ChevronRight, ClipboardList, Clock3, FileText, Folder, FolderOpen,
+  Layers3, RefreshCw, Search, Settings2, Square, X } from 'lucide-react';
+import Markdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { defaultStep, runLabels } from '../server/sdlc-model.mjs';
+import SdlcFlow from './SdlcFlow.jsx';
+import { demoSdlc } from './sdlc-demo.js';
+import './sdlc.css';
+
+const demo = !window.orbitSdlc;
+const api = window.orbitSdlc || demoSdlc;
+const formatTime = (value) => new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(value);
+const fallbackFlow = () => ({ name: 'Review work item', steps: [{ ...defaultStep }] });
+const empty = { workspaces: [], flows: [], jobs: [], runs: [], active: '', otherSchedules: 0 };
+const icons = { spec: BookOpen, testcase: ClipboardList, data: Braces, plan: FileText, document: FileText, report: FileText, directory: FolderOpen };
+const noteKinds = { spec: 'Spec', testcase: 'Testcase', data: 'Test data', plan: 'Kế hoạch', report: 'Báo cáo' };
+
+async function call(action, payload) {
+  const result = await api(action, payload);
+  if (result?.error) throw new Error(result.error);
+  return result;
+}
+
+function CheckoutDialog({ entry, close, save, busy, request }) {
+  const panel = useRef(null);
+  const [fields, setFields] = useState(() => ({ root: entry?.root || '', specs: entry?.specs || '.specify/specs',
+    testData: entry?.testData || '.specify/tests/testdata', tfs: entry?.tfs || '' }));
+  useEffect(() => { panel.current.showModal(); }, []);
+  const change = (key, value) => setFields((previous) => ({ ...previous, [key]: value }));
+  return <dialog className="dialog sdlc-checkout" ref={panel} aria-labelledby="sdlc-checkout-title" onClose={close}>
+    <form className="dialog-inner" onSubmit={(event) => { event.preventDefault(); void save(fields); }}>
+      <div className="sdlc-panel-heading"><span className="sdlc-panel-icon"><FolderOpen size={16} /></span><h2 id="sdlc-checkout-title">Kết nối checkout</h2>
+        <button className="icon-button" aria-label="Đóng cài đặt checkout" type="button" onClick={() => panel.current.close()}><X size={16} /></button></div>
+      <label>Thư mục checkout <span className="sdlc-path-field"><input required value={fields.root} placeholder="D:\\SourceCode\\MISA.TaskGov.AI" onChange={(event) => change('root', event.target.value)} />
+        <button type="button" className="button secondary" onClick={() => request(async () => {
+          const folder = await call('chooseFolder');
+          if (folder) change('root', folder);
+        })}>Duyệt…</button></span></label>
+      <label>Thư mục spec<input required value={fields.specs} onChange={(event) => change('specs', event.target.value)} /></label>
+      <label>Thư mục test data<input required value={fields.testData} onChange={(event) => change('testData', event.target.value)} /></label>
+      <label>URL dự án TFS hoặc Azure DevOps <input type="url" value={fields.tfs} placeholder="https://tfs.example.org/Collection/Project" onChange={(event) => change('tfs', event.target.value)} /></label>
+      <p>Orbit ghép module, bản phát hành và mã work item giữa hai thư mục. URL giúp mở work item trên TFS.</p>
+      <button className="button primary" type="submit" disabled={busy}><Folder size={14} /> Lưu checkout</button>
+    </form>
+  </dialog>;
+}
+
+function WorkTree({ items, chosen, setChosen }) {
+  const [query, setQuery] = useState('');
+  const groups = useMemo(() => {
+    const lookup = new Map();
+    for (const item of items) {
+      if (![item.id, item.module, item.release, item.title].filter(Boolean).join(' ').toLowerCase().includes(query.trim().toLowerCase())) continue;
+      if (!lookup.has(item.module)) lookup.set(item.module, new Map());
+      const releases = lookup.get(item.module);
+      if (!releases.has(item.release)) releases.set(item.release, []);
+      releases.get(item.release).push(item);
+    }
+    return lookup;
+  }, [items, query]);
+  const current = items.find((item) => item.key === chosen);
+  return <section className="panel sdlc-tree" aria-label="Danh sách work item">
+    <div className="sdlc-panel-heading"><span className="sdlc-panel-icon"><Layers3 size={16} /></span><h2>Work items</h2><span className="sdlc-total">{items.length}</span></div>
+    <label className="sdlc-search"><Search size={14} /><input type="search" aria-label="Tìm work item" value={query}
+      placeholder="Tìm mã, module, release…" onChange={(event) => setQuery(event.target.value)} /></label>
+    <div className="sdlc-tree-body">
+      {!groups.size && <p className="sdlc-muted">{items.length ? 'Không có kết quả.' : 'Chưa tìm thấy work item trong thư mục spec.'}</p>}
+      {[...groups].map(([module, releases]) => <details key={module} open={Boolean(query || current?.module === module)}>
+        <summary><ChevronRight size={13} /><Folder size={14} /><span>{module}</span></summary>
+        {[...releases].map(([release, records]) => <details className="sdlc-release" key={release} open={Boolean(query || (current?.module === module && current?.release === release))}>
+          <summary><ChevronRight size={13} /><span>{release || 'Work item trực tiếp'}</span><small>{records.length}</small></summary>
+          {records.map((item) => <button key={item.key} type="button" aria-pressed={chosen === item.key} onClick={() => setChosen(item.key)}>
+            <strong>#{item.id}</strong>{item.title && <small>{item.title}</small>}
+          </button>)}
+        </details>)}
+      </details>)}
+    </div>
+  </section>;
+}
+
+function ArtifactDisplay({ file, open }) {
+  const result = file.results;
+  return <div className="sdlc-file-view">
+    <div className="sdlc-file-heading"><FileText size={15} /><strong>{file.name}</strong>{file.group && <small>{file.group}</small>}
+      {open && <button type="button" className="sdlc-link-button" onClick={open}>Mở tệp <ArrowUpRight size={12} /></button>}</div>
+    {result && <div className="sdlc-results">
+      <div>{[['passed', 'Đạt'], ['failed', 'Lỗi'], ['flaky', 'Flaky'], ['skipped', 'Bỏ qua']].map(([key, label]) =>
+        <div key={key} data-metric={key}><small>{label}</small><strong>{result.metrics[key] ?? '—'}</strong></div>)}</div>
+      {result.failures.length > 0 && <ul>{result.failures.map((item, index) => <li key={index}>
+        <strong>{item.name}</strong>{item.detail && <pre>{item.detail}</pre>}
+      </li>)}</ul>}
+      <details><summary>Xem JSON kết quả</summary><pre>{file.text}</pre></details>
+    </div>}
+    {!result && (file.name.endsWith('.md') ? <article className="sdlc-markdown"><Markdown remarkPlugins={[remarkGfm]}
+      components={{ img: ({ alt }) => <span>{alt}</span>, a: ({ href, children }) => /^https?:/i.test(href || '') ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <span>{children}</span> }}>
+      {file.text}</Markdown></article> : <pre>{file.text}</pre>)}
+    {file.truncated && <p className="sdlc-muted">Đang hiển thị phần đầu của tệp.</p>}
+  </div>;
+}
+
+function RunHistory({ runs, report, stop }) {
+  if (!runs.length) return <p className="sdlc-empty">Chưa có lần chạy cho work item này.</p>;
+  return <div className="sdlc-runs">{runs.map((run, index) => <details key={run.id} open={index === 0}>
+    <summary><ChevronRight size={14} /><span><strong>{run.flow.name}</strong><small>{formatTime(run.createdAt)} · {run.source === 'manual' ? 'Chạy thủ công' : 'Theo lịch'}</small></span>
+      <span className="sdlc-run-status" data-status={run.status}>{runLabels[run.status]}</span></summary>
+    <div className="sdlc-run-body">
+      {run.error && <pre>{run.error}</pre>}
+      {run.steps.map((step, number) => <div key={number} className="sdlc-run-step">
+        <div><strong>{number + 1}. {step.name}</strong><span className="sdlc-run-status" data-status={step.status}>{runLabels[step.status]}</span></div>
+        <small>{step.skill ? '/' + step.skill + ' · ' : ''}{step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}{step.sessionId && ' · ' + step.sessionId}</small>
+        {step.result && <details><summary>Kết quả của bước</summary><pre>{step.result}</pre></details>}
+        {step.nextAction && <p>Việc tiếp theo · {step.nextAction}</p>}
+        {step.reportFile && <button type="button" className="button secondary" onClick={() => report(step.reportFile)}><FileText size={14} /> Xem báo cáo</button>}
+      </div>)}
+      {['queued', 'running'].includes(run.status) && <button type="button" className="button secondary" onClick={() => stop(run.id)}><Square size={13} /> Dừng lần chạy</button>}
+      {run.reportPath && !['queued', 'running', 'stopped'].includes(run.status) && <button type="button" className="button secondary"
+        onClick={() => report(run.reportPath + '/orbit-run.md')}><FileText size={14} /> Nhật ký chung</button>}
+    </div>
+  </details>)}</div>;
+}
+
+export default function SdlcWorkspace() {
+  const [state, setState] = useState(empty);
+  const [items, setItems] = useState([]);
+  const [chosen, setChosen] = useState('');
+  const [listing, setListing] = useState(null);
+  const [artifact, setArtifact] = useState(null);
+  const [tab, setTab] = useState('docs');
+  const [rightTab, setRightTab] = useState('flow');
+  const [flow, setFlow] = useState(null);
+  const [skills, setSkills] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [setup, setSetup] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const view = useRef(null);
+  view.current = { chosen, tab, active: state.active };
+  const entry = state.workspaces.find((workspace) => workspace.id === state.active);
+  const item = items.find((row) => row.key === chosen);
+  const effectiveFlow = flow || state.flows[0] || fallbackFlow();
+
+  useEffect(() => {
+    let current = true;
+    const poll = () => call('state', view.current.chosen).then((next) => { if (current) setState(next); })
+      .catch((failure) => { if (current) setError(failure.message); }).finally(() => { if (current) setReady(true); });
+    void poll();
+    const timer = setInterval(poll, 2500);
+    return () => { current = false; clearInterval(timer); };
+  }, []);
+  useEffect(() => {
+    if (!state.active) return;
+    let current = true;
+    void call('items').then((rows) => {
+      if (!current) return;
+      setItems(rows);
+      setChosen((previous) => rows.some(({ key }) => key === previous) ? previous : rows[0]?.key || '');
+    }).catch((failure) => { if (current) setError(failure.message); });
+    void call('skills').then((rows) => { if (current) setSkills(rows); }).catch(() => { if (current) setSkills([]); });
+    return () => { current = false; };
+  }, [state.active, refresh]);
+  useEffect(() => {
+    if (!chosen || !state.active) return;
+    let current = true;
+    setListing(null);
+    setArtifact(null);
+    void call('artifacts', chosen).then((rows) => {
+      if (!current) return;
+      setListing(rows);
+      const activeTab = view.current.tab;
+      const first = activeTab === 'results' ? rows.reports.find((file) => file.kind !== 'directory') :
+        rows.documents.find((file) => file.kind === 'spec') || rows.documents[0];
+      if (first) return call('read', { item: chosen, path: first.path }).then((file) => {
+        if (current && view.current.tab === activeTab) setArtifact(file);
+      });
+    }).catch((failure) => { if (current) setError(failure.message); });
+    return () => { current = false; };
+  }, [state.active, chosen, refresh]);
+
+  async function request(action) {
+    setError('');
+    setMessage('');
+    setBusy(true);
+    try { await action(); }
+    catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  }
+  function switchState(next) {
+    setChosen('');
+    setItems([]);
+    setListing(null);
+    setArtifact(null);
+    setState(next);
+    setFlow(null);
+    setTab('docs');
+    setRefresh((value) => value + 1);
+  }
+  const changeItem = (id) => { setChosen(id); setTab('docs'); setError(''); };
+  const visible = tab === 'results' ? listing?.reports || [] : listing?.documents || [];
+  const runList = state.runs.filter((run) => run.item === chosen);
+  const refreshState = async () => setState(await call('state', view.current.chosen));
+  async function saveFlow() {
+    const saved = await call('save', effectiveFlow);
+    setFlow(saved);
+    await refreshState();
+    return saved;
+  }
+  function selectTab(next) {
+    setTab(next);
+    if (next === 'runs' || !chosen) return;
+    void request(async () => {
+      const latest = await call('artifacts', chosen);
+      if (view.current.chosen !== chosen || view.current.tab !== next || view.current.active !== state.active) return;
+      setListing(latest);
+      const first = (next === 'results' ? latest.reports : latest.documents).find((file) => file.kind !== 'directory');
+      const detail = first ? await call('read', { item: chosen, path: first.path }) : null;
+      if (view.current.chosen === chosen && view.current.tab === next && view.current.active === state.active) setArtifact(detail);
+    });
+  }
+  function showFile(file) {
+    return request(async () => {
+      if (file.kind === 'directory') await call('openFolder', { item: chosen, path: file.path });
+      else {
+        const detail = await call('read', { item: chosen, path: file.path });
+        if (view.current.chosen === chosen && view.current.tab === tab && view.current.active === state.active) setArtifact(detail);
+      }
+    });
+  }
+
+  return <div className="sdlc" aria-label="Luồng SDLC">
+    <header className="sdlc-header">
+      <div><div className="sdlc-context"><Layers3 size={14} /> {entry?.name || 'Workspace'} <ChevronRight size={13} /> Luồng SDLC</div>
+        <h1>Luồng SDLC</h1><p>Tra cứu tài liệu, kiểm thử và lần chạy Claude Code theo work item.</p></div>
+      <div className="sdlc-header-controls">
+        {demo && <span className="sdlc-demo">Dữ liệu mẫu</span>}
+        {state.workspaces.length > 1 && <select aria-label="Chọn checkout" value={state.active} onChange={(event) => {
+          const id = event.target.value;
+          void request(async () => switchState(await call('select', id)));
+        }}>{state.workspaces.map((row) => <option key={row.id} value={row.id}>{row.name} · {row.specs}</option>)}</select>}
+        {entry && <button type="button" className="icon-button" title="Làm mới work items" aria-label="Làm mới work items" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
+        {!demo && entry && <button type="button" className="button secondary" onClick={() => setSetup('edit')}><Settings2 size={15} /> Sửa đường dẫn</button>}
+        {!demo && <button type="button" className="button secondary" onClick={() => setSetup('add')}><FolderOpen size={15} /> Chọn checkout</button>}
+      </div>
+    </header>
+    {error && <p className="sdlc-feedback" role="alert">{error}</p>}
+    {message && <p className="sdlc-feedback success" role="status">{message}</p>}
+    {setup && <CheckoutDialog entry={setup === 'edit' ? entry : null} close={() => setSetup('')} request={request} busy={busy}
+      save={(fields) => request(async () => { switchState(await call('configure', fields)); setSetup(''); })} />}
+    {!entry ? <section className="panel sdlc-start"><FolderOpen size={28} /><h2>{ready ? 'Chọn thư mục checkout' : 'Đang mở hồ sơ SDLC…'}</h2>
+      {ready && <p>Chọn thư mục gốc chứa .specify để đọc spec, testcase và báo cáo đang có trên máy.</p>}</section> :
+      <div className="sdlc-grid">
+        <WorkTree items={items} chosen={chosen} setChosen={changeItem} />
+        <section className="panel sdlc-item" aria-label="Chi tiết work item">
+          {item ? <>
+            <header className="sdlc-item-top">
+              <div className="sdlc-item-path"><Folder size={14} /> {item.module}{item.release && <><ChevronRight size={13} /> {item.release}</>}</div>
+              <div><h2>#{item.id}</h2>{listing?.link && <a className="button secondary" href={listing.link} target="_blank" rel="noreferrer">Mở TFS <ArrowUpRight size={13} /></a>}</div>
+              {item.title && <p>{item.title}</p>}
+              <div className="sdlc-file-index">
+                {['spec', 'testcase', 'data'].map((kind) => <span key={kind} data-available={listing?.documents.some((file) => file.kind === kind) || undefined}>{noteKinds[kind]}</span>)}
+                {!demo && <button className="sdlc-link-button" type="button" onClick={() => request(() => call('openFolder', { item: chosen }))}>Mở thư mục <ArrowUpRight size={12} /></button>}
+              </div>
+            </header>
+            <div className="sdlc-tabs" role="group" aria-label="Nội dung work item">
+              <button type="button" aria-pressed={tab === 'docs'} onClick={() => selectTab('docs')}>Tài liệu <small>{listing?.documents.length ?? '—'}</small></button>
+              <button type="button" aria-pressed={tab === 'results'} onClick={() => selectTab('results')}>Kết quả <small>{listing?.reports.length ?? '—'}</small></button>
+              <button type="button" aria-pressed={tab === 'runs'} onClick={() => selectTab('runs')}>Lần chạy <small>{runList.length}</small></button>
+            </div>
+            {tab === 'runs' ? <RunHistory runs={runList} stop={(id) => request(async () => setState(await call('stop', id)))}
+              report={(path) => request(async () => {
+                const rows = await call('artifacts', chosen);
+                setListing(rows); setArtifact(await call('read', { item: chosen, path })); setTab('results');
+              })} /> : <>
+              <div className="sdlc-files">{visible.map((file) => {
+                const Icon = icons[file.kind] || FileText;
+                return <button type="button" key={file.path} title={file.path} aria-pressed={artifact?.path === file.path} onClick={() => showFile(file)}>
+                  <Icon size={15} /><span><strong>{file.name}</strong>{file.group && <small>{file.group}</small>}</span>
+                </button>;
+              })}</div>
+              {!visible.length && <p className="sdlc-empty">{listing ? 'Chưa có tệp trong mục này.' : 'Đang đọc thư mục…'}</p>}
+              {artifact && visible.some(({ path }) => path === artifact.path) && <ArtifactDisplay file={artifact}
+                open={demo ? null : () => request(() => call('openFolder', { item: chosen, path: artifact.path }))} />}
+            </>}
+          </> : <p className="sdlc-empty">Chọn một work item để xem tài liệu và lần chạy.</p>}
+        </section>
+        <SdlcFlow tab={rightTab} setTab={setRightTab} flow={effectiveFlow} setFlow={setFlow} flows={state.flows} skills={skills}
+          busy={busy} item={item} jobs={state.jobs} otherSchedules={state.otherSchedules}
+          save={() => request(async () => { await saveFlow(); setMessage('Đã lưu luồng.'); })}
+          run={() => request(async () => {
+            const saved = await saveFlow();
+            await call('run', { item: chosen, flowId: saved.id });
+            await refreshState(); setTab('runs'); setMessage(demo ? 'Đã chạy mô phỏng.' : 'Đã xếp hàng chạy cho #' + item.id + '.');
+          })}
+          schedule={(schedule) => request(async () => {
+            const saved = await saveFlow();
+            await call('schedule', { item: chosen, flowId: saved.id, schedule });
+            await refreshState(); setMessage('Đã đặt lịch cho #' + item.id + '.');
+          })}
+          removeSchedule={(id) => request(async () => setState(await call('removeSchedule', id)))} />
+      </div>}
+  </div>;
+}

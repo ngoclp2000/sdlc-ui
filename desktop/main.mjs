@@ -11,6 +11,7 @@ import { createOverlay } from './overlay.mjs';
 import { parseOverlayPin } from '../server/overlay-feed.mjs';
 import { createClaudeInteractions } from '../server/claude-interactions.mjs';
 import { uuid } from '../server/interaction-protocol.mjs';
+import { createSdlcService } from '../server/sdlc-service.mjs';
 
 const scheme = 'orbit';
 const appHost = 'app';
@@ -68,7 +69,7 @@ function startProtocol(sourceSettings) {
   });
 }
 
-function registerControls(settings, notifications, inbox, updater, overlay, interactions) {
+function registerControls(settings, notifications, inbox, updater, overlay, interactions, sdlc) {
   const handle = (name, action) => ipcMain.handle(name, async (event, value) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const frame = event.senderFrame;
@@ -89,6 +90,26 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
       properties: ['openDirectory'],
     });
     return { folder: selection.canceled ? null : selection.filePaths[0] };
+  });
+  handle('orbit-sdlc', async (window, value) => {
+    if (!sdlc) throw new Error('Không mở được hồ sơ Luồng SDLC.');
+    const { action, payload } = value || {};
+    if (action === 'chooseFolder') {
+      const result = await dialog.showOpenDialog(window, { title: 'Chọn checkout TFS', properties: ['openDirectory'] });
+      return result.filePaths[0] || '';
+    }
+    if (action === 'configure') return sdlc.configure(payload?.root, payload);
+    if (action === 'read') return sdlc.read(payload?.item, payload?.path);
+    if (action === 'openFolder') {
+      const folder = await sdlc.folder(payload?.item, payload?.path);
+      const error = folder ? await shell.openPath(folder) : 'Thư mục đã di chuyển hoặc bị xóa.';
+      if (error) throw new Error(error);
+      return { ok: true };
+    }
+    if (['state', 'select', 'items', 'artifacts', 'skills', 'save', 'run', 'schedule', 'removeSchedule', 'stop'].includes(action)) {
+      return sdlc[action](payload);
+    }
+    throw new Error('Thao tác Luồng SDLC không hợp lệ.');
   });
   async function changeSource(change) {
     const previous = settings.current.configDir;
@@ -358,6 +379,10 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
       return null;
     });
     const sourceSettings = await createSourceSettings(profile, undefined, interactions);
+    const sdlc = await createSdlcService(profile, { config: () => sourceSettings.current.configDir }).catch((error) => {
+      console.error('Orbit SDLC:', error.message);
+      return null;
+    });
     const overlay = await createOverlay({ profile, url: entryUrl + '?overlay=1', preload: join(app.getAppPath(), 'desktop', 'preload.cjs') });
     const inbox = await createInbox(profile);
     const updater = createUpdater({ profile, version: app.getVersion(), platform: process.platform, arch: process.arch,
@@ -388,13 +413,14 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
     app.once('before-quit', () => {
       quitting = true;
       overlay.dispose();
+      void sdlc?.close();
       interactions?.close();
       notifications.stop();
       closeNotifications();
       tray?.destroy();
     });
     startProtocol(sourceSettings);
-    registerControls(sourceSettings, notifications, inbox, updater, overlay, interactions);
+    registerControls(sourceSettings, notifications, inbox, updater, overlay, interactions, sdlc);
     try {
       tray = createTray();
     } catch (error) {

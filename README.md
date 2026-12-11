@@ -111,3 +111,16 @@ Nếu chạy bản web trong WSL, khởi động Orbit trong cùng distro với 
 ## Bản xem trước với dữ liệu mẫu
 
 Chạy `npm run demo` để mở dữ liệu mẫu cục bộ. Để chạy bản build với dữ liệu mẫu, dùng `npm run build` rồi `npm run preview:demo`.
+
+## Luồng SDLC với checkout TFS
+
+Mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự án đã tải về máy. Mặc định, Orbit tìm work item trong `.specify/specs/<module>/<release>/<id>` và test data trong `.specify/tests/testdata/<module>/<release>/<id>.json`. Có thể đổi hai đường dẫn tương đối. Các release và work item hiện có được giữ theo cấu trúc thư mục. URL dự án TFS hoặc Azure DevOps cho phép mở trực tiếp work item trong trình duyệt.
+
+- **Tài liệu** gom spec, testcase, kế hoạch, tài liệu contract và test data. **Kết quả** đọc các thư mục `report` theo lần chạy, hiện thống kê và ca lỗi nếu tệp JSON có cấu trúc Playwright. Dùng **Mở tệp** hoặc **Mở thư mục** để làm việc với tệp trong ứng dụng mặc định của máy.
+- **Luồng chạy** lưu nhiều bước có thứ tự. Điền prompt và tên skill hoặc slash command nếu có, ví dụ `speckit.plan`. Bước đầu bắt đầu session mới. Các bước tiếp theo có thể dùng session mới hoặc tiếp tục session trước.
+- **Báo cáo và hành động sau bước** ghi đầu ra theo mẫu trong `report/<lần-chạy>/`, chọn chạy bước tiếp hoặc dừng theo kết quả và đưa ghi chú bàn giao vào prompt của bước kế tiếp. Mục **Biến dùng trong prompt và báo cáo** liệt kê các biến có thể dùng, gồm `{{workItem}}`, `{{specPath}}`, `{{previousResult}}` và `{{result}}`. Orbit tạo `orbit-run.md` để tập hợp kết quả và session của từng bước.
+- **Lịch chạy** lưu bản luồng tại lúc đặt lịch. Hỗ trợ một lần hoặc hằng ngày theo múi giờ lúc tạo lịch. Orbit chạy lịch khi còn mở trong khay. Nếu mở lại sau khi đã đến hạn, Orbit xếp hàng một lần chạy bù. Lần chạy bị ngắt khi thoát hẳn có trạng thái riêng để dễ kiểm tra trước khi chạy lại.
+
+Chạy luồng cần Claude Code CLI đã cài và đăng nhập trên máy. Orbit dùng CLI gốc từ PATH hoặc thư mục cài thông dụng. Với checkout WSL mở bằng đường dẫn UNC, Orbit chạy CLI trong distro tương ứng. Các yêu cầu duyệt quyền áp dụng theo cấu hình Claude Code của bạn. Để duyệt trong Orbit, bật **Tương tác Claude Code** cho nguồn đang dùng.
+
+Orbit làm việc trên checkout cục bộ. Các file báo cáo xuất hiện dưới work item để bạn có thể review và check-in bằng TFS.

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
   CircleDot, Clock3, Code2, Film, Folder, LayoutDashboard, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
-  Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, TriangleAlert, Wrench,
+  Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, TriangleAlert, Workflow, Wrench,
 } from 'lucide-react';
 import '@fontsource-variable/space-grotesk';
 import { advanceDemo, agentColor, createDemo, demoLength, demoUsageEvents, statusLabels } from './model';
@@ -29,6 +29,7 @@ import './style.css';
 const PixelOffice = lazy(() => import('./PixelOffice.jsx'));
 const Conversation = lazy(() => import('./Conversation.jsx'));
 const FloatingOffice = lazy(() => import('./FloatingOffice.jsx'));
+const SdlcWorkspace = lazy(() => import('./SdlcWorkspace.jsx'));
 const dateFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const timeFormat = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 const icons = { prompt: ArrowDownRight, tool: Code2, result: Check, message: Braces, error: CircleAlert };
@@ -264,7 +265,7 @@ function routeDetails() {
     warning: params.has('warning'),
     request: params.get('request'),
     recap: params.has('recap'),
-    workspace: workspaceViews.includes(workspace) ? workspace : '',
+    workspace: workspace === 'sdlc' || workspaceViews.includes(workspace) ? workspace : '',
     at: Number.isFinite(at) && at > 0 ? at : null,
   };
 }
@@ -483,8 +484,11 @@ function App() {
       </button>
       <nav aria-label="Điều hướng chính">
         <p className="nav-label">WORKSPACE</p>
-        <button className={'nav-item' + (overview ? ' active' : '')} onClick={() => choose('')}>
+        <button className={'nav-item' + (overview && workspace !== 'sdlc' ? ' active' : '')} onClick={() => choose('')}>
           <LayoutDashboard size={17} /><span>Tổng quan</span>
+        </button>
+        <button className={'nav-item' + (workspace === 'sdlc' ? ' active' : '')} onClick={() => showWorkspace('sdlc')}>
+          <Workflow size={17} /><span>Luồng SDLC</span>
         </button>
         <button className={'nav-item' + (!overview && !library && section === 'session' ? ' active' : '')}
           disabled={library ? !chosen : !session} onClick={() => library ? choose(chosen) : go('session')}>
@@ -509,7 +513,7 @@ function App() {
 
     <div className="workspace">
       <header className="topbar">
-        <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>{library ? 'Skills & Tools' : overview ? 'Tổng quan' : 'Claude Code'}</strong></div>
+        <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>{workspace === 'sdlc' ? 'Luồng SDLC' : library ? 'Skills & Tools' : overview ? 'Tổng quan' : 'Claude Code'}</strong></div>
         <div className="topbar-right">
           {['available', 'downloaded'].includes(updates?.status) && <button className="button secondary update-indicator" type="button"
             onClick={() => showWorkspace('updates')}><i className="state-dot active" />Có bản Orbit mới</button>}
@@ -524,7 +528,7 @@ function App() {
             demo={demo || live.demoOnly} catalogReady={live.ready || Boolean(live.source)} />
         </> : overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
-          {workspace ? <WorkspaceTools active={workspace} onChoose={showWorkspace} open={choose} catalog={live} demo={sample}
+          {workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace /></Suspense> : workspace ? <WorkspaceTools active={workspace} onChoose={showWorkspace} open={choose} catalog={live} demo={sample}
             recording={demoRecording} settings={warningSettings} updates={updates} previewInbox={previewInbox} setPreviewInbox={setPreviewInbox} /> :
             <Overview catalog={live} demo={sample} demoUsage={demoUsage} warningSettings={warningSettings} open={choose} reload={() => setRefresh(refresh + 1)}
               preferences={preferences} togglePin={togglePin} openSource={() => setSource(true)}
