@@ -38,6 +38,37 @@ export function stepForRun(run, index) {
   return override?.index === index ? { ...step, prompt: override.prompt, skill: override.skill } : step;
 }
 
+export function matchingStepIndex(steps, reference, index) {
+  const step = reference[index];
+  if (!step) return -1;
+  const matches = (row) => step.id ? row.id === step.id : row.name === step.name && row.output === step.output;
+  if (reference.filter(matches).length !== 1 || steps.filter(matches).length !== 1) return -1;
+  return steps.findIndex(matches);
+}
+
+export function retryPromotion(run, flow) {
+  const override = run?.retry?.override;
+  const executed = run?.steps[override?.index];
+  const original = run?.flow.steps[override?.index];
+  if (!original || !['passed', 'failed'].includes(executed?.status) || executed.reused) return null;
+  const steps = run.flow.steps;
+  const fields = ['prompt', 'skill'].filter((key) => (original[key] ?? '') !== override[key]);
+  const index = flow?.id && flow.id === run.flow.id && flow.workspace === run.workspace
+    ? matchingStepIndex(flow.steps, steps, override.index) : -1;
+  return { fields, index, override };
+}
+
+export function promoteRetryInput(run, flow, fieldName, expected) {
+  const target = retryPromotion(run, flow);
+  if (!target?.fields.includes(fieldName)) throw new Error('Chọn prompt hoặc skill đã được dùng trong lần chạy lại.');
+  if (target.index < 0) throw new Error('Không xác định được bước tương ứng trong luồng đã lưu.');
+  const current = flow.steps[target.index][fieldName] ?? '';
+  const value = target.override[fieldName];
+  if (current !== value && current !== expected) throw new Error('Cấu hình bước đã thay đổi. Xem lại giá trị đang lưu rồi thử lại.');
+  const steps = flow.steps.map((step, index) => index === target.index ? { ...step, [fieldName]: value } : step);
+  return { flow: { ...flow, steps }, index: target.index };
+}
+
 export function normalizeFlow(flow) {
   if (!Array.isArray(flow?.steps) || !flow.steps.length || flow.steps.length > 25) throw new Error('Luồng cần từ 1 đến 25 bước.');
   return { name: field(flow.name, 100, true), steps: flow.steps.map((step) => {

@@ -3,7 +3,7 @@ import { ArrowUpRight, BookOpen, Braces, ChevronRight, ClipboardList, Clock3, Fi
   Layers3, LayoutGrid, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { defaultStep, workItemParts } from '../server/sdlc-model.mjs';
+import { defaultStep, matchingStepIndex, workItemParts } from '../server/sdlc-model.mjs';
 import SdlcFlow from './SdlcFlow.jsx';
 import SdlcOverview from './SdlcOverview.jsx';
 import SdlcRunHistory from './SdlcRunHistory.jsx';
@@ -298,6 +298,19 @@ export default function SdlcWorkspace() {
               <button type="button" aria-pressed={tab === 'runs'} onClick={() => selectTab('runs')}>Lần chạy <small>{runList.length}</small></button>
             </div>
             {tab === 'runs' ? <SdlcRunHistory key={state.active + ':' + chosen} runs={runList} focusedRun={focus?.type === 'run' ? focus.id : null}
+              flows={state.flows} draft={flow} busy={busy}
+              save={(runId, field, expected) => request(async () => {
+                const { flow: saved, index } = await call('promoteRetry', { runId, field, expected });
+                const value = saved.steps[index][field];
+                setFlow((draft) => {
+                  if (draft?.id !== saved.id) return draft;
+                  const target = matchingStepIndex(draft.steps, saved.steps, index);
+                  if (target < 0 || (draft.steps[target][field] ?? '') !== expected) return draft;
+                  return { ...draft, steps: draft.steps.map((step, position) => position === target ? { ...step, [field]: value } : step) };
+                });
+                await refreshState();
+                setMessage('Đã lưu ' + field + ' cho bước ' + saved.steps[index].name + '.');
+              })}
               stop={(id) => request(async () => setState(await call('stop', id)))}
               report={(path) => request(async () => {
                 const rows = await call('artifacts', chosen);

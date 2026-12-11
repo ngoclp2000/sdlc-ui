@@ -1,4 +1,4 @@
-import { checkoutOverview, defaultStep, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
+import { checkoutOverview, defaultStep, promoteRetryInput, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
 
 export const initialFlow = {
   name: 'Review spec và testcase',
@@ -137,6 +137,13 @@ export async function demoSdlc(action, payload) {
     const flow = { ...payload, workspace: data.active, id: payload.id || crypto.randomUUID() };
     data.flows = [...data.flows.filter((row) => row.id !== flow.id), flow];
     return flow;
+  }
+  if (action === 'promoteRetry') {
+    const run = data.runs.find((row) => row.id === payload.runId && row.workspace === data.active);
+    const index = data.flows.findIndex((row) => row.id === run?.flow.id && row.workspace === run?.workspace);
+    const updated = promoteRetryInput(run, data.flows[index], payload.field, payload.expected);
+    data.flows[index] = updated.flow;
+    return updated;
   }
   if (action === 'retry') {
     const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload.runId);

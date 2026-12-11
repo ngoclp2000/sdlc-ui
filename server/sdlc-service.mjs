@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promis
 import path from 'node:path';
 import { catalog } from './catalog.mjs';
 import { checkedPath, createRunFolder, getWorkItem, listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from './sdlc-workspace.mjs';
-import { checkoutOverview, expand, nextDaily, normalizeFlow, normalizeSchedule, retryOverride, stepForRun } from './sdlc-model.mjs';
+import { checkoutOverview, expand, nextDaily, normalizeFlow, normalizeSchedule, promoteRetryInput, retryOverride, stepForRun } from './sdlc-model.mjs';
 import { runClaude } from './sdlc-runner.mjs';
 
 const empty = () => ({ active: '', workspaces: {}, flows: [], jobs: [], runs: [] });
@@ -280,7 +280,12 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       if (new Set(files).size !== files.length || files.includes('orbit-run.md')) throw new Error('Tên đầu ra mỗi bước cần khác nhau. orbit-run.md dành cho nhật ký chung.');
       const saved = await store((next) => {
         const old = next.flows.find((item) => item.id === flow.id && item.workspace === id);
-        const entry = { ...row, id: old?.id || randomUUID() };
+        const existing = new Set(old?.steps.map((step) => step.id).filter(Boolean));
+        const steps = row.steps.map((step, index) => {
+          const id = flow.steps[index].id;
+          return { ...step, id: existing.delete(id) ? id : randomUUID() };
+        });
+        const entry = { ...row, steps, id: old?.id || randomUUID() };
         if (old) Object.assign(old, entry);
         else next.flows.push(entry);
         return entry;
@@ -292,6 +297,15 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       const id = await store((next) => newRun(next, saved, 'manual'));
       pump();
       return { id };
+    },
+    async promoteRetry({ runId, field, expected } = {}) {
+      return store((next) => {
+        const run = next.runs.find((entry) => entry.id === runId && entry.workspace === next.active);
+        const index = next.flows.findIndex((entry) => entry.id === run?.flow.id && entry.workspace === run?.workspace);
+        const updated = promoteRetryInput(run, next.flows[index], field, expected);
+        next.flows[index] = updated.flow;
+        return updated;
+      });
     },
     async retryOptions(runId) {
       const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === runId);

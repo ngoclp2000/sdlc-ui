@@ -254,3 +254,57 @@ test('keeps a retry’s original failure available when older run history is pru
   assert.ok(!runs.some(({ id }) => id === 'unrelated-old-run'));
   await finished(reopened);
 });
+
+test('promotes individual retry fields to the saved step without modifying run or schedule snapshots', async (t) => {
+  const { root, profile } = await fixture(t);
+  const calls = [];
+  const service = await createSdlcService(profile, { runner: async (request) => {
+    calls.push(request);
+    if (calls.length === 2) throw new Error('Fixture failure');
+    return { text: 'OK', sessionId: request.sessionId };
+  } });
+  t.after(service.close);
+  await service.configure(root);
+  const flow = await service.save({ name: 'Thử nghiệm', steps: [
+    { ...defaultStep },
+    { ...defaultStep, name: 'Kiểm thử', skill: 'review-base', prompt: 'Prompt gốc', output: 'tests.md' },
+  ] });
+  const { id: oldSchedule } = await service.schedule({ flowId: flow.id, item: key, schedule: {
+    at: Date.now() + 600_000, zone: 'Asia/Ho_Chi_Minh', frequency: 'once',
+  } });
+  await service.run({ flowId: flow.id, item: key });
+  const original = await finished(service);
+  await service.retry({ runId: original.id, mode: 'step', edit: { prompt: 'Prompt mới {{workItem}}', skill: '' } });
+  const retry = await finished(service);
+  assert.equal(retry.status, 'passed');
+  assert.deepEqual(service.state().flows[0], flow);
+  await assert.rejects(service.promoteRetry({ runId: retry.id, field: 'history', expected: 'new' }), /prompt hoặc skill/);
+
+  const reordered = await service.save({ ...flow, steps: [
+    { ...flow.steps[1], name: 'Kiểm thử RC5', prompt: 'Prompt đã cập nhật ở Điều phối' }, flow.steps[0],
+  ] });
+  assert.equal(reordered.steps[0].id, flow.steps[1].id);
+  await assert.rejects(service.promoteRetry({ runId: retry.id, field: 'prompt', expected: 'Prompt gốc' }), /đã thay đổi/);
+  const prompt = await service.promoteRetry({ runId: retry.id, field: 'prompt', expected: reordered.steps[0].prompt });
+  assert.equal(prompt.index, 0);
+  assert.deepEqual(prompt.flow.steps[0], { ...reordered.steps[0], prompt: 'Prompt mới {{workItem}}' });
+  assert.deepEqual(prompt.flow.steps[1], reordered.steps[1]);
+  const skill = await service.promoteRetry({ runId: retry.id, field: 'skill', expected: 'review-base' });
+  assert.deepEqual(skill.flow.steps[0], { ...prompt.flow.steps[0], skill: '' });
+  const { id: newSchedule } = await service.schedule({ flowId: flow.id, item: key, schedule: {
+    at: Date.now() + 900_000, zone: 'Asia/Ho_Chi_Minh', frequency: 'once',
+  } });
+
+  await service.run({ flowId: flow.id, item: key });
+  const future = await finished(service);
+  assert.equal(future.status, 'passed');
+  assert.match(calls[3].prompt, /^Prompt mới 1301382/);
+  const state = service.state();
+  assert.deepEqual(state.jobs.find(({ id }) => id === oldSchedule).flow, flow);
+  assert.deepEqual(state.jobs.find(({ id }) => id === newSchedule).flow, skill.flow);
+  assert.deepEqual(state.runs.find(({ id }) => id === retry.id), retry);
+  assert.deepEqual(state.runs.find(({ id }) => id === original.id), original);
+
+  await service.save({ ...skill.flow, steps: [skill.flow.steps[1]] });
+  await assert.rejects(service.promoteRetry({ runId: retry.id, field: 'prompt' }), /Không xác định được bước/);
+});

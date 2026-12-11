@@ -115,6 +115,12 @@
 .sdlc-compare-step summary { display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:6px; font-size:11px; overflow-wrap:anywhere; }
 .sdlc-compare-step summary > strong { flex:1 1 160px; min-width:0; }
 .sdlc-compare-step .sdlc-compare-grid { padding:0 5px 5px; }
+.sdlc-compare-save { display:grid; gap:6px; padding:8px; min-width:0; font-size:11px; overflow-wrap:anywhere;
+  border:1px solid var(--sdlc-edge); border-radius:5px; background:#20212e; }
+.sdlc-compare-save-field { display:grid; justify-items:start; gap:4px; min-width:0; }
+.sdlc-compare-save-field details { width:100%; }
+.sdlc-compare-save-field summary { color:var(--sdlc-muted); }
+.sdlc-compare-save-field pre { background:#161720; border-radius:4px; }
 @media(max-width:520px){ .sdlc-compare-grid { grid-template-columns:minmax(0,1fr); } }
 .sdlc-run-body { padding:7px; display:grid; gap:6px; }
 .sdlc-run-body > button { justify-self:start; }

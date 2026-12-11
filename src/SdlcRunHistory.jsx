@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, FileText, GitCompareArrows, Square } from 'lucide-react';
-import { runLabels, stepForRun } from '../server/sdlc-model.mjs';
+import { ChevronRight, FileText, GitCompareArrows, Save, Square } from 'lucide-react';
+import { matchingStepIndex, retryPromotion, runLabels, stepForRun } from '../server/sdlc-model.mjs';
 
 const time = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 const formatTime = (value) => time.format(value);
@@ -61,9 +61,47 @@ function InputComparison({ original, run }) {
   </details>);
 }
 
-function RetryComparison({ run, original, report }) {
+function SaveRetrySettings({ run, flow, draft, busy, save }) {
+  const target = retryPromotion(run, flow);
+  if (!target?.fields.length) return null;
+  if (target.index < 0) return <p className="sdlc-muted">Không xác định được bước tương ứng trong luồng đã lưu.</p>;
+  const step = flow.steps[target.index];
+  const editing = draft?.id === flow.id;
+  const draftIndex = editing ? matchingStepIndex(draft.steps, flow.steps, target.index) : -1;
+  return <section className="sdlc-compare-save" aria-label="Lưu vào cấu hình luồng">
+    <strong>Lưu vào cấu hình luồng</strong>
+    <small>{flow.name} · Bước {target.index + 1} · {step.name}</small>
+    {target.fields.map((field) => {
+      const previous = step[field] ?? '';
+      const value = target.override[field];
+      const saved = previous === value;
+      const pending = draft?.steps[draftIndex]?.[field] ?? '';
+      const conflict = editing && (draftIndex < 0 || (pending !== previous && pending !== value));
+      return <div className="sdlc-compare-save-field" key={field}>
+        <button type="button" className="button secondary" disabled={busy || saved || conflict}
+          onClick={() => save(run.id, field, previous)}>
+          <Save size={14} /> {saved ? 'Đã lưu ' : 'Lưu '}{field}
+        </button>
+        {conflict && <small>Bước này có thay đổi chưa lưu trong Điều phối.</small>}
+        {!saved && (field === 'prompt' ? <details>
+          <summary>Xem prompt đang lưu và prompt sẽ lưu</summary>
+          <div className="sdlc-compare-grid">
+            <div className="sdlc-compare-cell"><strong>Đang lưu</strong><pre>{previous}</pre></div>
+            <div className="sdlc-compare-cell"><strong>Sẽ lưu</strong><pre>{value}</pre></div>
+          </div>
+        </details> : <small>{formatSkill(previous)} → {formatSkill(value)}</small>)}
+      </div>;
+    })}
+    <small>Cấu hình này được dùng cho lần chạy mới và lịch đặt mới.</small>
+  </section>;
+}
+
+function RetryComparison({ run, original, report, flow, draft, busy, save }) {
   const [open, setOpen] = useState(false);
-  if (!original) return <p className="sdlc-muted">Không tìm thấy lần lỗi gốc trong lịch sử đã lưu.</p>;
+  if (!original) return <>
+    <p className="sdlc-muted">Không tìm thấy lần lỗi gốc trong lịch sử đã lưu.</p>
+    <SaveRetrySettings run={run} flow={flow} draft={draft} busy={busy} save={save} />
+  </>;
   const steps = Math.max(original.steps.length, run.steps.length);
   const failedStep = original.steps.findIndex((step) => ['failed', 'interrupted'].includes(step.status));
   return <details className="sdlc-compare" onToggle={(event) => setOpen(event.currentTarget.open)}>
@@ -74,6 +112,7 @@ function RetryComparison({ run, original, report }) {
         <RunSummary run={run} label="Lần chạy lại" report={report} />
       </div>
       <InputComparison original={original} run={run} />
+      <SaveRetrySettings run={run} flow={flow} draft={draft} busy={busy} save={save} />
       {Array.from({ length: steps }, (_, index) => {
         const before = original.steps[index];
         const after = run.steps[index];
@@ -101,7 +140,7 @@ function editLabel(run) {
   return original.prompt !== override.prompt ? 'Đã sửa prompt' : 'Đã đổi skill';
 }
 
-export default function SdlcRunHistory({ runs, focusedRun, report, stop }) {
+export default function SdlcRunHistory({ runs, focusedRun, report, stop, flows, draft, busy, save }) {
   const target = useRef(null);
   const [retriesOnly, setRetriesOnly] = useState(false);
   const retries = runs.filter((run) => run.retry);
@@ -130,7 +169,8 @@ export default function SdlcRunHistory({ runs, focusedRun, report, stop }) {
           </span><Status entry={run} />
         </summary>
         <div className="sdlc-run-body">
-          {run.retry && <RetryComparison run={run} original={byId.get(run.retry.of)} report={report} />}
+          {run.retry && <RetryComparison run={run} original={byId.get(run.retry.of)} report={report}
+            flow={flows.find(({ id, workspace }) => id === run.flow.id && workspace === run.workspace)} draft={draft} busy={busy} save={save} />}
           {run.error && <pre>{run.error}</pre>}
           {run.steps.map((step, number) => <div key={number} className="sdlc-run-step">
             <div><strong>{number + 1}. {step.name}</strong><Status entry={step} /></div>
