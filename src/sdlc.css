@@ -98,7 +98,24 @@
 .sdlc-runs { padding:8px; display:grid; gap:5px; }
 .sdlc-runs > details { border:1px solid var(--sdlc-edge); border-radius:6px; }
 .sdlc-runs > details > summary,.sdlc-run-step > div { display:flex; gap:6px; align-items:center; padding:6px; font-size:11px; }
-.sdlc-runs > details > summary span:first-of-type { flex:1; }
+.sdlc-run-title { flex:1; min-width:0; overflow-wrap:anywhere; }
+.sdlc-run-title .sdlc-run-edit { color:var(--sdlc-accent); margin-top:3px; }
+.sdlc-run-filter { border-top:0; background:#171821; }
+.sdlc-compare { min-width:0; border:1px solid var(--sdlc-edge); background:#191b26; border-radius:6px; }
+.sdlc-compare > summary { display:flex; align-items:center; gap:6px; padding:8px; color:var(--sdlc-accent); font-size:11px; }
+.sdlc-compare[open] > summary > svg:first-child { transform:none; }
+.sdlc-compare-body { display:grid; gap:7px; padding:0 6px 6px; min-width:0; }
+.sdlc-compare-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; }
+.sdlc-compare-cell { display:grid; align-content:start; justify-items:start; gap:4px; min-width:0; padding:6px;
+  background:#20212e; border:1px solid var(--sdlc-edge); border-radius:5px; font-size:11px; overflow-wrap:anywhere; }
+.sdlc-compare-cell p { color:var(--sdlc-muted); }
+.sdlc-compare-cell pre { width:100%; min-width:0; background:#161720; border-radius:4px; padding:6px; }
+.sdlc-compare-heading { display:flex; gap:4px; flex-wrap:wrap; align-items:center; }
+.sdlc-compare-step { border:1px solid var(--sdlc-edge); border-radius:5px; min-width:0; }
+.sdlc-compare-step summary { display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:6px; font-size:11px; overflow-wrap:anywhere; }
+.sdlc-compare-step summary > strong { flex:1 1 160px; min-width:0; }
+.sdlc-compare-step .sdlc-compare-grid { padding:0 5px 5px; }
+@media(max-width:520px){ .sdlc-compare-grid { grid-template-columns:minmax(0,1fr); } }
 .sdlc-run-body { padding:7px; display:grid; gap:6px; }
 .sdlc-run-body > button { justify-self:start; }
 .sdlc-run-step { padding:4px; background:#161720; border-radius:5px; font-size:11px; overflow-wrap:anywhere; }

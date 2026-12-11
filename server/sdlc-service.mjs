@@ -67,7 +67,11 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       source, status: 'queued', createdAt: clock(),
       ...(retry && { retry }), steps: retry ? task.steps.slice(0, retry.from).map((step) => ({ ...step, reused: true })) : [] });
     const done = next.runs.filter((run) => !['running', 'queued'].includes(run.status));
-    if (done.length > 40) next.runs = next.runs.filter((run) => !done.slice(40).includes(run));
+    if (done.length > 40) {
+      const older = new Set(done.slice(40).map(({ id }) => id));
+      const referenced = new Set(next.runs.filter(({ id }) => !older.has(id)).map(({ retry }) => retry?.of));
+      next.runs = next.runs.filter(({ id }) => !older.has(id) || referenced.has(id));
+    }
     return id;
   }
 

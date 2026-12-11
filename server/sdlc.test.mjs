@@ -224,3 +224,33 @@ test('retries a failed work item in its own checkout with the saved flow, using 
   assert.deepEqual(service.state().overview.issues, []);
   await assert.rejects(service.retry({ runId: partial.id, mode: 'full' }), /kết quả mới hơn/);
 });
+
+test('keeps a retry’s original failure available when older run history is pruned', async (t) => {
+  const { root, profile } = await fixture(t);
+  const service = await createSdlcService(profile);
+  const { active: workspace } = await service.configure(root);
+  const flow = await service.save({ name: 'Rà soát', steps: [defaultStep] });
+  await service.close();
+
+  const profileFile = path.join(profile, 'sdlc.json');
+  const data = JSON.parse(await readFile(profileFile, 'utf8'));
+  const run = (id, status) => ({ id, status, workspace, item: key, flow, createdAt: 1, steps: [] });
+  data.runs = [
+    { ...run('recent-retry', 'passed'), retry: { of: 'original-failure', mode: 'full', from: 0 } },
+    ...Array.from({ length: 39 }, (_, index) => run('completed-' + index, 'passed')),
+    { ...run('original-failure', 'failed'), error: 'Kết quả lỗi trước đó' },
+    run('unrelated-old-run', 'passed'),
+  ];
+  await writeFile(profileFile, JSON.stringify(data));
+
+  const reopened = await createSdlcService(profile, {
+    runner: async ({ sessionId }) => ({ text: 'OK', sessionId }),
+  });
+  t.after(reopened.close);
+  await reopened.run({ flowId: flow.id, item: key });
+  const runs = reopened.state(key).runs;
+  assert.equal(runs.find(({ id }) => id === 'recent-retry').retry.of, 'original-failure');
+  assert.equal(runs.find(({ id }) => id === 'original-failure').error, 'Kết quả lỗi trước đó');
+  assert.ok(!runs.some(({ id }) => id === 'unrelated-old-run'));
+  await finished(reopened);
+});

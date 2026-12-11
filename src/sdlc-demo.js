@@ -52,6 +52,21 @@ let data = {
       createdAt: now - 300_000, source: 'manual', steps: [
         { ...initial.steps[0], status: 'passed' }, { ...initial.steps[1], status: 'running' },
       ] },
+    { id: 'retry-publish', workspace: 'demo', item: items[0].key, flow: initial, status: 'passed',
+      createdAt: now - 1_200_000, end: now - 1_050_000, source: 'manual',
+      retry: { of: 'failed-publish', mode: 'step', from: 1, override: {
+        index: 1, prompt: 'Đối chiếu lại {{testcasePath}} theo tiêu chí AC-02 và giữ bản nháp khi mất quyền.', skill: 'specify.plan',
+      } },
+      steps: [
+        { ...initial.steps[0], status: 'passed', result: 'Đã rà soát ba tiêu chí nghiệm thu.', reused: true },
+        { ...initial.steps[1], skill: 'specify.plan', status: 'passed', result: 'TC-03 đạt. Khi mất quyền, yêu cầu gửi bị từ chối và nội dung vẫn ở bản nháp.' },
+        { ...initial.steps[2], status: 'passed', result: 'Đã tổng hợp kết quả kiểm thử và cập nhật hồ sơ bàn giao.' },
+      ] },
+    { id: 'failed-publish', workspace: 'demo', item: items[0].key, flow: initial, status: 'failed',
+      createdAt: now - 1_500_000, end: now - 1_380_000, source: 'manual', steps: [
+        { ...initial.steps[0], status: 'passed', result: 'Đã rà soát ba tiêu chí nghiệm thu.' },
+        { ...initial.steps[1], status: 'failed', result: 'TC-03 lỗi. Sau khi quyền bị thu hồi, bản nháp vẫn chuyển sang Đang duyệt.' },
+      ] },
     { id: 'failed-checks', workspace: 'demo-release', item: items[0].key, flow: checks, status: 'failed',
       createdAt: now - 3_000_000, end: now - 2_520_000, source: 'manual', steps: [
         { ...checks.steps[0], status: 'passed', result: 'Đã rà soát spec.' },

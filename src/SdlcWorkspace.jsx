@@ -1,17 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, BookOpen, Braces, ChevronRight, ClipboardList, Clock3, FileText, Folder, FolderOpen,
-  Layers3, LayoutGrid, RefreshCw, Search, Settings2, Square, X } from 'lucide-react';
+  Layers3, LayoutGrid, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { defaultStep, runLabels, workItemParts } from '../server/sdlc-model.mjs';
+import { defaultStep, workItemParts } from '../server/sdlc-model.mjs';
 import SdlcFlow from './SdlcFlow.jsx';
 import SdlcOverview from './SdlcOverview.jsx';
+import SdlcRunHistory from './SdlcRunHistory.jsx';
 import { demoSdlc } from './sdlc-demo.js';
 import './sdlc.css';
 
 const demo = !window.orbitSdlc;
 const api = window.orbitSdlc || demoSdlc;
-const formatTime = (value) => new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(value);
 const fallbackFlow = () => ({ name: 'Review work item', steps: [{ ...defaultStep }] });
 const empty = { workspaces: [], flows: [], jobs: [], runs: [], active: '', otherSchedules: 0,
   overview: { active: [], issues: [], upcoming: [] } };
@@ -99,37 +99,6 @@ function ArtifactDisplay({ file, open }) {
       {file.text}</Markdown></article> : <pre>{file.text}</pre>)}
     {file.truncated && <p className="sdlc-muted">Đang hiển thị phần đầu của tệp.</p>}
   </div>;
-}
-
-function RunHistory({ runs, focusedRun, report, stop }) {
-  const target = useRef(null);
-  const found = Boolean(focusedRun && runs.some(({ id }) => id === focusedRun));
-  useEffect(() => {
-    target.current?.focus({ preventScroll: true });
-    target.current?.scrollIntoView({ block: 'nearest' });
-  }, [focusedRun, found]);
-  if (!runs.length) return <p className="sdlc-empty">Chưa có lần chạy cho work item này.</p>;
-  return <div className="sdlc-runs">{runs.map((run, index) => <details key={run.id}
-    open={found ? run.id === focusedRun : index === 0} data-focused={run.id === focusedRun || undefined}>
-    <summary ref={run.id === focusedRun ? target : null}><ChevronRight size={14} /><span><strong>{run.flow.name}</strong>
-      <small>{formatTime(run.createdAt)} · {run.retry ? (run.retry.mode === 'step' ? 'Chạy lại từ bước ' + (run.retry.from + 1) : 'Chạy lại cả luồng') :
-        run.source === 'manual' ? 'Chạy thủ công' : 'Theo lịch'}</small></span>
-      <span className="sdlc-run-status" data-status={run.status}>{runLabels[run.status]}</span></summary>
-    <div className="sdlc-run-body">
-      {run.error && <pre>{run.error}</pre>}
-      {run.steps.map((step, number) => <div key={number} className="sdlc-run-step">
-        <div><strong>{number + 1}. {step.name}</strong><span className="sdlc-run-status" data-status={step.status}>
-          {step.reused ? 'Dùng lại kết quả' : runLabels[step.status]}</span></div>
-        <small>{step.skill ? '/' + step.skill + ' · ' : ''}{step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}{step.sessionId && ' · ' + step.sessionId}</small>
-        {step.result && <details open={run.id === focusedRun && step.status === 'failed'}><summary>Kết quả của bước</summary><pre>{step.result}</pre></details>}
-        {step.nextAction && <p>Việc tiếp theo · {step.nextAction}</p>}
-        {step.reportFile && <button type="button" className="button secondary" onClick={() => report(step.reportFile)}><FileText size={14} /> Xem báo cáo</button>}
-      </div>)}
-      {['queued', 'running'].includes(run.status) && <button type="button" className="button secondary" onClick={() => stop(run.id)}><Square size={13} /> Dừng lần chạy</button>}
-      {run.reportPath && !['queued', 'running', 'stopped'].includes(run.status) && <button type="button" className="button secondary"
-        onClick={() => report(run.reportPath + '/orbit-run.md')}><FileText size={14} /> Nhật ký chung</button>}
-    </div>
-  </details>)}</div>;
 }
 
 export default function SdlcWorkspace() {
@@ -328,7 +297,7 @@ export default function SdlcWorkspace() {
               <button type="button" aria-pressed={tab === 'results'} disabled={Boolean(items && !availableItem)} onClick={() => selectTab('results')}>Kết quả <small>{listing?.reports.length ?? '—'}</small></button>
               <button type="button" aria-pressed={tab === 'runs'} onClick={() => selectTab('runs')}>Lần chạy <small>{runList.length}</small></button>
             </div>
-            {tab === 'runs' ? <RunHistory runs={runList} focusedRun={focus?.type === 'run' ? focus.id : null}
+            {tab === 'runs' ? <SdlcRunHistory key={state.active + ':' + chosen} runs={runList} focusedRun={focus?.type === 'run' ? focus.id : null}
               stop={(id) => request(async () => setState(await call('stop', id)))}
               report={(path) => request(async () => {
                 const rows = await call('artifacts', chosen);
