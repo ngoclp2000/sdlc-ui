@@ -84,6 +84,18 @@
 .sdlc-hook summary { display:flex; align-items:center; gap:5px; color:var(--sdlc-accent); font-size:10px; }
 .sdlc-hook[open] > :not(summary) { margin-top:7px; }
 .sdlc-hook[open] > summary > svg:first-child { transform:none !important; }
+.sdlc-step-history { padding:7px; border:1px solid var(--sdlc-edge); border-radius:6px; }
+.sdlc-step-history > summary { display:flex; align-items:center; gap:6px; color:var(--sdlc-accent); font-size:11px; }
+.sdlc-step-history[open] > summary > svg:first-child { transform:none; }
+.sdlc-step-history p,.sdlc-step-history small { color:var(--sdlc-muted); font-size:10px; }
+.sdlc-step-history p { margin-top:7px; }
+.sdlc-step-history ol { display:grid; gap:6px; margin:7px 0 0; padding:0; list-style:none; }
+.sdlc-step-change { min-width:0; padding:6px; border:1px solid var(--sdlc-edge); border-radius:6px; }
+.sdlc-step-change summary { display:flex; gap:4px 8px; flex-wrap:wrap; font-size:11px; }
+.sdlc-step-change summary span { color:var(--sdlc-muted); }
+.sdlc-step-change details > :not(summary) { margin-top:6px; }
+.sdlc-step-change-source { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+.sdlc-step-change pre { margin:0; overflow:auto; max-height:180px; white-space:pre-wrap; overflow-wrap:anywhere; font:11px/1.5 var(--mono); }
 .sdlc-step-actions { display:flex; gap:5px; justify-content:end; }
 .sdlc-add-step { width:100%; border-style:dashed; }
 .sdlc-variables { font-size:10px; color:var(--sdlc-muted); }

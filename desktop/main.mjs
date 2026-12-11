@@ -106,7 +106,8 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
       if (error) throw new Error(error);
       return { ok: true };
     }
-    if (['state', 'select', 'items', 'artifacts', 'skills', 'save', 'run', 'promoteRetry', 'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop'].includes(action)) {
+    if (['state', 'select', 'items', 'artifacts', 'skills', 'save', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
+      'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop'].includes(action)) {
       return sdlc[action](payload);
     }
     throw new Error('Thao tác Luồng SDLC không hợp lệ.');

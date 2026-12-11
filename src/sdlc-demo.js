@@ -1,4 +1,5 @@
 import { checkoutOverview, defaultStep, promoteRetryInput, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
+import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from '../server/sdlc-history.mjs';
 
 export const initialFlow = {
   name: 'Review spec và testcase',
@@ -27,18 +28,27 @@ const specs = {
   'research.md': '# Nghiên cứu\n\nĐối chiếu luồng biên tập và trạng thái sau khi gửi.',
   'implement.report.md': '# Báo cáo triển khai\n\nĐã đối chiếu tiêu chí nghiệm thu với các testcase. Còn một kịch bản gửi lại cần chạy.',
 };
-const initial = { id: 'demo-review', workspace: 'demo', ...initialFlow };
+const makeId = () => crypto.randomUUID();
+const initial = { id: 'demo-review', workspace: 'demo', ...initialFlow,
+  steps: initialFlow.steps.map((step, index) => ({ ...step, id: 'demo-step-' + index })) };
 const checks = { ...initial, id: 'demo-checks', workspace: 'demo-release', name: 'Kiểm thử hồi quy' };
 const build = { ...initial, id: 'demo-build', workspace: 'demo-release', name: 'Chuẩn bị bàn giao RC4' };
 const readers = { specs: '.specify/specs', testData: '.specify/tests/testdata', tfs: '' };
 const demoSkills = ['review-spec', 'review-testcase', 'specify.plan'];
 const now = Date.now();
+const testedPrompt = 'Đối chiếu lại {{testcasePath}} theo tiêu chí AC-02 và giữ bản nháp khi mất quyền.';
+const savedReview = { ...initial, steps: initial.steps.map((step, index) => index === 1 ? { ...step, prompt: testedPrompt } : step) };
 let data = {
   active: 'demo', workspaces: [
     { id: 'demo', name: 'MISA.TaskGov.AI', root: 'D:\\SourceCode\\MISA.TaskGov.AI', ...readers },
     { id: 'demo-release', name: 'MISA.TaskGov.AI.Release', root: 'D:\\SourceCode\\MISA.TaskGov.AI.Release', ...readers },
   ],
-  flows: [initial, checks, build],
+  flows: [savedReview, checks, build],
+  stepHistory: [{
+    id: 'demo-prompt-saved', workspace: 'demo', flowId: initial.id, stepId: initial.steps[1].id, field: 'prompt',
+    before: initial.steps[1].prompt, after: testedPrompt, at: now - 900_000,
+    origin: { kind: 'retry', runId: 'retry-publish', item: items[0].key, at: now - 1_200_000 },
+  }],
   jobs: [
     { id: 'release-review', workspace: 'demo-release', item: items[3].key, flow: build, enabled: true,
       nextAt: now + 3_600_000, frequency: 'once', zone: 'Asia/Ho_Chi_Minh' },
@@ -55,7 +65,7 @@ let data = {
     { id: 'retry-publish', workspace: 'demo', item: items[0].key, flow: initial, status: 'passed',
       createdAt: now - 1_200_000, end: now - 1_050_000, source: 'manual',
       retry: { of: 'failed-publish', mode: 'step', from: 1, override: {
-        index: 1, prompt: 'Đối chiếu lại {{testcasePath}} theo tiêu chí AC-02 và giữ bản nháp khi mất quyền.', skill: 'specify.plan',
+        index: 1, prompt: testedPrompt, skill: 'specify.plan',
       } },
       steps: [
         { ...initial.steps[0], status: 'passed', result: 'Đã rà soát ba tiêu chí nghiệm thu.', reused: true },
@@ -82,6 +92,7 @@ function state(item) {
     jobs: data.jobs.filter((row) => row.workspace === data.active),
     runs: data.runs.filter((row) => row.workspace === data.active && (!item || row.item === item)),
     otherSchedules: data.jobs.filter((row) => row.workspace !== data.active && row.enabled).length,
+    historyVersion: data.stepHistory[0]?.id || '',
     overview: checkoutOverview(data.runs, data.jobs) });
 }
 
@@ -134,17 +145,26 @@ export async function demoSdlc(action, payload) {
     return { ...file, text: specs[file.name] || JSON.stringify(results?.metrics || { workItem: payload.item.split('/').at(-1), dataset: 'publish-fixture' }, null, 2), results };
   }
   if (action === 'save') {
-    const flow = { ...payload, workspace: data.active, id: payload.id || crypto.randomUUID() };
-    data.flows = [...data.flows.filter((row) => row.id !== flow.id), flow];
+    const old = data.flows.find((row) => row.id === payload.id && row.workspace === data.active);
+    const flow = { ...payload, workspace: data.active, id: payload.id || makeId(),
+      steps: payload.steps.map((step) => ({ ...step, id: step.id || makeId() })) };
+    recordEditorChanges(data, old, flow, makeId, Date.now());
+    data.flows = old ? data.flows.map((row) => row === old ? flow : row) : [...data.flows, flow];
     return flow;
   }
   if (action === 'promoteRetry') {
     const run = data.runs.find((row) => row.id === payload.runId && row.workspace === data.active);
     const index = data.flows.findIndex((row) => row.id === run?.flow.id && row.workspace === run?.workspace);
-    const updated = promoteRetryInput(run, data.flows[index], payload.field, payload.expected);
+    const previous = data.flows[index];
+    const updated = promoteRetryInput(run, previous, payload.field, payload.expected);
+    const origin = { kind: 'retry', runId: run.id, item: run.item, at: run.createdAt };
+    recordStepInput(data, updated.flow, updated.flow.steps[updated.index], payload.field, previous.steps[updated.index][payload.field] ?? '',
+      origin, makeId(), Date.now());
     data.flows[index] = updated.flow;
     return updated;
   }
+  if (action === 'stepHistory') return structuredClone(stepInputHistory(data, payload));
+  if (action === 'restoreStep') return restoreStepInput(data, payload, makeId(), Date.now());
   if (action === 'retry') {
     const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload.runId);
     if (!issue || issue.retryPending) return { error: 'Luồng đã có lần chạy mới.' };

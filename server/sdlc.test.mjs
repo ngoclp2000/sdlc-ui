@@ -308,3 +308,65 @@ test('promotes individual retry fields to the saved step without modifying run o
   await service.save({ ...skill.flow, steps: [skill.flow.steps[1]] });
   await assert.rejects(service.promoteRetry({ runId: retry.id, field: 'prompt' }), /Không xác định được bước/);
 });
+
+test('records step edits and retry provenance, and restores a single field even after the retry leaves history', async (t) => {
+  const { temporary, root, profile } = await fixture(t);
+  let calls = 0;
+  const service = await createSdlcService(profile, { runner: async ({ sessionId }) => {
+    if (++calls === 1) throw new Error('Fixture error');
+    return { text: 'OK', sessionId };
+  } });
+  t.after(() => service.close());
+  const { active: workspace } = await service.configure(root);
+  const flow = await service.save({ name: 'Rà soát', steps: [{ ...defaultStep, prompt: 'Bản gốc', skill: 'review-base' }] });
+  const stepId = flow.steps[0].id;
+  const query = { flowId: flow.id, stepId };
+  await service.run({ flowId: flow.id, item: key });
+  const failed = await finished(service);
+  await service.retry({ runId: failed.id, mode: 'step', edit: { prompt: 'Bản chạy thử', skill: 'review-next' } });
+  const run = await finished(service);
+  assert.deepEqual(await service.stepHistory(query), []);
+  await service.promoteRetry({ runId: run.id, field: 'prompt', expected: 'Bản gốc' });
+  await service.promoteRetry({ runId: run.id, field: 'skill', expected: 'review-base' });
+  const [skillChange, promptChange] = await service.stepHistory(query);
+  assert.deepEqual(promptChange.origin, { kind: 'retry', runId: run.id, item: key, at: run.createdAt });
+  assert.equal(skillChange.before, 'review-base');
+  assert.equal(skillChange.runAvailable, true);
+
+  const latest = service.state().flows[0];
+  await service.save({ ...latest, steps: [{ ...latest.steps[0], name: 'Đổi tên bước', prompt: 'Chỉnh trong Điều phối' }] });
+  const [manual] = await service.stepHistory(query);
+  assert.equal(manual.origin.kind, 'editor');
+  assert.equal(manual.before, 'Bản chạy thử');
+  assert.equal(manual.after, 'Chỉnh trong Điều phối');
+  await service.save(service.state().flows[0]);
+  assert.equal((await service.stepHistory(query)).length, 3);
+  await assert.rejects(service.restoreStep({ changeId: promptChange.id, expected: 'Bản chạy thử' }), /đã thay đổi/);
+
+  const second = path.join(temporary, 'checkout khác');
+  await mkdir(second);
+  await service.configure(second);
+  assert.deepEqual(await service.stepHistory(query), []);
+  await assert.rejects(service.restoreStep({ changeId: promptChange.id }), /Không tìm thấy bước/);
+  await service.select(workspace);
+  await service.close();
+
+  const file = path.join(profile, 'sdlc.json');
+  const persisted = JSON.parse(await readFile(file, 'utf8'));
+  persisted.runs = []; // Remove the run records while preserving configuration history.
+  await writeFile(file, JSON.stringify(persisted));
+  const reopened = await createSdlcService(profile);
+  t.after(reopened.close);
+  const history = await reopened.stepHistory(query);
+  assert.equal(history.find(({ id }) => id === promptChange.id).origin.runId, run.id);
+  assert.equal(history.find(({ id }) => id === promptChange.id).runAvailable, false);
+  const restored = await reopened.restoreStep({ changeId: promptChange.id, expected: 'Chỉnh trong Điều phối' });
+  assert.equal(restored.field, 'prompt');
+  assert.equal(restored.flow.steps[0].prompt, 'Bản gốc');
+  assert.equal(restored.flow.steps[0].skill, 'review-next');
+  assert.equal(restored.flow.steps[0].name, 'Đổi tên bước');
+  const [restoration] = await reopened.stepHistory(query);
+  assert.equal(restoration.origin.changeId, promptChange.id);
+  const undone = await reopened.restoreStep({ changeId: restoration.id, expected: 'Bản gốc' });
+  assert.equal(undone.flow.steps[0].prompt, 'Chỉnh trong Điều phối');
+});

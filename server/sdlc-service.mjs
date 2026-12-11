@@ -5,9 +5,10 @@ import path from 'node:path';
 import { catalog } from './catalog.mjs';
 import { checkedPath, createRunFolder, getWorkItem, listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from './sdlc-workspace.mjs';
 import { checkoutOverview, expand, nextDaily, normalizeFlow, normalizeSchedule, promoteRetryInput, retryOverride, stepForRun } from './sdlc-model.mjs';
+import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from './sdlc-history.mjs';
 import { runClaude } from './sdlc-runner.mjs';
 
-const empty = () => ({ active: '', workspaces: {}, flows: [], jobs: [], runs: [] });
+const empty = () => ({ active: '', workspaces: {}, flows: [], jobs: [], runs: [], stepHistory: [] });
 const workspaceId = (item) => createHash('sha256').update(JSON.stringify([item.root, item.specs, item.testData])).digest('hex').slice(0, 16);
 
 export async function createSdlcService(profile, { config = () => '', runner = runClaude, clock = Date.now } = {}) {
@@ -59,6 +60,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     runs: data.runs.filter((entry) => entry.workspace === data.active && (!item || entry.item === item)),
     otherSchedules: data.jobs.filter((entry) => entry.workspace !== data.active && entry.enabled).length,
     overview: checkoutOverview(data.runs, data.jobs),
+    historyVersion: data.stepHistory[0]?.id || '',
   });
 
   function newRun(next, task, source, retry) {
@@ -226,7 +228,9 @@ export async function createSdlcService(profile, { config = () => '', runner = r
 
   await store((next) => {
     const unfinished = next.runs.filter((run) => run.status === 'running');
-    if (!unfinished.length) return;
+    const missingIds = next.flows.flatMap((flow) => flow.steps.filter((step) => !step.id));
+    if (!unfinished.length && !missingIds.length) return;
+    for (const step of missingIds) step.id = randomUUID();
     for (const run of unfinished) {
       run.status = 'interrupted';
       run.end = clock();
@@ -286,6 +290,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
           return { ...step, id: existing.delete(id) ? id : randomUUID() };
         });
         const entry = { ...row, steps, id: old?.id || randomUUID() };
+        recordEditorChanges(next, old, entry, randomUUID, clock());
         if (old) Object.assign(old, entry);
         else next.flows.push(entry);
         return entry;
@@ -302,10 +307,18 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       return store((next) => {
         const run = next.runs.find((entry) => entry.id === runId && entry.workspace === next.active);
         const index = next.flows.findIndex((entry) => entry.id === run?.flow.id && entry.workspace === run?.workspace);
-        const updated = promoteRetryInput(run, next.flows[index], field, expected);
+        const previous = next.flows[index];
+        const updated = promoteRetryInput(run, previous, field, expected);
+        const origin = { kind: 'retry', runId: run.id, item: run.item, at: run.createdAt };
+        recordStepInput(next, updated.flow, updated.flow.steps[updated.index], field, previous.steps[updated.index][field] ?? '',
+          origin, randomUUID(), clock());
         next.flows[index] = updated.flow;
         return updated;
       });
+    },
+    async stepHistory(payload) { return stepInputHistory(data, payload); },
+    async restoreStep(payload) {
+      return store((next) => restoreStepInput(next, payload, randomUUID(), clock()));
     },
     async retryOptions(runId) {
       const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === runId);

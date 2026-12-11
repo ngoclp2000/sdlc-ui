@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronRight, FileOutput, Play, Plus, Save, Trash2, Workflow } from 'lucide-react';
 import { defaultStep, variables } from '../server/sdlc-model.mjs';
+import SdlcStepHistory from './SdlcStepHistory.jsx';
 
 const localTime = (time, zone) => time ? new Intl.DateTimeFormat('vi-VN', {
   dateStyle: 'short', timeStyle: 'short', ...(zone && { timeZone: zone }),
 }).format(time) : '—';
 
-function FlowStep({ step, index, count, skills, patch, move, remove, open, toggle }) {
+function FlowStep({ step, index, count, skills, patch, move, remove, open, toggle, history }) {
   return <div className="sdlc-step">
     <div className="sdlc-step-heading">
       <button className="sdlc-step-toggle" type="button" aria-expanded={open} onClick={toggle}>
@@ -38,6 +39,7 @@ function FlowStep({ step, index, count, skills, patch, move, remove, open, toggl
         </div>
         <label>Việc cần làm tiếp<textarea rows={2} value={step.handoff} placeholder="Ví dụ đối chiếu các testcase còn thiếu" onChange={(event) => patch('handoff', event.target.value)} /></label>
       </details>
+      {history && <SdlcStepHistory step={step} {...history} />}
       <div className="sdlc-step-actions">
         <button type="button" className="icon-button" aria-label="Di chuyển bước lên" disabled={index === 0} onClick={() => move(-1)}><ArrowUp size={14} /></button>
         <button type="button" className="icon-button" aria-label="Di chuyển bước xuống" disabled={index + 1 === count} onClick={() => move(1)}><ArrowDown size={14} /></button>
@@ -47,7 +49,7 @@ function FlowStep({ step, index, count, skills, patch, move, remove, open, toggl
   </div>;
 }
 
-export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, busy, item, jobs, focusedJob, otherSchedules, save, run, schedule, removeSchedule }) {
+export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, busy, item, jobs, focusedJob, otherSchedules, save, run, schedule, removeSchedule, history }) {
   const [opened, setOpened] = useState(-1);
   const [at, setAt] = useState('');
   const [frequency, setFrequency] = useState('once');
@@ -59,6 +61,7 @@ export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, bu
   }, [focusedJob, found, tab]);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const update = (steps) => setFlow({ ...flow, steps });
+  const savedSteps = new Map(flows.find(({ id }) => id === flow.id)?.steps.map((step) => [step.id, step]));
   function choose(id) {
     const selected = flows.find((row) => row.id === id);
     setFlow(selected ? structuredClone(selected) : { name: 'Luồng mới', steps: [{ ...defaultStep }] });
@@ -81,7 +84,8 @@ export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, bu
           <button type="button" className="button secondary" onClick={() => choose('')}><Plus size={14} /> Luồng mới</button>
         </div>
         <div className="sdlc-steps">
-          {flow.steps.map((step, index) => <FlowStep key={index} step={step} index={index} count={flow.steps.length} skills={skills}
+          {flow.steps.map((step, index) => <FlowStep key={step.id || index} step={step} index={index} count={flow.steps.length} skills={skills}
+            history={savedSteps.has(step.id) ? { ...history, flowId: flow.id, savedStep: savedSteps.get(step.id), busy } : undefined}
             open={opened === index} toggle={() => setOpened(opened === index ? -1 : index)}
             patch={(key, value) => update(flow.steps.map((row, position) => position === index ? { ...row, [key]: value } : row))}
             move={(direction) => {

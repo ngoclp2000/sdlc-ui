@@ -24,6 +24,8 @@ async function call(action, payload) {
   return result;
 }
 
+const loadStepHistory = (flowId, stepId) => call('stepHistory', { flowId, stepId });
+
 function CheckoutDialog({ entry, close, save, busy, request }) {
   const panel = useRef(null);
   const [fields, setFields] = useState(() => ({ root: entry?.root || '', specs: entry?.specs || '.specify/specs',
@@ -187,6 +189,9 @@ export default function SdlcWorkspace() {
     selection.current += 1;
     try {
       const next = await call(action, payload);
+      if (target?.type === 'run' && !next.runs.some(({ id }) => id === target.id)) {
+        throw new Error('Lần chạy này đã ra khỏi lịch sử được lưu.');
+      }
       if (next.active !== state.active || action === 'configure') {
         setItems(null);
         setFlow(null);
@@ -217,6 +222,18 @@ export default function SdlcWorkspace() {
   const visible = tab === 'results' ? listing?.reports || [] : listing?.documents || [];
   const runList = state.runs.filter((run) => run.item === chosen);
   const refreshState = async () => setState(await call('state', view.current.chosen));
+  async function saveStepInput(action, payload, field, message) {
+    const { flow: saved, index } = await call(action, payload);
+    const value = saved.steps[index][field];
+    setFlow((draft) => {
+      if (draft?.id !== saved.id) return draft;
+      const target = matchingStepIndex(draft.steps, saved.steps, index);
+      if (target < 0 || (draft.steps[target][field] ?? '') !== payload.expected) return draft;
+      return { ...draft, steps: draft.steps.map((step, position) => position === target ? { ...step, [field]: value } : step) };
+    });
+    await refreshState();
+    setMessage(message + ' ' + field + ' cho bước ' + saved.steps[index].name + '.');
+  }
   async function saveFlow() {
     const saved = await call('save', effectiveFlow);
     setFlow(saved);
@@ -299,18 +316,7 @@ export default function SdlcWorkspace() {
             </div>
             {tab === 'runs' ? <SdlcRunHistory key={state.active + ':' + chosen} runs={runList} focusedRun={focus?.type === 'run' ? focus.id : null}
               flows={state.flows} draft={flow} busy={busy}
-              save={(runId, field, expected) => request(async () => {
-                const { flow: saved, index } = await call('promoteRetry', { runId, field, expected });
-                const value = saved.steps[index][field];
-                setFlow((draft) => {
-                  if (draft?.id !== saved.id) return draft;
-                  const target = matchingStepIndex(draft.steps, saved.steps, index);
-                  if (target < 0 || (draft.steps[target][field] ?? '') !== expected) return draft;
-                  return { ...draft, steps: draft.steps.map((step, position) => position === target ? { ...step, [field]: value } : step) };
-                });
-                await refreshState();
-                setMessage('Đã lưu ' + field + ' cho bước ' + saved.steps[index].name + '.');
-              })}
+              save={(runId, field, expected) => request(() => saveStepInput('promoteRetry', { runId, field, expected }, field, 'Đã lưu'))}
               stop={(id) => request(async () => setState(await call('stop', id)))}
               report={(path) => request(async () => {
                 const rows = await call('artifacts', chosen);
@@ -330,6 +336,9 @@ export default function SdlcWorkspace() {
         </section>
         <SdlcFlow key={state.active} tab={rightTab} setTab={setRightTab} flow={effectiveFlow} setFlow={setFlow} flows={state.flows} skills={skills}
           focusedJob={focus?.type === 'schedule' ? focus.id : null} busy={busy} item={availableItem} jobs={state.jobs} otherSchedules={state.otherSchedules}
+          history={{ version: state.historyVersion, load: loadStepHistory,
+            restore: ({ id, field }, expected) => request(() => saveStepInput('restoreStep', { changeId: id, expected }, field, 'Đã khôi phục')),
+            openRun: ({ item, runId }) => openActivity({ workspace: state.active, item, id: runId }, 'run') }}
           save={() => request(async () => { await saveFlow(); setMessage('Đã lưu luồng.'); })}
           run={() => request(async () => {
             const saved = await saveFlow();
