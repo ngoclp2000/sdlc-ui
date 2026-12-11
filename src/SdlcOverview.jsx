@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Activity, CalendarClock, ChevronRight, CircleAlert, Folder, RotateCcw, Search } from 'lucide-react';
 import { runLabels, workItemParts } from '../server/sdlc-model.mjs';
 
@@ -31,21 +31,56 @@ function OverviewRow({ row, checkout, showPath, scheduled, open, busy }) {
   </button>;
 }
 
-function RetryControls({ row, retry, busy }) {
-  if (row.retryPending) return <p className="sdlc-retry-pending">Đã có lần chạy đang chờ hoặc đang thực hiện.</p>;
+function RetryControls({ row, retryOptions, retry, busy }) {
+  const listId = useId();
+  const [options, setOptions] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [loading, setLoading] = useState(false);
   const step = row.retryStep;
-  return <details className="sdlc-retry">
+  async function load() {
+    setLoading(true);
+    setLoadError('');
+    try {
+      const next = await retryOptions(row.id);
+      setOptions(next);
+      setDraft({ prompt: next.prompt, skill: next.skill });
+    } catch (error) { setLoadError(error.message); }
+    finally { setLoading(false); }
+  }
+  const edited = draft && (draft.prompt !== options.prompt || draft.skill !== options.skill);
+  const disabled = busy || Boolean(draft && !draft.prompt.trim());
+  if (row.retryPending) return <p className="sdlc-retry-pending">Đã có lần chạy đang chờ hoặc đang thực hiện.</p>;
+  return <details className="sdlc-retry" onToggle={(event) => {
+    if (event.currentTarget.open && step && !options && !loading && !loadError) void load();
+  }}>
     <summary><RotateCcw size={13} /> Chạy lại</summary>
     <div>
-      {step ? <button type="button" className="button secondary" disabled={busy} onClick={() => retry(row, 'step')}>
+      {step && loading && <p role="status">Đang tải prompt và skill của bước lỗi…</p>}
+      {loadError && <div className="sdlc-retry-error">
+        <p role="alert">{loadError}</p>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => void load()}>Tải lại cấu hình bước lỗi</button>
+      </div>}
+      {draft && <fieldset className="sdlc-retry-editor" disabled={busy}>
+        <legend>Bước {step.index + 1} · {step.name}</legend>
+        <label>Prompt của bước lỗi<textarea rows={4} required maxLength={30000} value={draft.prompt}
+          onChange={(event) => setDraft({ ...draft, prompt: event.target.value })} /></label>
+        <label>Skill của bước lỗi<input list={listId} maxLength={120} value={draft.skill} placeholder="Để trống để chạy chỉ với prompt"
+          onChange={(event) => setDraft({ ...draft, skill: event.target.value })} /></label>
+        <datalist id={listId}>{options.skills.map((name) => <option key={name} value={name} />)}</datalist>
+        <p>Áp dụng cho bước này trong lần chạy lại.</p>
+        {edited && <button type="button" className="sdlc-link-button" onClick={() =>
+          setDraft({ prompt: options.prompt, skill: options.skill })}>Khôi phục prompt và skill gốc</button>}
+      </fieldset>}
+      {step ? <button type="button" className="button secondary" disabled={disabled} onClick={() => retry(row, 'step', edited ? draft : undefined)}>
         Từ bước {step.index + 1} · {step.name}
       </button> : <p>Lỗi xảy ra ngoài một bước cụ thể.</p>}
-      <button type="button" className="button secondary" disabled={busy} onClick={() => retry(row, 'full')}>Chạy lại cả luồng</button>
+      <button type="button" className="button secondary" disabled={disabled} onClick={() => retry(row, 'full', edited ? draft : undefined)}>Chạy lại cả luồng</button>
     </div>
   </details>;
 }
 
-function OverviewColumn({ column, rows, checkouts, duplicate, filtered, open, retry, busy }) {
+function OverviewColumn({ column, rows, checkouts, duplicate, filtered, open, retryOptions, retry, busy }) {
   const [expanded, setExpanded] = useState(false);
   const { icon: Icon, key, label, empty } = column;
   return <section className="panel sdlc-overview-column" data-queue={key} aria-label={label}>
@@ -56,7 +91,7 @@ function OverviewColumn({ column, rows, checkouts, duplicate, filtered, open, re
       const checkout = checkouts.get(row.workspace);
       return <li key={row.id} className={key === 'issues' ? 'sdlc-overview-issue' : undefined}>
         <OverviewRow row={row} checkout={checkout} showPath={duplicate.has(checkout.name)} scheduled={key === 'upcoming'} open={open} busy={busy} />
-        {key === 'issues' && <RetryControls row={row} retry={retry} busy={busy} />}
+        {key === 'issues' && <RetryControls row={row} retryOptions={retryOptions} retry={retry} busy={busy} />}
       </li>;
     })}</ul> : <p className="sdlc-overview-empty">{filtered ? 'Không có mục khớp bộ lọc.' : empty}</p>}
     {rows.length > limit && <button type="button" className="sdlc-overview-more" aria-expanded={expanded}
@@ -64,7 +99,7 @@ function OverviewColumn({ column, rows, checkouts, duplicate, filtered, open, re
   </section>;
 }
 
-export default function SdlcOverview({ workspaces, overview, open, retry, busy }) {
+export default function SdlcOverview({ workspaces, overview, open, retryOptions, retry, busy }) {
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState('');
   const checkouts = new Map(workspaces.map((row) => [row.id, row]));
@@ -98,7 +133,8 @@ export default function SdlcOverview({ workspaces, overview, open, retry, busy }
     </div>
     <div className="sdlc-overview-grid">
       {columns.map((column) => <OverviewColumn key={column.key} column={column}
-        rows={overview[column.key].filter(matches)} filtered={Boolean(search || scope)} checkouts={checkouts} duplicate={duplicate} open={open} retry={retry} busy={busy} />)}
+        rows={overview[column.key].filter(matches)} filtered={Boolean(search || scope)} checkouts={checkouts} duplicate={duplicate}
+        open={open} retryOptions={retryOptions} retry={retry} busy={busy} />)}
     </div>
   </section>;
 }

@@ -301,8 +301,8 @@ export default function SdlcWorkspace() {
         <button type="button" aria-pressed={screen === 'checkout'} disabled={busy} onClick={() => setScreen('checkout')}><Folder size={15} /> Work items</button>
       </div>
       <div hidden={screen !== 'overview'}><SdlcOverview workspaces={state.workspaces} overview={state.overview}
-        open={openActivity} busy={busy} retry={(row, mode) => request(async () => {
-          await call('retry', { runId: row.id, mode });
+        open={openActivity} busy={busy} retryOptions={(id) => call('retryOptions', id)} retry={(row, mode, edit) => request(async () => {
+          await call('retry', { runId: row.id, mode, edit });
           await refreshState();
           setMessage('Đã xếp hàng chạy lại #' + workItemParts(row.item).id + '.');
         })} /></div>

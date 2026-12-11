@@ -16,17 +16,38 @@ function field(value, limit, required = false) {
   return value.trim();
 }
 
+function stepInput({ prompt, skill = '' }) {
+  const name = field(skill, 120).replace(/^\//, '');
+  if (name && !/^[\w-]+(?:[.:][\w-]+)*$/.test(name)) throw new Error('Nhập tên skill hợp lệ, ví dụ speckit.plan.');
+  return { prompt: field(prompt, 30000, true), skill: name };
+}
+
+export function retryOverride(step, index, edit) {
+  if (edit === undefined) return;
+  if (!step || !edit || typeof edit !== 'object' || Array.isArray(edit)) throw new Error('Chỉ có thể sửa prompt và skill của bước lỗi.');
+  const fields = stepInput({
+    prompt: Object.hasOwn(edit, 'prompt') ? edit.prompt : step.prompt,
+    skill: Object.hasOwn(edit, 'skill') ? edit.skill : step.skill,
+  });
+  if (fields.prompt !== step.prompt || fields.skill !== (step.skill || '')) return { index, ...fields };
+}
+
+export function stepForRun(run, index) {
+  const step = run.flow.steps[index];
+  const override = run.retry?.override;
+  return override?.index === index ? { ...step, prompt: override.prompt, skill: override.skill } : step;
+}
+
 export function normalizeFlow(flow) {
   if (!Array.isArray(flow?.steps) || !flow.steps.length || flow.steps.length > 25) throw new Error('Luồng cần từ 1 đến 25 bước.');
   return { name: field(flow.name, 100, true), steps: flow.steps.map((step) => {
-    const skill = field(step.skill || '', 120).replace(/^\//, '');
+    const input = stepInput({ prompt: step.prompt, skill: step.skill || '' });
     const output = field(step.output || '', 120);
-    if (skill && !/^[\w-]+(?:[.:][\w-]+)*$/.test(skill)) throw new Error('Nhập tên skill hợp lệ, ví dụ speckit.plan.');
     if (output && !/^[\p{L}\d_-][\p{L}\d_. -]*\.(md|json|txt|csv)$/iu.test(output)) {
       throw new Error('Đầu ra cần là tên file .md, .json, .txt hoặc .csv, ví dụ review.md.');
     }
     return {
-      name: field(step.name, 100, true), prompt: field(step.prompt, 30000, true), skill, output,
+      name: field(step.name, 100, true), ...input, output,
       template: field(step.template || '', 12000), handoff: field(step.handoff || '', 8000),
       history: step.history === 'keep' ? 'keep' : 'new',
       onSuccess: step.onSuccess === 'stop' ? 'stop' : 'next',

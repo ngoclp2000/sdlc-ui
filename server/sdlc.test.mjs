@@ -159,8 +159,8 @@ test('retries a failed work item in its own checkout with the saved flow, using 
   const first = await service.configure(root);
   const flow = await service.save({ name: 'Rà soát', steps: [
     { ...defaultStep, handoff: 'Đối chiếu {{result}}' },
-    { ...defaultStep, name: 'Kiểm thử', history: 'keep', output: 'tests.md', prompt: 'Đọc {{previousResult}}' },
-    { ...defaultStep, name: 'Tổng hợp', history: 'keep', output: 'summary.md' },
+    { ...defaultStep, name: 'Kiểm thử', history: 'keep', skill: 'review-original', output: 'tests.md', prompt: 'Đọc {{previousResult}}' },
+    { ...defaultStep, name: 'Tổng hợp', history: 'keep', skill: 'report-original', output: 'summary.md' },
   ] });
   await service.run({ flowId: flow.id, item: key });
   const original = await finished(service);
@@ -170,30 +170,44 @@ test('retries a failed work item in its own checkout with the saved flow, using 
   const secondPath = path.join(temporary, 'checkout thứ hai');
   await mkdir(path.join(secondPath, '.specify/specs', key), { recursive: true });
   const second = await service.configure(secondPath);
+  const skillPath = path.join(root, '.claude', 'skills', 'retry-review');
+  await mkdir(skillPath, { recursive: true });
+  await writeFile(path.join(skillPath, 'SKILL.md'), '---\nname: retry-review\n---\nReview the retry.');
+  const options = await service.retryOptions(original.id);
+  assert.equal(options.prompt, 'Đọc {{previousResult}}');
+  assert.equal(options.skill, 'review-original');
+  assert.ok(options.skills.includes('retry-review'));
+  await assert.rejects(service.retry({ runId: original.id, mode: 'step', edit: { prompt: ' ' } }), /Kiểm tra tên, prompt/);
+  await assert.rejects(service.retry({ runId: original.id, mode: 'step', edit: { skill: 'two words' } }), /tên skill hợp lệ/);
 
+  const prompt = 'Kiểm tra lại {{previousResult}} cho #{{workItem}}';
+  const retry = { runId: original.id, mode: 'step', edit: { prompt, skill: '/retry-review', history: 'new' } };
   const attempts = await Promise.allSettled([
-    service.retry({ runId: original.id, mode: 'step' }),
-    service.retry({ runId: original.id, mode: 'step' }),
+    service.retry(retry),
+    service.retry(retry),
   ]);
   assert.equal(attempts.filter(({ status }) => status === 'fulfilled').length, 1);
   assert.equal(service.state().active, second.active);
   assert.deepEqual(service.state().runs, []);
   await service.select(first.active);
   const partial = await finished(service);
-  assert.deepEqual(partial.retry, { of: original.id, mode: 'step', from: 1 });
+  assert.deepEqual(partial.retry, { of: original.id, mode: 'step', from: 1, override: { index: 1, prompt, skill: 'retry-review' } });
+  assert.deepEqual(partial.flow.steps, original.flow.steps);
   assert.equal(partial.status, 'failed');
   assert.deepEqual(partial.steps.map(({ status }) => status), ['passed', 'passed', 'failed']);
   assert.equal(partial.steps[0].reused, true);
   assert.equal(calls[2].forkFrom, original.steps[0].sessionId);
   assert.notEqual(calls[2].sessionId, original.steps[0].sessionId);
-  assert.match(calls[2].prompt, /Đọc Kết quả 1[\s\S]*Đối chiếu Kết quả 1/);
+  assert.equal(calls[2].skill, 'retry-review');
+  assert.match(calls[2].prompt, /Kiểm tra lại Kết quả 1 cho #1301382[\s\S]*Đối chiếu Kết quả 1/);
   assert.equal(calls[3].sessionId, calls[2].sessionId);
   assert.equal(calls[3].resume, true);
+  assert.equal(calls[3].skill, 'report-original');
   assert.notEqual(partial.steps[0].reportFile, original.steps[0].reportFile);
   assert.match(await readFile(path.join(root, partial.steps[0].reportFile), 'utf8'), /Kết quả 1/);
   assert.match(await readFile(path.join(root, original.steps[0].reportFile), 'utf8'), /Kết quả 1/);
 
-  await service.retry({ runId: partial.id, mode: 'full' });
+  await service.retry({ runId: partial.id, mode: 'full', edit: { skill: '', prompt: 'Tổng hợp đầu ra mới' } });
   const full = await finished(service);
   assert.equal(full.flow.name, 'Rà soát');
   assert.equal(full.status, 'passed');
@@ -201,6 +215,12 @@ test('retries a failed work item in its own checkout with the saved flow, using 
   assert.ok(full.steps.every((step) => !step.reused));
   assert.notEqual(calls[4].sessionId, calls[0].sessionId);
   assert.equal(calls[4].resume, false);
+  assert.equal(calls[5].skill, 'review-original');
+  assert.match(calls[5].prompt, /^Đọc Kết quả 5/);
+  assert.equal(calls[6].skill, '');
+  assert.match(calls[6].prompt, /^Tổng hợp đầu ra mới/);
+  assert.deepEqual(full.flow.steps, original.flow.steps);
+  assert.equal(service.state().flows[0].name, 'Đã thay cấu hình');
   assert.deepEqual(service.state().overview.issues, []);
   await assert.rejects(service.retry({ runId: partial.id, mode: 'full' }), /kết quả mới hơn/);
 });

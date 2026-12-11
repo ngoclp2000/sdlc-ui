@@ -1,4 +1,4 @@
-import { checkoutOverview, defaultStep } from '../server/sdlc-model.mjs';
+import { checkoutOverview, defaultStep, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
 
 export const initialFlow = {
   name: 'Review spec và testcase',
@@ -31,6 +31,7 @@ const initial = { id: 'demo-review', workspace: 'demo', ...initialFlow };
 const checks = { ...initial, id: 'demo-checks', workspace: 'demo-release', name: 'Kiểm thử hồi quy' };
 const build = { ...initial, id: 'demo-build', workspace: 'demo-release', name: 'Chuẩn bị bàn giao RC4' };
 const readers = { specs: '.specify/specs', testData: '.specify/tests/testdata', tfs: '' };
+const demoSkills = ['review-spec', 'review-testcase', 'specify.plan'];
 const now = Date.now();
 let data = {
   active: 'demo', workspaces: [
@@ -74,8 +75,10 @@ function simulate(record, previous = [], retry) {
   data.runs.unshift(run);
   setTimeout(() => {
     if (run.status !== 'running') return;
-    run.steps = [...previous, ...run.flow.steps.slice(previous.length)
-      .map((step) => ({ ...step, status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.' }))];
+    run.steps = [...previous, ...run.flow.steps.slice(previous.length).map((_, index) => {
+      const step = stepForRun(run, index + previous.length);
+      return { ...step, status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.' };
+    })];
     run.end = Date.now();
     run.status = 'passed';
   }, 1200);
@@ -100,7 +103,14 @@ export async function demoSdlc(action, payload) {
   if (action === 'select') { data.active = payload; return state(); }
   if (action === 'items') return checkoutItems();
   if (action === 'artifacts') return artifacts(payload);
-  if (action === 'skills') return ['review-spec', 'review-testcase', 'specify.plan'];
+  if (action === 'skills') return demoSkills;
+  if (action === 'retryOptions') {
+    const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload);
+    if (!issue?.retryStep) return { error: 'Không tìm thấy bước lỗi để sửa.' };
+    const original = data.runs.find(({ id }) => id === issue.id);
+    const { prompt, skill } = original.flow.steps[issue.retryStep.index];
+    return { prompt, skill, skills: demoSkills };
+  }
   if (action === 'read') {
     const listing = artifacts(payload.item);
     const file = [...listing.documents, ...listing.reports].find((row) => row.path === payload.path);
@@ -118,9 +128,12 @@ export async function demoSdlc(action, payload) {
     if (!issue || issue.retryPending) return { error: 'Luồng đã có lần chạy mới.' };
     const original = data.runs.find(({ id }) => id === issue.id);
     const { workspace, item, flow } = original;
-    const from = payload.mode === 'step' ? issue.retryStep.index : 0;
+    const index = issue.retryStep?.index;
+    const from = payload.mode === 'step' ? index : 0;
+    const override = retryOverride(flow.steps[index], index, payload.edit);
     return simulate({ id: crypto.randomUUID(), workspace, item, flow },
-      original.steps.slice(0, from).map((step) => ({ ...step, reused: true })), { of: issue.id, mode: payload.mode, from });
+      original.steps.slice(0, from).map((step) => ({ ...step, reused: true })),
+      { of: issue.id, mode: payload.mode, from, ...(override && { override }) });
   }
   if (action === 'run' || action === 'schedule') {
     const flow = data.flows.find((row) => row.id === payload.flowId);

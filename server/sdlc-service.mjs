@@ -4,7 +4,7 @@ import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promis
 import path from 'node:path';
 import { catalog } from './catalog.mjs';
 import { checkedPath, createRunFolder, getWorkItem, listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from './sdlc-workspace.mjs';
-import { checkoutOverview, expand, nextDaily, normalizeFlow, normalizeSchedule } from './sdlc-model.mjs';
+import { checkoutOverview, expand, nextDaily, normalizeFlow, normalizeSchedule, retryOverride, stepForRun } from './sdlc-model.mjs';
 import { runClaude } from './sdlc-runner.mjs';
 
 const empty = () => ({ active: '', workspaces: {}, flows: [], jobs: [], runs: [] });
@@ -48,6 +48,10 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     if (!value || typeof value.root !== 'string') throw new Error('Chọn thư mục checkout trước.');
     return value;
   };
+  async function skillNames(entry, configDir) {
+    const list = await catalog(configDir, { cwd: entry.root, main: [], children: [] });
+    return list.skills.map(({ name }) => name);
+  }
   const state = (item) => ({
     active: data.active, workspaces: Object.entries(data.workspaces).map(([id, entry]) => ({ id, ...entry })),
     flows: data.flows.filter((entry) => entry.workspace === data.active),
@@ -103,7 +107,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
 
     for (let index = from; index < run.flow.steps.length; index++) {
       signal.throwIfAborted();
-      const step = run.flow.steps[index];
+      const step = stepForRun(run, index);
       const keep = step.history === 'keep' && Boolean(sessionId);
       const forkFrom = keep && index === from ? sessionId : '';
       const resume = keep && !forkFrom;
@@ -263,10 +267,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       if (![...listing.documents, ...listing.reports].some((entry) => entry.path === relative)) throw new Error('Đường dẫn tài liệu hoặc báo cáo không hợp lệ.');
       return checkedPath(selected.root, relative);
     },
-    async skills() {
-      const list = await catalog(config(), { cwd: workspace().root, main: [], children: [] });
-      return list.skills.map(({ name }) => name);
-    },
+    async skills() { return skillNames(workspace(), config()); },
     async save(flow) {
       const id = data.active;
       workspace(id);
@@ -288,7 +289,15 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       pump();
       return { id };
     },
-    async retry({ runId, mode } = {}) {
+    async retryOptions(runId) {
+      const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === runId);
+      if (!issue?.retryStep) throw new Error('Không tìm thấy bước lỗi để sửa.');
+      const original = data.runs.find(({ id }) => id === runId);
+      const { prompt, skill } = original.flow.steps[issue.retryStep.index];
+      const skills = await skillNames(workspace(original.workspace), original.configDir ?? config()).catch(() => []);
+      return { prompt, skill: skill || '', skills };
+    },
+    async retry({ runId, mode, edit } = {}) {
       if (mode !== 'step' && mode !== 'full') throw new Error('Chọn cách chạy lại luồng.');
       const original = data.runs.find(({ id }) => id === runId);
       if (!original) throw new Error('Không tìm thấy lần chạy cần thử lại.');
@@ -298,7 +307,11 @@ export async function createSdlcService(profile, { config = () => '', runner = r
         if (!issue) throw new Error('Lần chạy này đã có kết quả mới hơn. Mở mục lỗi hiện tại để chạy lại.');
         if (issue.retryPending) throw new Error('Luồng này đã có lần chạy đang chờ hoặc đang thực hiện.');
         if (mode === 'step' && !issue.retryStep) throw new Error('Lỗi xảy ra ngoài một bước cụ thể. Chọn chạy lại cả luồng.');
-        return newRun(next, original, 'manual', { of: runId, mode, from: mode === 'step' ? issue.retryStep.index : 0 });
+        const index = issue.retryStep?.index;
+        const override = retryOverride(original.flow.steps[index], index, edit);
+        return newRun(next, original, 'manual', {
+          of: runId, mode, from: mode === 'step' ? index : 0, ...(override && { override }),
+        });
       });
       pump();
       return { id };

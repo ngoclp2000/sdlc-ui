@@ -143,6 +143,11 @@
 .sdlc-retry > div { display:grid; gap:5px; margin-top:7px; }
 .sdlc-retry .button { text-align:left; justify-content:start; white-space:normal; min-width:0; overflow-wrap:anywhere; }
 .sdlc-retry p,.sdlc-retry-pending { color:var(--sdlc-muted); font-size:11px; }
+.sdlc-retry-editor,.sdlc-retry-error { display:grid; gap:6px; }
+.sdlc-retry-editor { min-width:0; margin:0 0 3px; padding:8px; border:1px solid var(--sdlc-edge); border-radius:6px; }
+.sdlc-retry-editor legend { max-width:100%; padding:0 4px; font-size:11px; font-weight:600; overflow-wrap:anywhere; }
+.sdlc-retry-editor label { display:grid; gap:3px; }
+.sdlc-retry-editor textarea { width:100%; resize:vertical; }
 .sdlc-overview-row-head,.sdlc-overview-row-foot,.sdlc-overview-location { display:flex; align-items:center; gap:6px; min-width:0; }
 .sdlc-overview-row-head,.sdlc-overview-row-foot { justify-content:space-between; }
 .sdlc-overview-row-head strong { color:var(--sdlc-accent); font-family:var(--mono); font-size:12px; overflow-wrap:anywhere; }
