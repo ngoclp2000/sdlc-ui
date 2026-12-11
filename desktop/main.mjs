@@ -12,6 +12,7 @@ import { parseOverlayPin } from '../server/overlay-feed.mjs';
 import { createClaudeInteractions } from '../server/claude-interactions.mjs';
 import { uuid } from '../server/interaction-protocol.mjs';
 import { createSdlcService } from '../server/sdlc-service.mjs';
+import { openPlaywrightTrace } from './playwright-trace.mjs';
 
 const scheme = 'orbit';
 const appHost = 'app';
@@ -100,13 +101,17 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
     }
     if (action === 'configure') return sdlc.configure(payload?.root, payload);
     if (action === 'read') return sdlc.read(payload?.item, payload?.path);
+    if (action === 'openTestTrace') {
+      await openPlaywrightTrace(await sdlc.testTraceFile(payload));
+      return { ok: true };
+    }
     if (action === 'openFolder') {
       const folder = await sdlc.folder(payload?.item, payload?.path);
       const error = folder ? await shell.openPath(folder) : 'Thư mục đã di chuyển hoặc bị xóa.';
       if (error) throw new Error(error);
       return { ok: true };
     }
-    if (['state', 'select', 'items', 'artifacts', 'skills', 'save', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
+    if (['state', 'select', 'items', 'artifacts', 'testReport', 'testTraces', 'skills', 'save', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
       'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop'].includes(action)) {
       return sdlc[action](payload);
     }

@@ -7,6 +7,7 @@ import { defaultStep, matchingStepIndex, workItemParts } from '../server/sdlc-mo
 import SdlcFlow from './SdlcFlow.jsx';
 import SdlcOverview from './SdlcOverview.jsx';
 import SdlcRunHistory from './SdlcRunHistory.jsx';
+import SdlcTestComparison from './SdlcTestComparison.jsx';
 import { demoSdlc } from './sdlc-demo.js';
 import './sdlc.css';
 
@@ -25,6 +26,8 @@ async function call(action, payload) {
 }
 
 const loadStepHistory = (flowId, stepId) => call('stepHistory', { flowId, stepId });
+const loadTestReport = (item, report) => call('testReport', { item, report });
+const loadTestTraces = (selection) => call('testTraces', selection);
 
 function CheckoutDialog({ entry, close, save, busy, request }) {
   const panel = useRef(null);
@@ -112,6 +115,7 @@ export default function SdlcWorkspace() {
   const [listing, setListing] = useState(null);
   const [artifact, setArtifact] = useState(null);
   const [tab, setTab] = useState('docs');
+  const [compareItem, setCompareItem] = useState('');
   const [rightTab, setRightTab] = useState('flow');
   const [flow, setFlow] = useState(null);
   const [skills, setSkills] = useState([]);
@@ -220,6 +224,9 @@ export default function SdlcWorkspace() {
     setError('');
   };
   const visible = tab === 'results' ? listing?.reports || [] : listing?.documents || [];
+  const compareKey = state.active + ':' + chosen;
+  const comparing = tab === 'results' && compareItem === compareKey;
+  const testReports = listing?.reports.filter((row) => row.kind === 'report' && /\.json$/i.test(row.name)) || [];
   const runList = state.runs.filter((run) => run.item === chosen);
   const refreshState = async () => setState(await call('state', view.current.chosen));
   async function saveStepInput(action, payload, field, message) {
@@ -320,8 +327,16 @@ export default function SdlcWorkspace() {
               stop={(id) => request(async () => setState(await call('stop', id)))}
               report={(path) => request(async () => {
                 const rows = await call('artifacts', chosen);
-                setListing(rows); setArtifact(await call('read', { item: chosen, path })); setTab('results');
+                setListing(rows); setArtifact(await call('read', { item: chosen, path })); setCompareItem(''); setTab('results');
               })} /> : <>
+              {tab === 'results' && availableItem && <div className="sdlc-tabs sdlc-run-filter" role="group" aria-label="Chế độ kết quả">
+                <button type="button" aria-pressed={!comparing} onClick={() => setCompareItem('')}>Báo cáo</button>
+                <button type="button" aria-pressed={comparing} onClick={() => setCompareItem(compareKey)}>So sánh testcase</button>
+              </div>}
+              {comparing ? (listing ? <SdlcTestComparison key={compareKey} item={chosen} reports={testReports} demo={demo}
+                loadReport={loadTestReport} loadTraces={loadTestTraces}
+                openTrace={(selection) => request(() => call('openTestTrace', selection))} /> :
+                <p className="sdlc-empty">Đang đọc thư mục…</p>) : <>
               <div className="sdlc-files">{visible.map((file) => {
                 const Icon = icons[file.kind] || FileText;
                 return <button type="button" key={file.path} title={file.path} aria-pressed={artifact?.path === file.path} onClick={() => showFile(file)}>
@@ -331,6 +346,7 @@ export default function SdlcWorkspace() {
               {!visible.length && (!items || availableItem) && <p className="sdlc-empty">{listing ? 'Chưa có tệp trong mục này.' : 'Đang đọc thư mục…'}</p>}
               {artifact && visible.some(({ path }) => path === artifact.path) && <ArtifactDisplay file={artifact}
                 open={demo ? null : () => request(() => call('openFolder', { item: chosen, path: artifact.path }))} />}
+              </>}
             </>}
           </> : <p className="sdlc-empty">Chọn một work item để xem tài liệu và lần chạy.</p>}
         </section>

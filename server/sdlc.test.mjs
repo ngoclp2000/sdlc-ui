@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -8,6 +8,7 @@ import { createSdlcService } from './sdlc-service.mjs';
 import { openSdlcDatabase } from './sdlc-database.mjs';
 import { defaultStep, nextDaily } from './sdlc-model.mjs';
 import { listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from './sdlc-workspace.mjs';
+import { comparePlaywrightCases } from './sdlc-test-results.mjs';
 
 const key = 'QLTruyenThong/RC5/1301382';
 async function fixture(t) {
@@ -69,6 +70,51 @@ test('maps spec and test data by work item and parses the Playwright result with
   assert.equal(result.results.failures[0].name, 'Xuất bản › Phân quyền');
   await assert.rejects(() => readArtifact(workspace, key, '../.env'), /Không tìm thấy/);
   await assert.rejects(() => normalizeWorkspace(root, { specs: '../elsewhere' }), /nằm trong/);
+});
+
+test('compares individual Playwright cases and opens only their existing, checkout-local trace files', async (t) => {
+  const { root, items, temporary, openService } = await fixture(t);
+  const service = await openService();
+  await service.configure(root);
+  const relative = '.specify/specs/' + key + '/report/';
+  const before = relative + 'old/results.json';
+  const after = relative + 'new/results.json';
+  const archived = path.join(items, 'report', 'new', 'playwright-reports', 'test-results', 'publish', 'trace.zip');
+  const unrelated = path.join(temporary, 'external.zip');
+  await mkdir(path.dirname(archived), { recursive: true });
+  await mkdir(path.join(items, 'report', 'old'), { recursive: true });
+  await writeFile(archived, 'trace fixture');
+  await writeFile(unrelated, 'outside the checkout');
+  const result = (projectName, status, results = []) => ({ projectName, status, results });
+  const spec = (title, tests) => ({ title, file: 'publishing.spec.ts', tests });
+  const report = (specs) => JSON.stringify({ suites: [{ title: 'Xuất bản', specs }] });
+  await writeFile(path.join(root, before), report([
+    spec('Gửi duyệt', [result('chromium', 'expected'), result('firefox', 'unexpected', [{ error: { message: 'Cần duyệt' } }])]),
+    spec('Thông báo', [result('chromium', 'expected')]),
+    spec('Bản nháp', [result('chromium', 'unexpected')]),
+  ]));
+  await writeFile(path.join(root, after), report([
+    spec('Gửi duyệt', [
+      result('firefox', 'expected'),
+      result('chromium', 'unexpected', [{ errors: [{ message: 'Chưa thấy trạng thái Đang duyệt' }], retry: 1,
+        attachments: [
+          { name: 'trace', path: 'C:/old-checkout/test-results/publish/trace.zip' },
+          { name: 'trace', path: unrelated },
+        ] }]),
+    ]),
+    spec('Thông báo', [result('chromium', 'skipped')]),
+  ]));
+  const selection = { item: key, report: after };
+  const rows = comparePlaywrightCases(await service.testReport({ item: key, report: before }), await service.testReport(selection));
+  assert.deepEqual(rows.map(({ change }) => change), ['fixed', 'regression', 'skipped', 'missing']);
+  const regression = rows.find(({ change }) => change === 'regression').after;
+  assert.equal(regression.project, 'chromium');
+  assert.deepEqual(regression.errors, ['Chưa thấy trạng thái Đang duyệt']);
+  const tracedCase = { ...selection, caseId: regression.id };
+  assert.deepEqual(await service.testTraces(tracedCase), [{ index: 0, attempt: 2, name: 'trace.zip' }]);
+  assert.equal(await service.testTraceFile({ ...tracedCase, index: 0 }), await realpath(archived));
+  await assert.rejects(service.testTraceFile({ ...tracedCase, index: 1 }), /Không tìm thấy trace/);
+  await assert.rejects(service.testReport({ item: key, report: unrelated }), /Không tìm thấy báo cáo/);
 });
 
 test('runs custom skills and preserves or clears Claude history between steps; expands report and next action', async (t) => {

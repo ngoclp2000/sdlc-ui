@@ -8,6 +8,7 @@ import { checkoutOverview, expand, nextDaily, normalizeFlow, normalizeSchedule, 
 import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from './sdlc-history.mjs';
 import { runClaude } from './sdlc-runner.mjs';
 import { openSdlcDatabase } from './sdlc-database.mjs';
+import { testReport, testTraceFile, testTraces } from './sdlc-playwright.mjs';
 
 const workspaceId = (item) => createHash('sha256').update(JSON.stringify([item.root, item.specs, item.testData])).digest('hex').slice(0, 16);
 
@@ -263,6 +264,9 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     async items() { return scanWorkItems(workspace()); },
     async artifacts(key) { return listArtifacts(workspace(), key); },
     async read(key, file) { return readArtifact(workspace(), key, file); },
+    async testReport(selection) { return testReport(workspace(), selection); },
+    async testTraces(selection) { return testTraces(workspace(), selection); },
+    async testTraceFile(selection) { return testTraceFile(workspace(), selection); },
     async folder(key, relative) {
       const selected = workspace();
       const item = await getWorkItem(selected, key);

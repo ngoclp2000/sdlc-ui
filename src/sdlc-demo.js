@@ -1,4 +1,5 @@
 import { checkoutOverview, defaultStep, promoteRetryInput, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
+import { readPlaywrightCases } from '../server/sdlc-test-results.mjs';
 import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from '../server/sdlc-history.mjs';
 
 export const initialFlow = {
@@ -35,6 +36,7 @@ const checks = { ...initial, id: 'demo-checks', workspace: 'demo-release', name:
 const build = { ...initial, id: 'demo-build', workspace: 'demo-release', name: 'Chuẩn bị bàn giao RC4' };
 const readers = { specs: '.specify/specs', testData: '.specify/tests/testdata', tfs: '' };
 const demoSkills = ['review-spec', 'review-testcase', 'specify.plan'];
+const testGroups = ['2026-12-04T17-02-55', '2026-12-04T16-50-51'];
 const now = Date.now();
 const testedPrompt = 'Đối chiếu lại {{testcasePath}} theo tiêu chí AC-02 và giữ bản nháp khi mất quyền.';
 const savedReview = { ...initial, steps: initial.steps.map((step, index) => index === 1 ? { ...step, prompt: testedPrompt } : step) };
@@ -119,9 +121,29 @@ function artifacts(key) {
   }));
   documents.push({ name: item.id + '.json', path: '.specify/tests/testdata/' + key + '.json', kind: 'data' });
   return { documents, reports: [
-    { name: 'results.json', kind: 'report', group: '2026-12-04T17-02-55', path: folder + '/report/2026-12-04T17-02-55/results.json' },
+    ...testGroups.map((group) => ({ name: 'results.json', kind: 'report', group, path: folder + '/report/' + group + '/results.json' })),
     { name: 'implement.report.md', kind: 'report', path: folder + '/report/implement.report.md' },
   ] };
+}
+
+function demoTestCases({ item, report }) {
+  const entry = artifacts(item).reports.find(({ path, group }) => path === report && group);
+  if (!entry) throw new Error('Không tìm thấy báo cáo JSON của work item này.');
+  const newer = entry.group === testGroups[0];
+  const specs = [
+    ['TC-01 · Lưu bản nháp', 'unexpected', 'expected', 'Bản nháp chưa xuất hiện trong danh sách.'],
+    ['TC-02 · Gửi duyệt khi đủ quyền', 'expected', 'unexpected', 'Mong đợi “Đang duyệt”, nhận được “Bản nháp”.'],
+    ['TC-03 · Gửi khi tài khoản mất quyền', 'expected', 'skipped', ''],
+    ['TC-04 · Giữ nội dung khi gửi lỗi', 'unexpected', 'unexpected', 'Trường nội dung bị xóa sau khi gửi lại.'],
+    ['TC-05 · Đổi nhóm duyệt', 'expected', null, ''],
+    ['TC-06 · Hiện số phiên bản', 'expected', 'expected', ''],
+  ].flatMap(([title, before, after, error]) => {
+    const status = newer ? after : before;
+    return status ? [{ title, file: 'publishing.spec.ts', tests: [{ projectName: 'chromium', status,
+      results: status === 'unexpected' ? [{ error: { message: error },
+        attachments: [{ name: 'trace', path: 'test-results/publishing/trace.zip' }] }] : [] }] }] : [];
+  });
+  return readPlaywrightCases({ suites: [{ title: 'Xuất bản', specs }] });
 }
 
 export async function demoSdlc(action, payload) {
@@ -129,6 +151,11 @@ export async function demoSdlc(action, payload) {
   if (action === 'select') { data.active = payload; return state(); }
   if (action === 'items') return checkoutItems();
   if (action === 'artifacts') return artifacts(payload);
+  if (action === 'testReport') return demoTestCases(payload).map(({ traces, ...entry }) => ({ ...entry, hasTrace: traces.length > 0 }));
+  if (action === 'testTraces') {
+    const entry = demoTestCases(payload).find(({ id }) => id === payload.caseId);
+    return entry?.traces.map(({ attempt }, index) => ({ index, attempt, name: 'trace.zip' })) || [];
+  }
   if (action === 'skills') return demoSkills;
   if (action === 'retryOptions') {
     const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload);
