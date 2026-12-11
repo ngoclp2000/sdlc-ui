@@ -1,5 +1,6 @@
 import { lstat, open, readdir, realpath, stat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { workItemParts } from './sdlc-model.mjs';
 
 export const defaultSpecRoot = '.specify/specs';
 export const defaultDataRoot = '.specify/tests/testdata';
@@ -89,11 +90,10 @@ export async function scanWorkItems(workspace) {
 }
 
 export async function getWorkItem(workspace, key) {
-  const parts = relativePath(key).split('/');
+  const normalized = relativePath(key);
+  const parts = normalized.split('/');
   if (parts.length < 2 || parts.length > 3 || !workId.test(parts.at(-1))) throw new Error('Work item không hợp lệ.');
-  const [module, middle] = parts;
-  const id = parts.at(-1);
-  const release = parts.length === 3 ? middle : '';
+  const { module, release, id } = workItemParts(normalized);
   const relative = encoded(workspace.specs, ...parts);
   const folder = await checkedPath(workspace.root, relative);
   if (!folder || !(await stat(folder)).isDirectory()) throw new Error('Không tìm thấy thư mục work item.');

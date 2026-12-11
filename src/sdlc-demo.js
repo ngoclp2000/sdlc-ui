@@ -1,4 +1,4 @@
-import { defaultStep } from '../server/sdlc-model.mjs';
+import { checkoutOverview, defaultStep } from '../server/sdlc-model.mjs';
 
 export const initialFlow = {
   name: 'Review spec và testcase',
@@ -27,15 +27,50 @@ const specs = {
   'research.md': '# Nghiên cứu\n\nĐối chiếu luồng biên tập và trạng thái sau khi gửi.',
   'implement.report.md': '# Báo cáo triển khai\n\nĐã đối chiếu tiêu chí nghiệm thu với các testcase. Còn một kịch bản gửi lại cần chạy.',
 };
-const initial = { id: 'demo-review', ...initialFlow };
+const initial = { id: 'demo-review', workspace: 'demo', ...initialFlow };
+const checks = { ...initial, id: 'demo-checks', workspace: 'demo-release', name: 'Kiểm thử hồi quy' };
+const build = { ...initial, id: 'demo-build', workspace: 'demo-release', name: 'Chuẩn bị bàn giao RC4' };
+const readers = { specs: '.specify/specs', testData: '.specify/tests/testdata', tfs: '' };
+const now = Date.now();
 let data = {
-  active: 'demo', workspaces: [{ id: 'demo', name: 'MISA.TaskGov.AI', root: 'MISA.TaskGov.AI', specs: '.specify/specs', testData: '.specify/tests/testdata', tfs: '' }],
-  flows: [initial], jobs: [], runs: [], otherSchedules: 0,
+  active: 'demo', workspaces: [
+    { id: 'demo', name: 'MISA.TaskGov.AI', root: 'D:\\SourceCode\\MISA.TaskGov.AI', ...readers },
+    { id: 'demo-release', name: 'MISA.TaskGov.AI.Release', root: 'D:\\SourceCode\\MISA.TaskGov.AI.Release', ...readers },
+  ],
+  flows: [initial, checks, build],
+  jobs: [
+    { id: 'release-review', workspace: 'demo-release', item: items[3].key, flow: build, enabled: true,
+      nextAt: now + 3_600_000, frequency: 'once', zone: 'Asia/Ho_Chi_Minh' },
+    { id: 'daily-review', workspace: 'demo', item: items[4].key, flow: initial, enabled: true,
+      nextAt: now + 10_800_000, frequency: 'daily', zone: 'Asia/Ho_Chi_Minh' },
+  ],
+  runs: [
+    { id: 'queued-review', workspace: 'demo', item: items[1].key, flow: initial, status: 'queued',
+      createdAt: now - 120_000, source: 'manual', steps: [] },
+    { id: 'current-review', workspace: 'demo', item: items[0].key, flow: initial, status: 'running',
+      createdAt: now - 300_000, source: 'manual', steps: [
+        { ...initial.steps[0], status: 'passed' }, { ...initial.steps[1], status: 'running' },
+      ] },
+    { id: 'failed-checks', workspace: 'demo-release', item: items[0].key, flow: checks, status: 'failed',
+      createdAt: now - 3_000_000, end: now - 2_520_000, source: 'manual', steps: [
+        { ...initial.steps[1], name: 'Chạy kiểm thử xuất bản', status: 'failed', result: 'TC-03 không chuyển sang trạng thái Đang duyệt.' },
+      ] },
+  ],
 };
+const checkoutItems = () => data.active === 'demo-release' ? [items[3], items[0], items[2]] : items;
+
+function state(item) {
+  return structuredClone({ active: data.active, workspaces: data.workspaces,
+    flows: data.flows.filter((row) => row.workspace === data.active),
+    jobs: data.jobs.filter((row) => row.workspace === data.active),
+    runs: data.runs.filter((row) => row.workspace === data.active && (!item || row.item === item)),
+    otherSchedules: data.jobs.filter((row) => row.workspace !== data.active && row.enabled).length,
+    overview: checkoutOverview(data.runs, data.jobs) });
+}
 
 function artifacts(key) {
   const folder = '.specify/specs/' + key;
-  const item = items.find((row) => row.key === key);
+  const item = checkoutItems().find((row) => row.key === key);
   const documents = ['spec.md', 'testcase.md', 'plan.md', 'tasks.md', 'research.md'].map((name) => ({
     name, path: folder + '/' + name, kind: name === 'spec.md' ? 'spec' : name === 'testcase.md' ? 'testcase' : name === 'research.md' ? 'document' : 'plan',
   }));
@@ -47,8 +82,9 @@ function artifacts(key) {
 }
 
 export async function demoSdlc(action, payload) {
-  if (action === 'state') return structuredClone(data);
-  if (action === 'items') return items;
+  if (action === 'state') return state(payload);
+  if (action === 'select') { data.active = payload; return state(); }
+  if (action === 'items') return checkoutItems();
   if (action === 'artifacts') return artifacts(payload);
   if (action === 'skills') return ['review-spec', 'review-testcase', 'specify.plan'];
   if (action === 'read') {
@@ -59,21 +95,22 @@ export async function demoSdlc(action, payload) {
     return { ...file, text: specs[file.name] || JSON.stringify(results?.metrics || { workItem: payload.item.split('/').at(-1), dataset: 'publish-fixture' }, null, 2), results };
   }
   if (action === 'save') {
-    const flow = { ...payload, id: payload.id || crypto.randomUUID() };
+    const flow = { ...payload, workspace: data.active, id: payload.id || crypto.randomUUID() };
     data.flows = [...data.flows.filter((row) => row.id !== flow.id), flow];
     return flow;
   }
   if (action === 'run' || action === 'schedule') {
     const flow = data.flows.find((row) => row.id === payload.flowId);
-    const record = { id: crypto.randomUUID(), item: payload.item, flow };
+    const record = { id: crypto.randomUUID(), workspace: data.active, item: payload.item, flow };
     if (action === 'schedule') {
       data.jobs.unshift({ ...record, enabled: true, nextAt: payload.schedule.at, frequency: payload.schedule.frequency, zone: payload.schedule.zone });
     } else {
-      const run = { ...record, status: 'running', createdAt: Date.now(), steps: [] };
+      const run = { ...record, status: 'running', createdAt: Date.now(), source: 'manual', steps: [] };
       data.runs.unshift(run);
       setTimeout(() => {
         if (run.status !== 'running') return;
         run.steps = flow.steps.map((step) => ({ ...step, status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.' }));
+        run.end = Date.now();
         run.status = 'passed';
       }, 1200);
     }
@@ -81,5 +118,5 @@ export async function demoSdlc(action, payload) {
   }
   if (action === 'removeSchedule') data.jobs = data.jobs.filter((entry) => entry.id !== payload);
   if (action === 'stop') data.runs.find((entry) => entry.id === payload).status = 'stopped';
-  return structuredClone(data);
+  return state();
 }

@@ -112,3 +112,37 @@ test('daily scheduling follows local clock time after a daylight saving change',
   const job = { zone: 'America/New_York', hour: 9, minute: 30 };
   assert.equal(new Date(nextDaily(job, Date.parse('2026-03-07T14:30:00Z'))).toISOString(), '2026-03-08T13:30:00.000Z');
 });
+
+test('the overview shows activity from every checkout even when the work item key is shared', async (t) => {
+  const { profile } = await fixture(t);
+  const now = Date.parse('2026-12-11T03:00:00Z');
+  const alpha = { id: 'review', name: 'Review spec', steps: [defaultStep] };
+  const beta = { ...alpha, id: 'test', name: 'Testcase' };
+  const run = (id, workspace, flow, status, createdAt, steps = []) =>
+    ({ id, item: key, workspace, flow, status, createdAt, steps });
+  const job = (id, workspace, nextAt, enabled) =>
+    ({ id, item: key, workspace, flow: beta, frequency: 'once', zone: 'Asia/Ho_Chi_Minh', nextAt, enabled });
+  await mkdir(profile);
+  await writeFile(path.join(profile, 'sdlc.json'), JSON.stringify({
+    active: 'first', workspaces: { first: { root: '/checkout-first' }, second: { root: '/checkout-second' } },
+    runs: [
+      run('pass', 'first', alpha, 'passed', now - 1000),
+      run('failure-other-flow', 'first', beta, 'failed', now - 2000),
+      run('failure-other-checkout', 'second', alpha, 'failed', now - 3000, [{ name: 'Chuẩn bị spec', status: 'failed' }]),
+      run('old-failure', 'first', alpha, 'failed', now - 4000),
+      run('older-checkout-failure', 'second', alpha, 'failed', now - 5000),
+    ],
+    jobs: [job('later', 'first', now + 3000, true), job('soon', 'second', now + 2000, true), job('done', 'second', null, false)],
+  }));
+  const service = await createSdlcService(profile, { clock: () => now });
+  t.after(service.close);
+  const first = service.state(key);
+  assert.equal(first.active, 'first');
+  assert.ok(first.runs.every(({ workspace }) => workspace === 'first'));
+  assert.deepEqual(first.overview.issues.map(({ id }) => id), ['failure-other-flow', 'failure-other-checkout']);
+  assert.equal(first.overview.issues[1].step, 'Chuẩn bị spec');
+  assert.deepEqual(first.overview.upcoming.map(({ id }) => id), ['soon', 'later']);
+  const second = await service.select('second');
+  assert.deepEqual(second.overview, first.overview);
+  assert.ok(second.runs.every(({ workspace }) => workspace === 'second'));
+});

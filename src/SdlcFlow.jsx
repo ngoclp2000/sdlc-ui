@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronRight, FileOutput, Play, Plus, Save, Trash2, Workflow } from 'lucide-react';
 import { defaultStep, variables } from '../server/sdlc-model.mjs';
 
@@ -47,10 +47,16 @@ function FlowStep({ step, index, count, skills, patch, move, remove, open, toggl
   </div>;
 }
 
-export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, busy, item, jobs, otherSchedules, save, run, schedule, removeSchedule }) {
+export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, busy, item, jobs, focusedJob, otherSchedules, save, run, schedule, removeSchedule }) {
   const [opened, setOpened] = useState(-1);
   const [at, setAt] = useState('');
   const [frequency, setFrequency] = useState('once');
+  const target = useRef(null);
+  const found = Boolean(focusedJob && jobs.some(({ id }) => id === focusedJob));
+  useEffect(() => {
+    target.current?.focus({ preventScroll: true });
+    target.current?.scrollIntoView({ block: 'nearest' });
+  }, [focusedJob, found, tab]);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const update = (steps) => setFlow({ ...flow, steps });
   function choose(id) {
@@ -112,9 +118,10 @@ export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, bu
         <div className="sdlc-jobs">
           <h3>Lịch của checkout</h3>
           {!jobs.length && <p>Chưa có lịch chạy.</p>}
-          {jobs.map((job) => <div className="sdlc-job" key={job.id}>
+          {jobs.map((job) => <div className="sdlc-job" key={job.id} data-focused={job.id === focusedJob || undefined}
+            ref={job.id === focusedJob ? target : null} tabIndex={job.id === focusedJob ? -1 : undefined}>
             <CalendarClock size={15} /><span><strong>{job.flow.name}</strong><small>{job.item.replaceAll('/', ' / ')} · {job.frequency === 'daily' ? 'Hằng ngày' : 'Một lần'}</small>
-              <small>{job.enabled ? localTime(job.nextAt, job.zone) : 'Đã xếp hàng chạy'}</small></span>
+              <small>{job.enabled ? localTime(job.nextAt, job.zone) + ' · ' + job.zone : 'Đã xếp hàng chạy'}</small></span>
             <button type="button" aria-label={'Xóa lịch ' + job.flow.name} className="icon-button" disabled={busy} onClick={() => removeSchedule(job.id)}><Trash2 size={14} /></button>
           </div>)}
           {otherSchedules > 0 && <p>{otherSchedules} lịch đang bật ở checkout khác.</p>}

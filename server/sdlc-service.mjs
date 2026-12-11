@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { catalog } from './catalog.mjs';
 import { checkedPath, createRunFolder, getWorkItem, listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from './sdlc-workspace.mjs';
-import { expand, nextDaily, normalizeFlow, normalizeSchedule } from './sdlc-model.mjs';
+import { checkoutOverview, expand, nextDaily, normalizeFlow, normalizeSchedule } from './sdlc-model.mjs';
 import { runClaude } from './sdlc-runner.mjs';
 
 const empty = () => ({ active: '', workspaces: {}, flows: [], jobs: [], runs: [] });
@@ -53,6 +53,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     jobs: data.jobs.filter((entry) => entry.workspace === data.active),
     runs: data.runs.filter((entry) => entry.workspace === data.active && (!item || entry.item === item)),
     otherSchedules: data.jobs.filter((entry) => entry.workspace !== data.active && entry.enabled).length,
+    overview: checkoutOverview(data.runs, data.jobs),
   });
 
   function newRun(next, task, source) {

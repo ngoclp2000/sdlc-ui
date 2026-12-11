@@ -37,6 +37,38 @@ export function normalizeFlow(flow) {
 
 export const runLabels = { queued: 'Đang xếp hàng', running: 'Đang chạy', passed: 'Hoàn tất', failed: 'Có lỗi', stopped: 'Đã dừng', interrupted: 'Bị gián đoạn' };
 
+export function workItemParts(key) {
+  const [module, release, id] = key.split('/');
+  return { module, release: id ? release : '', id: id || release };
+}
+
+export function checkoutOverview(runs, jobs) {
+  const active = [];
+  const issues = [];
+  const decided = new Set();
+  // The run history is newest first. A successful retry resolves the same flow's older failure.
+  for (const { id, workspace, item, flow, status, createdAt, start, end, steps } of runs) {
+    const row = { id, workspace, item, flowName: flow.name, status, at: end ?? start ?? createdAt,
+      step: steps.find((step) => step.status === status)?.name };
+    if (status === 'running' || status === 'queued') {
+      active.push(row);
+      continue;
+    }
+    if (!['passed', 'failed', 'interrupted'].includes(status)) continue;
+    const key = JSON.stringify([workspace, item, flow.id || flow.name]);
+    if (decided.has(key)) continue;
+    decided.add(key);
+    if (status !== 'passed') issues.push(row);
+  }
+  const upcoming = jobs.filter((job) => job.enabled && Number.isFinite(job.nextAt))
+    .map(({ id, workspace, item, flow, nextAt, zone, frequency }) =>
+      ({ id, workspace, item, flowName: flow.name, at: nextAt, zone, frequency }));
+  active.sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || a.at - b.at);
+  issues.sort((a, b) => b.at - a.at);
+  upcoming.sort((a, b) => a.at - b.at);
+  return { active, issues, upcoming };
+}
+
 function formatZone(zone) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
