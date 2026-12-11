@@ -58,7 +58,7 @@ Mở **Hội thoại** cạnh bản đồ để đọc tin nhắn của bạn v�
 
 ## Chạy trên Windows, macOS và Linux
 
-Cài Git và Node.js 22 LTS (từ 22.12). Có thể chạy các lệnh dưới đây trong PowerShell, Terminal trên macOS hoặc shell Linux. Văn phòng dùng Canvas 2D và hỗ trợ tùy chọn giảm chuyển động của hệ điều hành.
+Cài Git và Node.js 22 LTS (từ 22.13). Có thể chạy các lệnh dưới đây trong PowerShell, Terminal trên macOS hoặc shell Linux. Văn phòng dùng Canvas 2D và hỗ trợ tùy chọn giảm chuyển động của hệ điều hành.
 
 ```sh
 git clone https://github.com/ngoclp2000/sdlc-ui.git
@@ -113,6 +113,8 @@ Nếu chạy bản web trong WSL, khởi động Orbit trong cùng distro với 
 Chạy `npm run demo` để mở dữ liệu mẫu cục bộ. Để chạy bản build với dữ liệu mẫu, dùng `npm run build` rồi `npm run preview:demo`.
 
 ## Luồng SDLC với checkout TFS
+
+Orbit Desktop lưu checkout, luồng, lịch, lần chạy và lịch sử prompt/skill trong `sdlc.sqlite` ở thư mục dữ liệu của ứng dụng. Khi mở bản 0.8.7 lần đầu, Orbit tự nhập dữ liệu từ `sdlc.json` nếu có và giữ tệp cũ làm bản sao. Sau khi nhập thành công, SQLite tiếp nhận các thay đổi mới.
 
 Mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự án đã tải về máy. Mặc định, Orbit tìm work item trong `.specify/specs/<module>/<release>/<id>` và test data trong `.specify/tests/testdata/<module>/<release>/<id>.json`. Có thể đổi hai đường dẫn tương đối. Các release và work item hiện có được giữ theo cấu trúc thư mục. URL dự án TFS hoặc Azure DevOps cho phép mở trực tiếp work item trong trình duyệt.
 

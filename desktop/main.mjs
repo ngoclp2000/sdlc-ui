@@ -69,7 +69,7 @@ function startProtocol(sourceSettings) {
   });
 }
 
-function registerControls(settings, notifications, inbox, updater, overlay, interactions, sdlc) {
+function registerControls(settings, notifications, inbox, updater, overlay, interactions, sdlc, sdlcError) {
   const handle = (name, action) => ipcMain.handle(name, async (event, value) => {
     const window = BrowserWindow.fromWebContents(event.sender);
     const frame = event.senderFrame;
@@ -92,7 +92,7 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
     return { folder: selection.canceled ? null : selection.filePaths[0] };
   });
   handle('orbit-sdlc', async (window, value) => {
-    if (!sdlc) throw new Error('Không mở được hồ sơ Luồng SDLC.');
+    if (!sdlc) throw new Error(sdlcError || 'Không mở được hồ sơ Luồng SDLC.');
     const { action, payload } = value || {};
     if (action === 'chooseFolder') {
       const result = await dialog.showOpenDialog(window, { title: 'Chọn checkout TFS', properties: ['openDirectory'] });
@@ -380,7 +380,9 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
       return null;
     });
     const sourceSettings = await createSourceSettings(profile, undefined, interactions);
+    let sdlcError;
     const sdlc = await createSdlcService(profile, { config: () => sourceSettings.current.configDir }).catch((error) => {
+      sdlcError = error.message;
       console.error('Orbit SDLC:', error.message);
       return null;
     });
@@ -421,7 +423,7 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
       tray?.destroy();
     });
     startProtocol(sourceSettings);
-    registerControls(sourceSettings, notifications, inbox, updater, overlay, interactions, sdlc);
+    registerControls(sourceSettings, notifications, inbox, updater, overlay, interactions, sdlc, sdlcError);
     try {
       tray = createTray();
     } catch (error) {

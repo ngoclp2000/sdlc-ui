@@ -1,43 +1,34 @@
 import { constants } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFile, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { catalog } from './catalog.mjs';
 import { checkedPath, createRunFolder, getWorkItem, listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from './sdlc-workspace.mjs';
 import { checkoutOverview, expand, nextDaily, normalizeFlow, normalizeSchedule, promoteRetryInput, retryOverride, stepForRun } from './sdlc-model.mjs';
 import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from './sdlc-history.mjs';
 import { runClaude } from './sdlc-runner.mjs';
+import { openSdlcDatabase } from './sdlc-database.mjs';
 
-const empty = () => ({ active: '', workspaces: {}, flows: [], jobs: [], runs: [], stepHistory: [] });
 const workspaceId = (item) => createHash('sha256').update(JSON.stringify([item.root, item.specs, item.testData])).digest('hex').slice(0, 16);
 
 export async function createSdlcService(profile, { config = () => '', runner = runClaude, clock = Date.now } = {}) {
-  const file = path.join(profile, 'sdlc.json');
-  let data = empty();
-  try {
-    data = { ...data, ...JSON.parse(await readFile(file, 'utf8')) };
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-  }
+  const database = await openSdlcDatabase(profile);
+  let data = database.state;
   let queue = Promise.resolve();
   let inFlight;
   let ticking = false;
   let closing = false;
+  let closed;
   let currentRun;
   let controller;
 
   function store(change) {
-    const work = queue.then(async () => {
+    const work = queue.then(() => {
       const next = structuredClone(data);
       const result = change(next);
       if (result === undefined) return;
-      await mkdir(profile, { recursive: true });
-      const temporary = file + '.tmp';
-      try {
-        await writeFile(temporary, JSON.stringify(next), { mode: 0o600 });
-        await rename(temporary, file);
-        data = next;
-      } finally { await rm(temporary, { force: true }).catch(() => {}); }
+      database.write(data, next);
+      data = next;
       return result;
     });
     queue = work.catch(() => {});
@@ -226,18 +217,23 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     } finally { ticking = false; }
   }
 
-  await store((next) => {
-    const unfinished = next.runs.filter((run) => run.status === 'running');
-    const missingIds = next.flows.flatMap((flow) => flow.steps.filter((step) => !step.id));
-    if (!unfinished.length && !missingIds.length) return;
-    for (const step of missingIds) step.id = randomUUID();
-    for (const run of unfinished) {
-      run.status = 'interrupted';
-      run.end = clock();
-      for (const step of run.steps) if (step.status === 'running') step.status = 'interrupted';
-    }
-    return true;
-  });
+  try {
+    await store((next) => {
+      const unfinished = next.runs.filter((run) => run.status === 'running');
+      const missingIds = next.flows.flatMap((flow) => flow.steps.filter((step) => !step.id));
+      if (!unfinished.length && !missingIds.length) return;
+      for (const step of missingIds) step.id = randomUUID();
+      for (const run of unfinished) {
+        run.status = 'interrupted';
+        run.end = clock();
+        for (const step of run.steps) if (step.status === 'running') step.status = 'interrupted';
+      }
+      return true;
+    });
+  } catch (error) {
+    database.close();
+    throw error;
+  }
   function refresh() { void tick().catch((error) => console.error('Orbit SDLC schedule:', error.message)); }
   const timer = setInterval(refresh, 5000);
   timer.unref();
@@ -364,12 +360,18 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       return state();
     },
     tick,
-    async close() {
+    close() {
+      if (closed) return closed;
       closing = true;
       clearInterval(timer);
       controller?.abort();
-      await inFlight;
-      await queue;
+      closed = (async () => {
+        try {
+          await inFlight;
+          await queue;
+        } finally { database.close(); }
+      })();
+      return closed;
     },
   };
 }

@@ -1,7 +1,7 @@
 {
   "name": "sdlc-ui",
   "private": true,
-  "version": "0.8.6",
+  "version": "0.8.7",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,7 +15,7 @@
     "package": "npm run build && electron-builder --publish never"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.13.0"
   },
   "devDependencies": {
     "@fontsource-variable/space-grotesk": "^5.2.10",

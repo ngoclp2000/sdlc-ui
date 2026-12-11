@@ -5,6 +5,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createSdlcService } from './sdlc-service.mjs';
+import { openSdlcDatabase } from './sdlc-database.mjs';
 import { defaultStep, nextDaily } from './sdlc-model.mjs';
 import { listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from './sdlc-workspace.mjs';
 
@@ -28,13 +29,19 @@ async function fixture(t) {
   return { temporary, profile: path.join(temporary, 'profile'), root, items };
 }
 
-async function finished(service) {
+async function finished(service, matches = () => true) {
   for (let count = 0; count < 100; count++) {
     const run = service.state().runs[0];
-    if (run && !['queued', 'running'].includes(run.status)) return run;
+    if (run && matches(run) && !['queued', 'running'].includes(run.status)) return run;
     await delay(20);
   }
   throw new Error('Workflow did not complete');
+}
+
+async function replaceRuns(profile, runs) {
+  const database = await openSdlcDatabase(profile);
+  try { database.write(database.state, { ...database.state, runs }); }
+  finally { database.close(); }
 }
 
 test('maps spec and test data by work item and parses the Playwright result without exposing unrelated files', async (t) => {
@@ -232,16 +239,13 @@ test('keeps a retry’s original failure available when older run history is pru
   const flow = await service.save({ name: 'Rà soát', steps: [defaultStep] });
   await service.close();
 
-  const profileFile = path.join(profile, 'sdlc.json');
-  const data = JSON.parse(await readFile(profileFile, 'utf8'));
   const run = (id, status) => ({ id, status, workspace, item: key, flow, createdAt: 1, steps: [] });
-  data.runs = [
+  await replaceRuns(profile, [
     { ...run('recent-retry', 'passed'), retry: { of: 'original-failure', mode: 'full', from: 0 } },
     ...Array.from({ length: 39 }, (_, index) => run('completed-' + index, 'passed')),
     { ...run('original-failure', 'failed'), error: 'Kết quả lỗi trước đó' },
     run('unrelated-old-run', 'passed'),
-  ];
-  await writeFile(profileFile, JSON.stringify(data));
+  ]);
 
   const reopened = await createSdlcService(profile, {
     runner: async ({ sessionId }) => ({ text: 'OK', sessionId }),
@@ -351,10 +355,7 @@ test('records step edits and retry provenance, and restores a single field even 
   await service.select(workspace);
   await service.close();
 
-  const file = path.join(profile, 'sdlc.json');
-  const persisted = JSON.parse(await readFile(file, 'utf8'));
-  persisted.runs = []; // Remove the run records while preserving configuration history.
-  await writeFile(file, JSON.stringify(persisted));
+  await replaceRuns(profile, []);
   const reopened = await createSdlcService(profile);
   t.after(reopened.close);
   const history = await reopened.stepHistory(query);
@@ -369,4 +370,78 @@ test('records step edits and retry provenance, and restores a single field even 
   assert.equal(restoration.origin.changeId, promptChange.id);
   const undone = await reopened.restoreStep({ changeId: restoration.id, expected: 'Bản gốc' });
   assert.equal(undone.flow.steps[0].prompt, 'Chỉnh trong Điều phối');
+});
+
+test('migrates a legacy profile once and resumes its saved schedule after upgrading', async (t) => {
+  const { profile, root } = await fixture(t);
+  const workspace = 'legacy-checkout';
+  let now = Date.parse('2026-12-11T03:00:00Z');
+  const flow = { id: 'legacy-flow', workspace, name: 'Kiểm thử', steps: [{ ...defaultStep, id: 'legacy-step', prompt: 'Prompt đã lưu' }] };
+  const runs = [
+    { id: 'legacy-retry', workspace, item: key, flow, createdAt: now - 2000, status: 'passed', steps: [],
+      retry: { of: 'legacy-failure', mode: 'full', from: 0 } },
+    { id: 'legacy-failure', workspace, item: key, flow, createdAt: now - 4000, status: 'failed', steps: [], error: 'Lỗi kiểm thử' },
+  ];
+  const job = { id: 'legacy-schedule', workspace, item: key, enabled: true, nextAt: now + 1000, zone: 'Asia/Ho_Chi_Minh',
+    frequency: 'once', flow: { ...flow, steps: [{ ...flow.steps[0], prompt: 'Prompt của lịch cũ' }] } };
+  const history = { id: 'legacy-change', workspace, flowId: flow.id, stepId: 'legacy-step', field: 'prompt', at: now - 1000,
+    before: 'Prompt gốc', after: 'Prompt đã lưu', origin: { kind: 'retry', item: key, runId: 'legacy-retry', at: now - 2000 } };
+  const text = JSON.stringify({ active: workspace, workspaces: { [workspace]: await normalizeWorkspace(root) },
+    flows: [flow], jobs: [job], runs, stepHistory: [history] });
+  await mkdir(profile);
+  const json = path.join(profile, 'sdlc.json');
+  await writeFile(json, text);
+  const calls = [];
+  const options = { clock: () => now, runner: async ({ prompt, sessionId }) => {
+    calls.push(prompt);
+    return { text: 'OK', sessionId };
+  } };
+  let service = await createSdlcService(profile, options);
+  t.after(() => service.close());
+  const imported = service.state(key);
+  assert.equal(imported.active, workspace);
+  assert.deepEqual(imported.flows, [flow]);
+  assert.deepEqual(imported.jobs, [job]);
+  assert.deepEqual(imported.runs, runs);
+  const query = { flowId: flow.id, stepId: 'legacy-step' };
+  assert.deepEqual(await service.stepHistory(query), [{ ...history, runAvailable: true }]);
+  await service.restoreStep({ changeId: history.id, expected: 'Prompt đã lưu' });
+  await service.close();
+  assert.equal(await readFile(json, 'utf8'), text);
+
+  now += 1001;
+  service = await createSdlcService(profile, options);
+  const scheduled = await finished(service, (run) => run.source === job.id);
+  assert.equal(scheduled.source, job.id);
+  assert.match(calls[0], /^Prompt của lịch cũ/);
+  assert.equal(service.state().flows[0].steps[0].prompt, 'Prompt gốc');
+  assert.equal(service.state().jobs[0].enabled, false);
+  assert.deepEqual(service.state(key).runs.slice(1), runs);
+  assert.equal((await service.stepHistory(query))[0].origin.kind, 'restore');
+  await service.close();
+
+  service = await createSdlcService(profile, options);
+  await service.tick();
+  assert.equal(service.state().runs.length, 3);
+  assert.equal(calls.length, 1);
+  assert.equal(await readFile(json, 'utf8'), text);
+});
+
+test('rolls back a failed import and retries from the repaired JSON on the next launch', async (t) => {
+  const { profile } = await fixture(t);
+  await mkdir(profile);
+  const json = path.join(profile, 'sdlc.json');
+  const legacy = { active: 'first', workspaces: { first: { root: '/checkout' } },
+    stepHistory: [{ id: 'duplicate' }, { id: 'duplicate' }] };
+  const broken = JSON.stringify(legacy);
+  await writeFile(json, broken);
+  await assert.rejects(openSdlcDatabase(profile), /UNIQUE/);
+  assert.equal(await readFile(json, 'utf8'), broken);
+
+  const fixed = { ...legacy, stepHistory: [{ id: 'first-change' }] };
+  await writeFile(json, JSON.stringify(fixed));
+  const database = await openSdlcDatabase(profile);
+  try {
+    assert.deepEqual(database.state, { ...fixed, flows: [], jobs: [], runs: [] });
+  } finally { database.close(); }
 });
