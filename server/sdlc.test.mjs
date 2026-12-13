@@ -1217,3 +1217,128 @@ test('scheduled Auto Fix respects the approved snapshot, and Preflight rechecks 
   assert.equal(ended.steps[0].gate.metrics.failed, 1);
   assert.equal(prompts, 1);
 });
+
+test('Release scans only scoped evidence, ignores empty code, isolates broken data and never borrows a previous green report', async (t) => {
+  const { root, items, openService } = await fixture(t);
+  const service = await openService({ runner: async () => { throw new Error('failed'); } });
+  const { active: workspace } = await service.configure(root);
+  const read = async () => (await service.release({ workspace, items: [key, 'Missing/19'] }));
+  const [inconsistent, missing] = await read();
+  assert.equal(inconsistent.summary.inconsistent, true);
+  assert.ok(missing.error);
+  assert.equal(inconsistent.title, 'Luồng xuất bản');
+  await writeFile(path.join(items, 'report/implement.report.md'), '   ');
+  assert.ok(!(await read())[0].code);
+  await writeFile(path.join(items, 'report/implement.report.md'), 'Changes');
+  const result = path.join(items, 'report/2026-12-04T17-02-55/results.json');
+  await writeFile(result, '{');
+  assert.match((await read())[0].error, /JSON/);
+  await writeFile(result, JSON.stringify({ stats: { expected: 10, unexpected: 0, skipped: 0, flaky: 0 } }));
+  const [green] = await read();
+  assert.match(green.code, /implement.report.md/);
+  assert.equal(green.summary.total, 10);
+  await assert.rejects(service.release({ workspace: 'elsewhere', items: [key] }), /Checkout/);
+  const flow = await service.save({ name: 'Broken', steps: [{ ...defaultStep }] });
+  await service.run({ workspace, flowId: flow.id, item: key });
+  assert.equal((await finished(service)).status, 'failed');
+  assert.equal((await read())[0].summary, undefined);
+});
+
+test('Release batch checks once per preview, excludes blocked items, executes serially, and persists across reopen', async (t) => {
+  const { root, openService } = await fixture(t);
+  const second = 'Dashboard/RC5/1301382';
+  const broken = 'Other/22';
+  for (const item of [second, broken]) await mkdir(path.join(root, '.specify/specs', item), { recursive: true });
+  await writeFile(path.join(root, '.specify/specs', second, 'spec.md'), '# Dashboard');
+  const prompts = [];
+  let probes = 0, active = 0, peak = 0;
+  const service = await openService({
+    probe: async () => { probes++; return { key: 'cli', status: 'pass' }; },
+    runner: async ({ prompt, sessionId }) => {
+      prompts.push(prompt);
+      peak = Math.max(peak, ++active);
+      await delay(20);
+      active--;
+      return { text: 'ok', sessionId };
+    },
+  });
+  const { active: workspace } = await service.configure(root);
+  const flow = await service.save({ name: 'Check', steps: [{ ...defaultStep, preflight: { spec: 'required' } }] });
+  const input = { workspace, flowId: flow.id, items: [key, second, broken] };
+  const { token, reports } = await service.previewBatch(input);
+  assert.equal(probes, 1);
+  assert.equal(prompts.length, 0);
+  assert.equal(service.state().runs.length, 0);
+  assert.deepEqual(reports.map((r) => r.blocked), [false, false, true]);
+  await assert.rejects(service.runBatch({ token, items: input.items }), /Preflight/);
+  const send = () => service.runBatch({ token, items: [second, key] });
+  const first = send();
+  await assert.rejects(send(), /Preflight/);
+  const ids = await first;
+  assert.equal(ids.length, 2);
+  assert.ok(ids.every((r) => r.id));
+  await finished(service, (run) => run.id === ids[1].id);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[0], /Dashboard/);
+  assert.equal(peak, 1);
+  await service.close();
+  const reopened = await openService({});
+  assert.deepEqual(reopened.state().releaseRuns.map((r) => r.status), ['passed', 'passed']);
+});
+
+test('Release invalidates stale or duplicate selections and rechecks files before enqueue', async (t) => {
+  const { root, items, openService } = await fixture(t);
+  let now = Date.now();
+  const service = await openService({ runner: async () => assert.fail('did not expect a prompt'), clock: () => now });
+  const { active: workspace } = await service.configure(root);
+  const flow = await service.save({ name: 'Check', steps: [{ ...defaultStep, preflight: { spec: 'required' } }] });
+  const payload = { workspace, flowId: flow.id, items: [key] };
+  for (const items of [[], [key, key], [key.replaceAll('/', '\\')], ['wrong/1'], Array.from({ length: 26 }, (_, i) => 'A/' + i)]) {
+    await assert.rejects(service.previewBatch({ ...payload, items }));
+  }
+  const submit = ({ token }) => service.runBatch({ token, items: [key] });
+  const expired = await service.previewBatch(payload);
+  now += 301000;
+  await assert.rejects(submit(expired), /hết hạn/);
+  const outdated = await service.previewBatch(payload);
+  await service.save({ ...flow, name: 'Changed' });
+  await assert.rejects(submit(outdated), /cấu hình/);
+  const current = await service.previewBatch(payload);
+  await rm(path.join(items, 'spec.md'));
+  const skipped = await submit(current);
+  assert.match(skipped[0].reason, /Preflight/);
+  assert.equal(service.state().runs.length, 0);
+});
+
+test('Release retains a failed head after history pruning without preserving the full run', async (t) => {
+  const { profile, root, openService } = await fixture(t);
+  const db = await openSdlcDatabase(profile);
+  const workspace = 'checkout';
+  const run = { id: 'removed', item: key, workspace, status: 'failed', flow: { name: 'Old', steps: [] },
+    steps: [{ name: 'Test', status: 'failed', result: 'private output' }] };
+  const next = { ...db.state, active: workspace, workspaces: { [workspace]: await normalizeWorkspace(root) }, runs: [run] };
+  db.write(db.state, next);
+  db.write(next, { ...next, runs: [] });
+  db.close();
+  const service = await openService({});
+  assert.equal(service.state().runs.length, 0);
+  const [row] = await service.release({ workspace, items: [key] });
+  assert.equal(row.archived.status, 'failed');
+  assert.equal(row.summary, undefined);
+  assert.doesNotMatch(JSON.stringify(row), /private output/);
+});
+
+test('Release rechecks occupancy after preview and never queues over a pending gate', async (t) => {
+  const { root, openService } = await fixture(t);
+  const service = await openService({ runner: async ({ sessionId }) => ({ text: 'ok', sessionId }) });
+  const { active: workspace } = await service.configure(root);
+  const flow = await service.save({ name: 'Gate', steps: [{ ...defaultStep, gate: { ...defaultGate, report: '', approval: 'always' } }] });
+  const input = { workspace, flowId: flow.id, items: [key] };
+  const { token } = await service.previewBatch(input);
+  await service.run({ ...input, item: key });
+  assert.equal((await finished(service)).status, 'waiting');
+  const [result] = await service.runBatch({ token, items: [key] });
+  assert.match(result.reason, /chờ duyệt/);
+  assert.equal((await service.previewBatch(input)).reports[0].blocked, true);
+  assert.equal(service.state().runs.length, 1);
+});

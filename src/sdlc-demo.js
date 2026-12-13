@@ -1,3 +1,4 @@
+import { releaseRuns, busyItem } from '../server/release-model.mjs';
 import { fixReview, needsFix, phases, fixDelta } from '../server/auto-fix.mjs';
 import { blockReason, checkResult, checksFor, occupancy, preflightReport } from '../server/preflight.mjs';
 import { decideGate, evaluateGate } from '../server/quality-gate.mjs';
@@ -27,6 +28,9 @@ const items = [
   ['CongViec', 'RC5', '1301655', 'Điều chỉnh bộ lọc'],
   ['Dashboard', 'RC5', '1301671', 'Cập nhật biểu đồ'],
   ['QLTruyenThong', 'RC5', '1301712', 'Sửa lỗi gửi duyệt bài viết'],
+  ['CongViec', 'RC5', '1301750', 'Tìm kiếm theo người nhận'],
+  ['Dashboard', 'RC5', '1301810', 'Thống kê tiến độ xử lý'],
+  ['QLTruyenThong', 'RC5', '1301853', 'Lưu lịch sử biên tập'],
 ].map(([module, release, id, title]) => ({ module, release, id, title, key: [module, release, id].join('/') }));
 const specs = {
   'spec.md': '# Luồng xuất bản\n\nNgười dùng có quyền biên tập có thể lưu bản nháp và gửi nội dung đi duyệt.\n\n## Tiêu chí nghiệm thu\n\n- AC-01. Lưu bản nháp khi đủ trường bắt buộc.\n- AC-02. Hiển thị nhóm duyệt hiện tại.\n- AC-03. Giữ bản nháp khi thao tác gửi thất bại.',
@@ -115,7 +119,7 @@ let data = {
 const checkoutItems = () => data.active === 'demo-release' ? [items[3], items[0], items[2]] : items;
 
 function state(item) {
-  return structuredClone({ presets: visiblePresets(data), active: data.active, workspaces: data.workspaces,
+  return structuredClone({ releaseRuns: releaseRuns(data.runs, data.active), presets: visiblePresets(data), active: data.active, workspaces: data.workspaces,
     flows: data.flows.filter((row) => row.workspace === data.active),
     jobs: data.jobs.filter((row) => row.workspace === data.active),
     runs: data.runs.filter((row) => row.workspace === data.active && (!item || row.item === item)),
@@ -153,8 +157,8 @@ function demoCheck(task, schedule = false, from = task.retry?.from ?? 0, single 
       checks.push(checkResult(rule, found, found ? 'Đã tìm thấy trong dự án mẫu.' : 'Không có trong danh mục mẫu.',
         'Chọn tên có sẵn hoặc đổi mức kiểm tra của bước.'));
     } else {
-      const found = !(rule.key === 'playwright' && task.workspace === 'demo-release');
-      checks.push(checkResult(rule, found, paths[rule.key], 'Bổ sung cấu hình Playwright của checkout.'));
+      const found = !(rule.key === 'testcase' && task.item === items[8].key) && !(rule.key === 'playwright' && task.workspace === 'demo-release');
+      checks.push(checkResult(rule, found, paths[rule.key], rule.key === 'testcase' ? 'Bổ sung testcase.md.' : 'Bổ sung cấu hình Playwright của checkout.'));
     }
   }
   return preflightReport(task, checkout.name, checks, Date.now(), from);
@@ -211,6 +215,7 @@ function artifacts(key) {
   const documents = ['spec.md', 'testcase.md', 'plan.md', 'tasks.md', 'research.md'].map((name) => ({
     name, path: folder + '/' + name, kind: name === 'spec.md' ? 'spec' : name === 'testcase.md' ? 'testcase' : name === 'research.md' ? 'document' : 'plan',
   }));
+  if (key === items[8].key) return { documents: documents.filter((d) => d.kind !== 'testcase'), reports: [] };
   documents.push({ name: item.id + '.json', path: '.specify/tests/testdata/' + key + '.json', kind: 'data' });
   return { documents, reports: [
     ...[...demoReports.values()].filter((row) => row.workspace === data.active && row.item === key).reverse().map((row) => row.file),
@@ -232,7 +237,8 @@ function demoTestCases({ item, report }) {
     ['TC-05 · Đổi nhóm duyệt', 'expected', null, ''],
     ['TC-06 · Hiện số phiên bản', 'expected', 'expected', ''],
   ].flatMap(([title, before, after, error]) => {
-    const status = newer ? after : before;
+    const passed = [items[3], items[4], items[9]].some((row) => row.key === item);
+    const status = newer ? passed ? 'expected' : after : before;
     return status ? [{ title, file: 'publishing.spec.ts', tests: [{ projectName: 'chromium', status,
       results: status === 'unexpected' ? [{ error: { message: error },
         attachments: [{ name: 'trace', path: 'test-results/publishing/trace.zip' }] }] : [] }] }] : [];
@@ -331,10 +337,40 @@ const liveExample = data.runs.find((run) => run.id === 'current-review');
 liveExample.preflight = { ...demoCheck(liveExample), at: liveExample.start };
 liveExample.steps[3].preflight = { ...demoCheck(liveExample, false, 3, true), at: liveExample.steps[3].start };
 
+function releaseFile(key) {
+  const { documents, reports } = artifacts(key);
+  const run = releaseRuns(data.runs, data.active).find((r) => r.item === key);
+  const report = run ? run.reportFile : reports.find((file) => file.name === 'results.json')?.path;
+  return { key, report, spec: now, testcase: documents.some((d) => d.kind === 'testcase') ? now : null,
+    code: reports.find((f) => f.name === 'implement.report.md')?.path, testedAt: report && now - 60000,
+    summary: report && { ...summarizeCases(demoTestCases({ item: key, report })), detailed: true } };
+}
+
+let preview;
+function demoBatch({ token, items }) {
+  if (preview?.token !== token || preview.flow.workspace !== data.active) throw new Error('Kiểm tra lại trước khi chạy.');
+  const flow = preview.flow;
+  preview = null;
+  const queue = items.map((item) => ({ item, id: makeId(), workspace: data.active, flow, status: 'queued',
+    source: 'manual', createdAt: Date.now(), steps: [] }));
+  data.runs.unshift(...queue);
+  function next() {
+    const run = queue.shift();
+    if (!run) return;
+    if (run.status === 'queued') advance(run);
+    const timer = setInterval(() => {
+      if (run.status !== 'running') { clearInterval(timer); next(); }
+    }, 300);
+  }
+  const result = queue.map(({ item, id }) => ({ item, id }));
+  next();
+  return result;
+}
+
 // Capture examples before the interactive demo can change its active checkout or runs.
 const files = artifacts(items[0].key);
 export const tourExample = {
-  ...state(), items, skills: demoSkills, files,
+  ...state(), items, releaseFiles: items.map((r) => releaseFile(r.key)), skills: demoSkills, files,
   cases: files.reports.filter((file) => file.group).map(({ path }) => demoTestCases({ item: items[0].key, report: path })),
 };
 
@@ -342,6 +378,18 @@ export async function demoSdlc(action, payload) {
   if (action === 'state') return state(payload);
   if (['savePreset', 'pinPreset', 'removePreset'].includes(action)) return editPreset(data, action, payload, makeId);
   if (action === 'select') { data.active = payload; return state(); }
+  if (action === 'release') return payload.items.map(releaseFile);
+  if (action === 'previewBatch') {
+    const flow = data.flows.find((f) => f.id === payload.flowId && f.workspace === data.active);
+    const reports = payload.items.map((item) => {
+      const report = demoCheck({ item, flow, workspace: data.active });
+      if (data.runs.some((r) => r.workspace === data.active && r.item === item && busyItem(r))) report.blocked = true;
+      return report;
+    });
+    preview = { flow, reports, token: makeId() };
+    return preview;
+  }
+  if (action === 'runBatch') return demoBatch(payload);
   if (action === 'items') return checkoutItems();
   if (action === 'artifacts') return artifacts(payload);
   if (action === 'testSummary') return { ...summarizeCases(demoTestCases(payload)), detailed: true };

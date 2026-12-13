@@ -1,3 +1,4 @@
+import { releaseRuns } from './release-model.mjs';
 import { readFileSync } from 'node:fs';
 import { mkdir, open } from 'node:fs/promises';
 import path from 'node:path';
@@ -80,6 +81,14 @@ export async function openSdlcDatabase(profile) {
     });
     if (version() !== schemaVersion) throw new Error('Phiên bản cơ sở dữ liệu SDLC cần bản Orbit tương thích.');
 
+    // Keep only the final status and report pointer after the full run ages
+    // out. This additive cache also works with existing v2 databases.
+    db.exec(`CREATE TABLE IF NOT EXISTS release_archive (
+      workspace TEXT NOT NULL, item TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)),
+      PRIMARY KEY(workspace, item)
+    ) STRICT`);
+    const archive = db.prepare('INSERT OR REPLACE INTO release_archive VALUES (?, ?, ?)');
+    const archived = db.prepare('SELECT payload FROM release_archive WHERE workspace = ? AND item = ?');
     const state = emptyState();
     state.active = db.prepare('SELECT active FROM settings WHERE id = 1').get().active;
     const writeActive = db.prepare('UPDATE settings SET active = ? WHERE id = 1');
@@ -97,6 +106,10 @@ export async function openSdlcDatabase(profile) {
 
     return {
       state,
+      archivedRun(workspace, item) {
+        const row = archived.get(workspace, item);
+        return row && JSON.parse(row.payload);
+      },
       write(previous, next) {
         transaction(db, () => {
           if (previous.active !== next.active) writeActive.run(next.active);
@@ -108,6 +121,14 @@ export async function openSdlcDatabase(profile) {
               const payload = JSON.stringify(entry);
               if (payload !== JSON.stringify(old.get(id))) save.run(id, payload);
               old.delete(id);
+            }
+            if (key === 'runs' && old.size) {
+              const affected = new Set([...old.values()].map((run) => run.workspace));
+              for (const workspace of affected) {
+                for (const head of releaseRuns(previous.runs, workspace)) {
+                  if (old.has(head.id)) archive.run(workspace, head.item, JSON.stringify(head));
+                }
+              }
             }
             for (const id of old.keys()) remove.run(id);
           }

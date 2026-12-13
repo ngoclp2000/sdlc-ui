@@ -98,9 +98,18 @@ export const tours = [
     step('history', '.sdlc-compare-body > .sdlc-compare-grid', 'Đánh giá lần chạy lại', 'Ở Work items → Lần chạy, mở So sánh với lần lỗi. Đọc kết quả trước và sau để kiểm tra thay đổi có thực sự xử lý được lỗi hay không.', '.sdlc-compare'),
     step('history', '.sdlc-compare-save', 'Giữ lại thay đổi tốt hơn', 'Chỉ bấm lưu prompt hoặc skill khi muốn áp dụng cho các lần sau. Nếu cần hoàn tác, mở Lịch sử prompt và skill tại bước tương ứng để khôi phục.', '.sdlc-compare'),
   ] },
+  { id: 'release', name: 'Release Command Center', steps: [
+    step('release', '.rc-scope', 'Chọn phạm vi bàn giao', 'Chọn phiên bản rồi lọc theo module. Tìm theo mã hoặc tiêu đề. Dùng Làm mới khi vừa đồng bộ tài liệu từ TFS.'),
+    step('release', '.rc-summary', 'Tìm việc cần xử lý', 'Bấm một nhóm trạng thái để lọc bảng. Bấm lại để xem tất cả. Đang xử lý gồm cả xếp hàng, chạy và sửa lỗi.'),
+    step('release', '.rc-policy', 'Kiểm tra tiêu chí', 'Mở Tiêu chí để đổi tỷ lệ đạt. Mọi work item cần có spec, testcase, bằng chứng triển khai và kết quả không có ca lỗi.'),
+    step('release', '.rc-name', 'Xem bằng chứng', 'Bấm tên để xem lý do và đường dẫn báo cáo. Dùng mũi tên cuối dòng để mở đúng Cockpit, kiểm tra lỗi hoặc duyệt vòng sửa.'),
+    step('release', '.rc-batch', 'Chạy theo lô', 'Chọn tối đa 25 mục và một luồng đã lưu. Kiểm tra cảnh báo Preflight rồi xác nhận các mục được phép xếp hàng.'),
+    step('release', '.rc-export', 'Xuất báo cáo bàn giao', 'CSV gồm mọi dòng khớp bộ lọc trên tất cả các trang. Ô chọn chỉ dùng để chạy luồng.'),
+  ] },
 ];
 
 export const localSteps = [
+  ...tours.find((tour) => tour.id === 'release').steps,
   step('local', '.sdlc-start', 'Kết nối dự án đầu tiên', 'Chọn thư mục gốc chứa .specify trên máy. Bạn có thể thêm nhiều checkout rồi theo dõi chung ở Tổng quan checkout.'),
   step('local', '.sdlc-view-tabs', 'Chuyển khu vực SDLC', 'Tổng quan gom việc của mọi checkout. Cockpit theo dõi một work item. Work items mở tài liệu và lịch chạy. Factory dùng để thiết kế luồng hoặc theo dõi từng trạm.'),
   step('local', '[aria-label="Nội dung work item"]', 'Kiểm tra hồ sơ công việc', 'Chọn Tài liệu để đọc spec, Kết quả để so sánh testcase hoặc Lần chạy để xem lịch sử Claude.'),

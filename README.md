@@ -9,7 +9,7 @@ Nhãn trên đầu nhân viên hiển thị tác vụ và tệp hoặc lệnh li
 Bấm **Hướng dẫn** trên thanh trên cùng hoặc nhấn **F1** trong cửa sổ chính.
 
 - **Hướng dẫn màn này** tô sáng các mục đang có trên màn hình. Thoát tour để thao tác trên dự án. Bản nháp và vị trí cuộn được giữ lại.
-- **Khám phá theo chủ đề** gồm 12 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Cockpit, Factory, Quality Gate, Auto Fix và so sánh testcase. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
+- **Khám phá theo chủ đề** gồm 13 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Cockpit, Factory, Quality Gate, Auto Fix, so sánh testcase và Release. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
 - Dùng **←** và **→** để đổi bước, bấm vào thanh tiến trình để nhảy đến một bước, hoặc nhấn **Esc** để thoát. Mở lại **Hướng dẫn → Tiếp tục** để xem tiếp chủ đề gần nhất. Chọn trực tiếp tên chủ đề để xem từ đầu.
 
 Tiến độ tour lưu cục bộ trong hồ sơ ứng dụng hoặc trình duyệt, chỉ gồm mã chủ đề đã hoàn tất và vị trí đang xem. Trên web, mở `?tour=menu` để vào danh sách, `?tour=design` để học thiết kế luồng hoặc `?tour=factory` để xem cách theo dõi agent.
@@ -139,6 +139,17 @@ Mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự
 - **Luồng chạy** lưu nhiều bước có thứ tự. Điền prompt và tên skill hoặc slash command nếu có, ví dụ `speckit.plan`. Bước đầu bắt đầu session mới. Các bước tiếp theo có thể dùng session mới hoặc tiếp tục session trước.
 - **Báo cáo và hành động sau bước** ghi đầu ra theo mẫu trong `report/<lần-chạy>/`, chọn chạy bước tiếp hoặc dừng theo kết quả và đưa ghi chú bàn giao vào prompt của bước kế tiếp. Mục **Biến dùng trong prompt và báo cáo** liệt kê các biến có thể dùng, gồm `{{workItem}}`, `{{specPath}}`, `{{previousResult}}` và `{{result}}`. Orbit tạo `orbit-run.md` để tập hợp kết quả và session của từng bước.
 - **Lịch chạy** lưu bản luồng tại lúc đặt lịch. Hỗ trợ một lần hoặc hằng ngày theo múi giờ lúc tạo lịch. Orbit chạy lịch khi còn mở trong khay. Nếu mở lại sau khi đã đến hạn, Orbit xếp hàng một lần chạy bù. Lần chạy bị ngắt khi thoát hẳn có trạng thái riêng để dễ kiểm tra trước khi chạy lại.
+
+### Release Command Center
+
+Mở **Luồng SDLC → Release**, chọn checkout, phiên bản và module. Màn hình lấy dữ liệu từ thư mục đã đồng bộ trên máy. Sau khi cập nhật source hoặc báo cáo bên ngoài Orbit, bấm **Làm mới work items**. Bản mẫu ở `?workspace=sdlc&view=release`, hướng dẫn ở `?tour=release`.
+
+- Bấm một nhóm trạng thái để lọc, bấm lại để bỏ lọc. Số đếm phía trên tính theo phiên bản và module. Ô tìm kiếm thu hẹp bảng theo mã, module hoặc tiêu đề. Bấm tên work item để xem lý do, nguồn báo cáo, lịch kế tiếp và liên kết TFS nếu đã cấu hình. Mũi tên cuối dòng mở Cockpit.
+- **Sẵn sàng** cần spec.md và testcase.md có nội dung, bằng chứng triển khai, kết quả kiểm thử hợp lệ với 0 ca lỗi và ít nhất 95% ca đạt. Tổng số ca gồm cả flaky và bỏ qua. Chọn **Tiêu chí** để thay đổi ngưỡng cho bảng và CSV trong phiên xem. Quality Gate của luồng giữ nguyên.
+- **Code** ghi nhận trạm Implement hoặc Triển khai đã đạt trong lần chạy đang xét, hoặc tệp implement.report.md có nội dung trong report hay thư mục con của report. Hãy kiểm tra changeset và trạng thái check-in trực tiếp trên TFS trước khi bàn giao.
+- Orbit ưu tiên lần đang hoạt động, sau đó tới lần gần nhất. Khi có lịch sử, Orbit dùng tệp Quality Gate cuối cùng, kể cả sau Verify, hoặc results.json trong đúng thư mục lần chạy nếu không có tệp Gate. Khi chưa có lịch sử, Orbit đọc results.json có thời gian sửa mới nhất trong report và các thư mục con một cấp. Tệp cũ hơn spec hoặc testcase, tệp lỗi, kết quả thiếu số liệu hoặc không khớp danh sách ca đều không đạt. Khi dọn lịch sử từ phiên bản này, SQLite giữ bản tóm tắt cuối của work item trong bảng release_archive, không lưu prompt hoặc phản hồi vào bảng này.
+- Chọn tối đa 25 work item chưa bận và một luồng đã lưu. Bấm **Kiểm tra & chạy** để xem Preflight từng mục. Có thể bỏ chọn thêm trước khi xác nhận. Preflight dùng một lần và hết hạn sau 5 phút. Orbit kiểm tra lại khi xác nhận và lúc thực thi. Mục bị chặn được bỏ qua. Mỗi mục được xếp hàng thành một lượt Factory riêng, dùng cùng checkout và có thể thay đổi tệp. Mở dòng để hủy xếp hàng hoặc dừng một lượt, vào Cockpit để duyệt trạm.
+- **Xuất CSV** lưu toàn bộ dòng khớp bộ lọc, kể cả các trang khác. Ô chọn chỉ áp dụng cho chạy hàng loạt. CSV UTF-8 có tiêu đề work item, số ca, lý do, ngưỡng, tên luồng, mã lần chạy và đường dẫn tương đối của báo cáo.
 
 ### Work Item Cockpit
 

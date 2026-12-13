@@ -1,3 +1,5 @@
+import { batchLimit, releaseRuns } from './release-model.mjs';
+import { mapLimited, releaseEvidence } from './sdlc-release.mjs';
 import { needsFix } from './auto-fix.mjs';
 import { runFix } from './sdlc-auto-fix.mjs';
 import { countTokens, decideGate, evaluateGate, gateSummary } from './quality-gate.mjs';
@@ -72,6 +74,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     return list.skills.map(({ name }) => name);
   }
   const state = (item) => ({
+    releaseRuns: releaseRuns(data.runs, data.active),
     presets: visiblePresets(data),
     active: data.active, workspaces: Object.entries(data.workspaces).map(([id, entry]) => ({ id, ...entry })),
     flows: data.flows.filter((entry) => entry.workspace === data.active),
@@ -454,8 +457,79 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     return { workspace: id, item: payload.item, flow: structuredClone(found), configDir: config() };
   }
 
+  let batch;
+  function batchConfig({ workspace: id, flowId }, source) {
+    if (!id || id !== source.active) throw new Error('Checkout đã thay đổi. Kiểm tra lại trước khi chạy.');
+    const flow = source.flows.find((f) => f.workspace === id && f.id === flowId);
+    if (!flow) throw new Error('Chọn luồng đã lưu trong checkout này.');
+    return { workspace: id, flow, configDir: config() };
+  }
+
+  function batchKeys(items) {
+    if (!Array.isArray(items) || !items.length || items.length > batchLimit || new Set(items).size !== items.length ||
+      items.some((key) => typeof key !== 'string' || key !== key.trim() || key.includes('\\'))) {
+      throw new Error('Chọn từ 1 đến ' + batchLimit + ' work item khác nhau.');
+    }
+    return items;
+  }
+
+  function checkBatch(base, items) {
+    let cli;
+    return mapLimited(items, async (item) => {
+      const record = { ...base, item };
+      const check = occupancy(data.runs, record);
+      if (check.status !== 'pass') check.status = 'block';
+      return inspect(record, { occupancy: check, probe: probe && ((...args) => cli ??= probe(...args)) });
+    });
+  }
+
+  async function previewBatch(payload) {
+    const base = batchConfig(payload, data);
+    const keys = batchKeys(payload.items);
+    const available = new Set((await scanWorkItems(workspace(base.workspace))).map((row) => row.key));
+    if (keys.some((key) => !available.has(key))) throw new Error('Danh sách work item đã thay đổi. Làm mới và chọn lại.');
+    const reports = await checkBatch(base, keys);
+    const token = randomUUID();
+    batch = { token, base, at: clock(), allowed: new Set(reports.filter((r) => !r.blocked).map((r) => r.item)) };
+    return { token, reports, flow: base.flow };
+  }
+
+  async function runBatch({ token, items }) {
+    const plan = batch;
+    if (!plan || plan.token !== token || batchKeys(items).some((item) => !plan.allowed.has(item))) {
+      throw new Error('Lựa chọn không khớp Preflight. Kiểm tra lại trước khi chạy.');
+    }
+    batch = null;
+    const { base } = plan;
+    function validate(source) {
+      const current = batchConfig({ workspace: base.workspace, flowId: base.flow.id }, source);
+      if (closing || clock() - plan.at > 300000 || JSON.stringify(current) !== JSON.stringify(base)) {
+        throw new Error('Preflight hết hạn hoặc cấu hình đã thay đổi. Kiểm tra lại trước khi chạy.');
+      }
+    }
+    validate(data);
+    const reports = await checkBatch(base, items);
+    const result = await store((next) => {
+      validate(next);
+      return reports.map((report) => {
+        const record = { ...base, item: report.item };
+        const check = occupancy(next.runs, record);
+        if (report.blocked || check.status !== 'pass') {
+          return { item: report.item, reason: report.blocked ? blockReason(report) : check.detail };
+        }
+        return { item: report.item, id: newRun(next, record, 'manual') };
+      });
+    });
+    pump();
+    return result;
+  }
+
   return {
-    state,
+    state, previewBatch, runBatch,
+    async release(payload) {
+      if (payload?.workspace !== data.active) throw new Error('Checkout đã thay đổi.');
+      return releaseEvidence(workspace(), data.runs, payload, database.archivedRun);
+    },
     async configure(root, options) {
       const entry = await normalizeWorkspace(root, options);
       const id = workspaceId(entry);

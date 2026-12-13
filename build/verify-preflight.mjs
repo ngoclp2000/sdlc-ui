@@ -134,6 +134,38 @@ if (args.join(' ') === 'auth status') {
   await page.locator('.sdlc-test-badge[data-change=fixed]').first().waitFor();
   await page.keyboard.press('Escape');
   console.log('Packaged Auto Fix passed. Approved once, three phases, distinct sessions, real gate files and case comparison.');
+  // The Release board must pick the final Verify file, not the first failed results.json.
+  await writeFile(join(folder, 'report/implement.report.md'), 'Implemented');
+  const other = join(checkout, '.specify/specs/Other/RC5/1301382');
+  await mkdir(other, { recursive: true });
+  await writeFile(join(other, 'spec.md'), '# Missing testcase');
+  await button('Release');
+  await page.locator('.rc tr[data-group=ready]').waitFor();
+  assert.equal(await page.locator('.rc-name').count(), 2);
+  await page.locator('.rc tr[data-group=ready] .rc-name').click();
+  assert.match(await page.locator('.rc-detail').innerText(), /orbit-fix-/);
+  const csv = join(root, 'release.csv');
+  await app.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, csv);
+  await page.locator('.rc-export').click();
+  await page.locator('.rc [role=status]').filter({ hasText: 'Đã xuất' }).waitFor();
+  const contents = await readFile(csv, 'utf8');
+  assert.ok(contents.startsWith('\ufeff"Checkout"'));
+  assert.match(contents, /orbit-fix-/);
+  assert.doesNotMatch(contents, /private@example|Test successful|Review the spec/);
+  await page.locator('.rc thead input').check();
+  await page.locator('.rc-batch .primary').click();
+  await page.locator('.rc-review [data-block=true] input:disabled').waitFor();
+  assert.equal((await readFile(calls, 'utf8')).split('prompt').length - 1, 5);
+  await button('Xếp hàng 1 work item');
+  await page.locator('.rc [role=status]').filter({ hasText: 'Đã xếp hàng' }).waitFor();
+  await page.locator('.rc tr[data-group=missing]').filter({ hasText: 'QLTruyenThong' })
+    .getByText('Lần chạy này chưa có kết quả kiểm thử', { exact: true }).first().waitFor();
+  assert.equal((await ipc('state')).runs[0].status, 'passed');
+  assert.equal((await readFile(calls, 'utf8')).split('prompt').length - 1, 6);
+  assert.equal((await ipc('state')).runs[0].item, item);
+  console.log('Packaged Release passed. Auto Fix evidence, native CSV, mixed Preflight, explicit batch and duplicate numeric IDs.');
   assert.deepEqual(errors, []);
   console.log('Packaged Preflight passed. Logged out, missing input, recheck, explicit run, one prompt, verified Cockpit history, reports, changed input and edit link.');
 } finally {

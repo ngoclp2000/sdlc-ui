@@ -1,3 +1,4 @@
+import ReleaseCenter from './ReleaseCenter';
 import React from 'react';
 import { FileText, FolderOpen } from 'lucide-react';
 import Overview from './Overview.jsx';
@@ -91,18 +92,19 @@ export default function TourScenes({ scene, Inspector, Timeline }) {
     <ReplayControls replay={{ recording, cursor: recording.times[4], speed: 4, snapshot: sample }} />
     <Usage agents={sample.agents} settings={settings} usage={sample.usage} />
   </>;
+  const release = scene === 'release';
   const cockpit = scene === 'cockpit';
   const checkout = scene === 'checkout' || scene === 'retry';
   const factory = ['design', 'factory', 'gateSetup', 'gate', 'repairSetup', 'repair'].includes(scene);
   return <div className="sdlc">
     <header className="sdlc-header">
       <div><div className="sdlc-context">MISA.TaskGov.AI / Luồng SDLC</div>
-        <h1>{cockpit ? 'Work Item Cockpit' : factory ? 'SDLC Factory 2.0' : 'Luồng SDLC'}</h1></div>
+        <h1>{release ? 'Release Command Center' : cockpit ? 'Work Item Cockpit' : factory ? 'SDLC Factory 2.0' : 'Luồng SDLC'}</h1></div>
       <div className="sdlc-header-controls"><button data-tour="checkout" className="button secondary"><FolderOpen size={15} /> Chọn checkout</button></div>
     </header>
-    <div className="sdlc-tabs sdlc-view-tabs">{['Tổng quan checkout', 'Work items', 'Cockpit', 'Factory'].map((label, i) =>
-      <button key={label} aria-pressed={i === (checkout ? 0 : cockpit ? 2 : factory ? 3 : 1)}>{label}</button>)}</div>
-    {cockpit ? <WorkItemCockpit items={items} item={items[0]} state={example} available demo picked="current-review"
+    <div className="sdlc-tabs sdlc-view-tabs">{['Tổng quan checkout', 'Work items', 'Cockpit', 'Factory', 'Release'].map((label, i) =>
+      <button key={label} aria-pressed={i === (release ? 4 : checkout ? 0 : cockpit ? 2 : factory ? 3 : 1)}>{label}</button>)}</div>
+    {release ? <ReleaseCenter items={items} state={example} entry={example.workspaces[0]} demo sample={example.releaseFiles} /> : cockpit ? <WorkItemCockpit items={items} item={items[0]} state={example} available demo picked="current-review"
       api={cockpitExample} observer={{ catalog, sample, limits: settings.limits }} /> : checkout ? <SdlcOverview overview={example.overview} workspaces={example.workspaces}
       retryOptions={async () => ({ ...flows[0].steps[1], skills })} /> :
       factory ? <Factory scene={scene} /> : <Item scene={scene} />}

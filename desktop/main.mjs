@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, session, shell, Tray } from 'electron';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { localJsonHeaders } from '../server/api.mjs';
 import { createSourceSettings } from './source-settings.mjs';
@@ -111,7 +111,18 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
       if (error) throw new Error(error);
       return { ok: true };
     }
-    if (['state', 'select', 'items', 'artifacts', 'testSummary', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'preflight', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
+    if (action === 'exportRelease') {
+      if (typeof payload !== 'string' || !payload.startsWith('\ufeff"Checkout",')) throw new Error('Báo cáo không hợp lệ.');
+      const result = await dialog.showSaveDialog(window, {
+        title: 'Xuất báo cáo release', defaultPath: 'Orbit-release-' + new Date().toISOString().slice(0, 10) + '.csv',
+        filters: [{ name: 'CSV UTF-8', extensions: ['csv'] }],
+      });
+      if (result.canceled) return { saved: false };
+      if (extname(result.filePath).toLowerCase() !== '.csv') throw new Error('Chọn tên tệp có đuôi .csv.');
+      await writeFile(result.filePath, payload, 'utf8');
+      return { saved: true };
+    }
+    if (['state', 'release', 'previewBatch', 'runBatch', 'select', 'items', 'artifacts', 'testSummary', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'preflight', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
       'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop', 'decide'].includes(action)) {
       return sdlc[action](payload);
     }
