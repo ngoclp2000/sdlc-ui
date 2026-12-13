@@ -40,7 +40,9 @@ test('Release Notes support Vietnamese search, scoped type filters and exclusive
 });
 
 test('Release Notes reject unexpected sources, mismatched links and incomplete entries', () => {
-  assert.deepEqual(parseNotes(markdown.replaceAll('\n', '\r\n')), notes);
+  const lf = markdown.replaceAll('\r\n', '\n');
+  assert.deepEqual(parseNotes(lf), notes);
+  assert.deepEqual(parseNotes(lf.replaceAll('\n', '\r\n')), notes);
   for (const invalid of [markdown.replace('github.com', 'example.com'), markdown.replace('/tag/v'+current, '/tag/v9.9.9'),
     markdown.replace('- **Mới**','- Unknown'), markdown.split('- **Mới**')[0], '']) {
     assert.throws(() => parseNotes(invalid));
