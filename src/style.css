@@ -286,6 +286,7 @@ h1 { color: #f4f5f7; font-weight: 600; line-height: 1.2; font-size: clamp(22px, 
   .event-copy strong, .event-copy span { width: 100%; max-width: none; }
   .event-agent { max-width: 70px; }
 }
+@media (max-width: 355px) { .brand strong { display:none; } }
 @media (max-width: 365px) {
   .sidebar { padding-inline: 8px; }
   .sidebar nav { gap: 2px; }

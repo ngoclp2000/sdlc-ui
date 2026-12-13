@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight, FileText, GitCompareArrows, Save, Square } from 'lucide-react';
+import { ChevronRight, Factory, FileText, GitCompareArrows, Save, Square } from 'lucide-react';
 import { matchingStepIndex, retryPromotion, runLabels, stepForRun } from '../server/sdlc-model.mjs';
 
 const time = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
@@ -140,7 +140,7 @@ function editLabel(run) {
   return original.prompt !== override.prompt ? 'Đã sửa prompt' : 'Đã đổi skill';
 }
 
-export default function SdlcRunHistory({ runs, focusedRun, report, stop, flows, draft, busy, save }) {
+export default function SdlcRunHistory({ runs, focusedRun, report, stop, flows, draft, busy, save, watch }) {
   const target = useRef(null);
   const [retriesOnly, setRetriesOnly] = useState(false);
   const retries = runs.filter((run) => run.retry);
@@ -169,6 +169,8 @@ export default function SdlcRunHistory({ runs, focusedRun, report, stop, flows, 
           </span><Status entry={run} />
         </summary>
         <div className="sdlc-run-body">
+          <button type="button" className="button secondary" disabled={busy} onClick={() => watch(run.id)}>
+            <Factory size={14} /> Xem trong Factory</button>
           {run.retry && <RetryComparison run={run} original={byId.get(run.retry.of)} report={report}
             flow={flows.find(({ id, workspace }) => id === run.flow.id && workspace === run.workspace)} draft={draft} busy={busy} save={save} />}
           {run.error && <pre>{run.error}</pre>}

@@ -408,7 +408,7 @@ function App() {
     if (chosen === id && target.agent === agent && target.message === message && target.library === library && target.warning === warning &&
       target.workspace === workspace && target.at === at && target.recap === recap && target.request === request) return;
     const url = new URL(window.location.href);
-    for (const key of ['demo', 'session', 'agent', 'message', 'library', 'warning', 'workspace', 'at', 'recap', 'request']) url.searchParams.delete(key);
+    for (const key of ['demo', 'session', 'agent', 'message', 'library', 'warning', 'workspace', 'at', 'recap', 'request', 'view']) url.searchParams.delete(key);
     if (id === 'demo') url.searchParams.set('demo', '1');
     else if (id) url.searchParams.set('session', id);
     if (agent) url.searchParams.set('agent', agent);

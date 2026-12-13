@@ -1,6 +1,7 @@
-import { checkoutOverview, defaultStep, promoteRetryInput, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
+import { checkoutOverview, defaultStep, normalizeFlow, promoteRetryInput, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
 import { readPlaywrightCases } from '../server/sdlc-test-results.mjs';
 import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from '../server/sdlc-history.mjs';
+import { specKitFlow } from './factory-model.js';
 
 export const initialFlow = {
   name: 'Review spec và testcase',
@@ -35,7 +36,9 @@ const initial = { id: 'demo-review', workspace: 'demo', ...initialFlow,
 const checks = { ...initial, id: 'demo-checks', workspace: 'demo-release', name: 'Kiểm thử hồi quy' };
 const build = { ...initial, id: 'demo-build', workspace: 'demo-release', name: 'Chuẩn bị bàn giao RC4' };
 const readers = { specs: '.specify/specs', testData: '.specify/tests/testdata', tfs: '' };
-const demoSkills = ['review-spec', 'review-testcase', 'specify.plan'];
+const demoSkills = ['review-spec', 'review-testcase', 'specify.plan', 'speckit.specify', 'speckit.plan', 'speckit.tasks', 'speckit.implement'];
+const factory = { ...specKitFlow(demoSkills), id: 'demo-factory', workspace: 'demo' };
+factory.steps = factory.steps.map((step, index) => ({ ...step, id: 'demo-factory-' + index }));
 const testGroups = ['2026-12-04T17-02-55', '2026-12-04T16-50-51'];
 const now = Date.now();
 const testedPrompt = 'Đối chiếu lại {{testcasePath}} theo tiêu chí AC-02 và giữ bản nháp khi mất quyền.';
@@ -45,7 +48,7 @@ let data = {
     { id: 'demo', name: 'MISA.TaskGov.AI', root: 'D:\\SourceCode\\MISA.TaskGov.AI', ...readers },
     { id: 'demo-release', name: 'MISA.TaskGov.AI.Release', root: 'D:\\SourceCode\\MISA.TaskGov.AI.Release', ...readers },
   ],
-  flows: [savedReview, checks, build],
+  flows: [savedReview, factory, checks, build],
   stepHistory: [{
     id: 'demo-prompt-saved', workspace: 'demo', flowId: initial.id, stepId: initial.steps[1].id, field: 'prompt',
     before: initial.steps[1].prompt, after: testedPrompt, at: now - 900_000,
@@ -60,9 +63,12 @@ let data = {
   runs: [
     { id: 'queued-review', workspace: 'demo', item: items[1].key, flow: initial, status: 'queued',
       createdAt: now - 120_000, source: 'manual', steps: [] },
-    { id: 'current-review', workspace: 'demo', item: items[0].key, flow: initial, status: 'running',
-      createdAt: now - 300_000, source: 'manual', steps: [
-        { ...initial.steps[0], status: 'passed' }, { ...initial.steps[1], status: 'running' },
+    { id: 'current-review', workspace: 'demo', item: items[0].key, flow: factory, status: 'running',
+      createdAt: now - 300_000, start: now - 300_000, source: 'manual', steps: [
+        { ...factory.steps[0], status: 'passed', result: 'Đã xác định ba tiêu chí nghiệm thu cho luồng xuất bản.' },
+        { ...factory.steps[1], status: 'passed', result: 'Đã lập kế hoạch xử lý quyền biên tập và lưu bản nháp.' },
+        { ...factory.steps[2], status: 'passed', result: 'Đã chia thành 5 nhiệm vụ, gồm 2 nhiệm vụ kiểm thử.' },
+        { ...factory.steps[3], start: now - 54000, status: 'running' },
       ] },
     { id: 'retry-publish', workspace: 'demo', item: items[0].key, flow: initial, status: 'passed',
       createdAt: now - 1_200_000, end: now - 1_050_000, source: 'manual',
@@ -99,17 +105,21 @@ function state(item) {
 }
 
 function simulate(record, previous = [], retry) {
-  const run = { ...record, retry, status: 'running', createdAt: Date.now(), source: 'manual', steps: previous };
+  const run = { ...record, retry, status: 'running', createdAt: Date.now(), start: Date.now(), source: 'manual', steps: previous };
   data.runs.unshift(run);
-  setTimeout(() => {
-    if (run.status !== 'running') return;
-    run.steps = [...previous, ...run.flow.steps.slice(previous.length).map((_, index) => {
-      const step = stepForRun(run, index + previous.length);
-      return { ...step, status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.' };
-    })];
-    run.end = Date.now();
-    run.status = 'passed';
-  }, 1200);
+  function advance() {
+    const step = stepForRun(run, run.steps.length);
+    const current = { ...step, status: 'running', start: Date.now() };
+    run.steps.push(current);
+    setTimeout(() => {
+      if (run.status !== 'running') return;
+      Object.assign(current, { status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.', end: Date.now() });
+      if (run.steps.length < run.flow.steps.length && step.onSuccess !== 'stop') return advance();
+      run.end = Date.now();
+      run.status = 'passed';
+    }, 2100);
+  }
+  advance();
   return { id: run.id };
 }
 
@@ -173,8 +183,9 @@ export async function demoSdlc(action, payload) {
   }
   if (action === 'save') {
     const old = data.flows.find((row) => row.id === payload.id && row.workspace === data.active);
-    const flow = { ...payload, workspace: data.active, id: payload.id || makeId(),
-      steps: payload.steps.map((step) => ({ ...step, id: step.id || makeId() })) };
+    const normalized = normalizeFlow(payload);
+    const flow = { ...normalized, workspace: data.active, id: payload.id || makeId(),
+      steps: normalized.steps.map((step, i) => ({ ...step, id: payload.steps[i].id || makeId() })) };
     recordEditorChanges(data, old, flow, makeId, Date.now());
     data.flows = old ? data.flows.map((row) => row === old ? flow : row) : [...data.flows, flow];
     return flow;
@@ -213,6 +224,11 @@ export async function demoSdlc(action, payload) {
     return { id: record.id };
   }
   if (action === 'removeSchedule') data.jobs = data.jobs.filter((entry) => entry.id !== payload);
-  if (action === 'stop') data.runs.find((entry) => entry.id === payload).status = 'stopped';
+  if (action === 'stop') {
+    const run = data.runs.find((entry) => entry.id === payload);
+    run.status = 'stopped';
+    run.end = Date.now();
+    for (const step of run.steps) if (step.status === 'running') step.status = 'stopped';
+  }
   return state();
 }

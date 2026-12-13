@@ -7,15 +7,15 @@ const localTime = (time, zone) => time ? new Intl.DateTimeFormat('vi-VN', {
   dateStyle: 'short', timeStyle: 'short', ...(zone && { timeZone: zone }),
 }).format(time) : '—';
 
-function FlowStep({ step, index, count, skills, patch, move, remove, open, toggle, history }) {
+export function FlowStep({ step, index, count, skills, patch, move, remove, open, toggle, history, embedded }) {
   return <div className="sdlc-step">
-    <div className="sdlc-step-heading">
+    {!embedded && <div className="sdlc-step-heading">
       <button className="sdlc-step-toggle" type="button" aria-expanded={open} onClick={toggle}>
         <span className="sdlc-step-index">{index + 1}</span><span><strong>{step.name || 'Bước chưa đặt tên'}</strong>
           <small>{step.skill ? '/' + step.skill : 'Prompt'} · {index === 0 || step.history === 'new' ? 'Session mới' : 'Giữ lịch sử'}</small></span>
         {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
       </button>
-    </div>
+    </div>}
     {open && <div className="sdlc-step-body">
       <div className="sdlc-form-row">
         <label>Tên bước<input value={step.name} maxLength={100} onChange={(event) => patch('name', event.target.value)} /></label>

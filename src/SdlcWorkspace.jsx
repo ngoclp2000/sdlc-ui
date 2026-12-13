@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, BookOpen, Braces, ChevronRight, ClipboardList, Clock3, FileText, Folder, FolderOpen,
+import { ArrowUpRight, BookOpen, Braces, ChevronRight, ClipboardList, Factory, FileText, Folder, FolderOpen,
   Layers3, LayoutGrid, RefreshCw, Search, Settings2, X } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { defaultStep, matchingStepIndex, workItemParts } from '../server/sdlc-model.mjs';
+import SdlcFactory from './SdlcFactory.jsx';
 import SdlcFlow from './SdlcFlow.jsx';
 import SdlcOverview from './SdlcOverview.jsx';
 import SdlcRunHistory from './SdlcRunHistory.jsx';
 import SdlcTestComparison from './SdlcTestComparison.jsx';
 import { demoSdlc } from './sdlc-demo.js';
 import './sdlc.css';
+import './factory.css';
 
 const demo = !window.orbitSdlc;
 const api = window.orbitSdlc || demoSdlc;
@@ -110,7 +112,8 @@ export default function SdlcWorkspace() {
   const [state, setState] = useState(empty);
   const [items, setItems] = useState(null);
   const [chosen, setChosen] = useState('');
-  const [screen, setScreen] = useState('overview');
+  const [screen, setScreen] = useState(() => new URLSearchParams(window.location.search).get('view') === 'factory' ? 'factory' : 'overview');
+  const factory = screen === 'factory';
   const [focus, setFocus] = useState(null);
   const [listing, setListing] = useState(null);
   const [artifact, setArtifact] = useState(null);
@@ -118,7 +121,7 @@ export default function SdlcWorkspace() {
   const [compareItem, setCompareItem] = useState('');
   const [rightTab, setRightTab] = useState('flow');
   const [flow, setFlow] = useState(null);
-  const [skills, setSkills] = useState([]);
+  const [skills, setSkills] = useState(null);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -133,6 +136,12 @@ export default function SdlcWorkspace() {
   const availableItem = items?.find((row) => row.key === chosen);
   const item = availableItem || (focus?.item === chosen ? workItemParts(chosen) : null);
   const effectiveFlow = flow || state.flows[0] || fallbackFlow();
+  const saved = state.flows.find((row) => row.id === effectiveFlow.id);
+  const dirty = !saved || (saved !== effectiveFlow && JSON.stringify(saved) !== JSON.stringify(effectiveFlow));
+  const queue = state.overview.active.filter((row) => row.workspace === state.active);
+  const reportTarget = useRef('');
+  const firstActive = queue[0]?.item;
+  const watching = factory && queue.length > 0;
 
   useEffect(() => {
     let current = true;
@@ -147,16 +156,17 @@ export default function SdlcWorkspace() {
       finally { if (accept()) setReady(true); }
     };
     void poll();
-    const timer = setInterval(poll, 2500);
+    const timer = setInterval(poll, watching ? 1000 : 2500);
     return () => { current = false; clearInterval(timer); };
-  }, [chosen]);
+  }, [chosen, watching]);
   useEffect(() => {
-    if (!state.active || screen !== 'checkout') return;
+    if (!state.active || screen === 'overview') return;
     let current = true;
     void call('items').then((rows) => {
       if (!current) return;
       setItems(rows);
-      setChosen((previous) => view.current.focus?.item === previous || rows.some(({ key }) => key === previous) ? previous : rows[0]?.key || '');
+      setChosen((previous) => view.current.focus?.item === previous || rows.some(({ key }) => key === previous) ? previous :
+        (factory && rows.find(({ key }) => key === firstActive)?.key) || rows[0]?.key || '');
     }).catch((failure) => { if (current) setError(failure.message); });
     void call('skills').then((rows) => { if (current) setSkills(rows); }).catch(() => { if (current) setSkills([]); });
     return () => { current = false; };
@@ -171,8 +181,10 @@ export default function SdlcWorkspace() {
       if (!current) return;
       setListing(rows);
       if (view.current.tab !== activeTab) return;
-      const first = activeTab === 'results' ? rows.reports.find((file) => file.kind !== 'directory') :
+      const first = activeTab === 'results' ? rows.reports.find((file) => file.path === reportTarget.current) ||
+        rows.reports.find((file) => file.kind !== 'directory') :
         rows.documents.find((file) => file.kind === 'spec') || rows.documents[0];
+      reportTarget.current = '';
       if (first) return call('read', { item: chosen, path: first.path }).then((file) => {
         if (current && view.current.tab === activeTab) setArtifact(file);
       });
@@ -184,7 +196,7 @@ export default function SdlcWorkspace() {
     setError('');
     setMessage('');
     setBusy(true);
-    try { await action(); }
+    try { return await action(); }
     catch (failure) { setError(failure.message); }
     finally { setBusy(false); }
   }
@@ -199,7 +211,7 @@ export default function SdlcWorkspace() {
       if (next.active !== state.active || action === 'configure') {
         setItems(null);
         setFlow(null);
-        setSkills([]);
+        setSkills(null);
         setRefresh((value) => value + 1);
       }
       setState(next);
@@ -209,7 +221,7 @@ export default function SdlcWorkspace() {
       setArtifact(null);
       setTab(target?.type === 'run' ? 'runs' : 'docs');
       setRightTab(target?.type === 'schedule' ? 'schedule' : 'flow');
-      setScreen('checkout');
+      setScreen(factory && !target ? 'factory' : 'checkout');
     } finally { switching.current = false; }
   }
   const openActivity = (row, type) => request(() => openCheckout(row.workspace === state.active ? 'state' : 'select',
@@ -269,18 +281,41 @@ export default function SdlcWorkspace() {
     });
   }
 
+  const history = { version: state.historyVersion, load: loadStepHistory,
+    restore: ({ id, field }, expected) => request(() => saveStepInput('restoreStep', { changeId: id, expected }, field, 'Đã khôi phục')),
+    openRun: ({ item, runId }) => openActivity({ workspace: state.active, item, id: runId }, 'run') };
+  const save = () => request(async () => { await saveFlow(); setMessage('Đã lưu luồng.'); });
+  const run = () => request(async () => {
+    const saved = dirty ? await saveFlow() : effectiveFlow;
+    const { id } = await call('run', { item: chosen, flowId: saved.id });
+    await refreshState();
+    if (!factory) {
+      setTab('runs');
+      setMessage(demo ? 'Đang mô phỏng.' : 'Đã xếp hàng chạy cho #' + item.id + '.');
+    }
+    return id;
+  });
+  const stop = (id) => request(async () => setState(await call('stop', id)));
+  const switchScreen = (next) => {
+    setMessage('');
+    setError('');
+    setScreen(next);
+  };
+
   return <div className="sdlc" aria-label="Luồng SDLC">
     <header className="sdlc-header">
-      <div><div className="sdlc-context"><Layers3 size={14} /> {screen === 'checkout' && entry ? entry.name : 'Workspace'} <ChevronRight size={13} /> Luồng SDLC</div>
-        <h1>Luồng SDLC</h1><p>Tra cứu tài liệu, kiểm thử và lần chạy Claude Code theo work item.</p></div>
+      <div><div className="sdlc-context"><Layers3 size={14} /> {screen !== 'overview' && entry ? entry.name : 'Workspace'} <ChevronRight size={13} /> Luồng SDLC</div>
+        <h1>{factory ? 'SDLC Factory' : 'Luồng SDLC'}</h1><p>{factory ? 'Thiết kế dây chuyền cho dự án và theo dõi từng work item qua các trạm.' :
+          'Tra cứu tài liệu, kiểm thử và lần chạy Claude Code theo work item.'}</p></div>
       <div className="sdlc-header-controls">
         {demo && <span className="sdlc-demo">Dữ liệu mẫu</span>}
-        {screen === 'checkout' && state.workspaces.length > 1 && <select aria-label="Chọn checkout" value={state.active} disabled={busy} onChange={(event) => {
+        {screen !== 'overview' && state.workspaces.length > 1 && <select aria-label="Chọn checkout" value={state.active} disabled={busy} onChange={(event) => {
+          if (factory && flow && dirty && !window.confirm('Bỏ thay đổi chưa lưu và chuyển checkout?')) return;
           const id = event.target.value;
           void request(() => openCheckout('select', id));
         }}>{state.workspaces.map((row) => <option key={row.id} value={row.id}>{row.name} · {row.specs}</option>)}</select>}
-        {screen === 'checkout' && entry && <button type="button" className="icon-button" title="Làm mới work items" aria-label="Làm mới work items" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
-        {!demo && screen === 'checkout' && entry && <button type="button" className="button secondary" disabled={busy} onClick={() => setSetup('edit')}><Settings2 size={15} /> Sửa đường dẫn</button>}
+        {screen !== 'overview' && entry && <button type="button" className="icon-button" title="Làm mới work items" aria-label="Làm mới work items" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
+        {!demo && screen !== 'overview' && entry && <button type="button" className="button secondary" disabled={busy} onClick={() => setSetup('edit')}><Settings2 size={15} /> Sửa đường dẫn</button>}
         {!demo && <button type="button" className="button secondary" disabled={busy} onClick={() => setSetup('add')}><FolderOpen size={15} /> Chọn checkout</button>}
       </div>
     </header>
@@ -290,8 +325,9 @@ export default function SdlcWorkspace() {
       save={(fields) => request(async () => { await openCheckout('configure', fields); setSetup(''); })} />}
     {entry ? <>
       <div className="sdlc-tabs sdlc-view-tabs" role="group" aria-label="Chế độ xem SDLC">
-        <button type="button" aria-pressed={screen === 'overview'} disabled={busy} onClick={() => setScreen('overview')}><LayoutGrid size={15} /> Tổng quan checkout</button>
-        <button type="button" aria-pressed={screen === 'checkout'} disabled={busy} onClick={() => setScreen('checkout')}><Folder size={15} /> Work items</button>
+        <button type="button" aria-pressed={screen === 'overview'} disabled={busy} onClick={() => switchScreen('overview')}><LayoutGrid size={15} /> Tổng quan checkout</button>
+        <button type="button" aria-pressed={screen === 'checkout'} disabled={busy} onClick={() => switchScreen('checkout')}><Folder size={15} /> Work items</button>
+        <button type="button" aria-pressed={factory} disabled={busy} onClick={() => switchScreen('factory')}><Factory size={15} /> Factory</button>
       </div>
       <div hidden={screen !== 'overview'}><SdlcOverview workspaces={state.workspaces} overview={state.overview}
         open={openActivity} busy={busy} retryOptions={(id) => call('retryOptions', id)} retry={(row, mode, edit) => request(async () => {
@@ -301,6 +337,15 @@ export default function SdlcWorkspace() {
         })} /></div>
     </> : <section className="panel sdlc-start"><FolderOpen size={28} /><h2>{ready ? 'Chọn thư mục checkout' : 'Đang mở hồ sơ SDLC…'}</h2>
       {ready && <p>Chọn thư mục gốc chứa .specify để đọc spec, testcase và báo cáo đang có trên máy.</p>}</section>}
+    {entry && factory && (items && skills ? <SdlcFactory key={state.active} items={items} item={item}
+      initialRun={focus?.type === 'run' ? focus.id : ''}
+      canRun={Boolean(availableItem)} hasDraft={Boolean(flow)} changeItem={changeItem} runs={runList} queue={queue} flow={effectiveFlow} flows={state.flows}
+      {...{ setFlow, skills, busy, demo, history, save, run, stop, dirty }}
+      openRun={(row) => openActivity(row, 'run')}
+      report={(path) => {
+        reportTarget.current = path;
+        setCompareItem(''); setTab('results'); setScreen('checkout');
+      }} /> : <p className="sdlc-muted">Đang mở xưởng…</p>)}
     {entry && screen === 'checkout' &&
       <div className="sdlc-grid">
         <WorkTree key={state.active} items={items || []} chosen={chosen} setChosen={changeItem} />
@@ -323,8 +368,13 @@ export default function SdlcWorkspace() {
             </div>
             {tab === 'runs' ? <SdlcRunHistory key={state.active + ':' + chosen} runs={runList} focusedRun={focus?.type === 'run' ? focus.id : null}
               flows={state.flows} draft={flow} busy={busy}
+              watch={(id) => {
+                setFocus({ type: 'run', id, item: chosen });
+                switchScreen('factory');
+                window.scrollTo(0, 0);
+              }}
               save={(runId, field, expected) => request(() => saveStepInput('promoteRetry', { runId, field, expected }, field, 'Đã lưu'))}
-              stop={(id) => request(async () => setState(await call('stop', id)))}
+              stop={stop}
               report={(path) => request(async () => {
                 const rows = await call('artifacts', chosen);
                 setListing(rows); setArtifact(await call('read', { item: chosen, path })); setCompareItem(''); setTab('results');
@@ -350,17 +400,9 @@ export default function SdlcWorkspace() {
             </>}
           </> : <p className="sdlc-empty">Chọn một work item để xem tài liệu và lần chạy.</p>}
         </section>
-        <SdlcFlow key={state.active} tab={rightTab} setTab={setRightTab} flow={effectiveFlow} setFlow={setFlow} flows={state.flows} skills={skills}
+        <SdlcFlow key={state.active} tab={rightTab} setTab={setRightTab} flow={effectiveFlow} setFlow={setFlow} flows={state.flows} skills={skills || []}
           focusedJob={focus?.type === 'schedule' ? focus.id : null} busy={busy} item={availableItem} jobs={state.jobs} otherSchedules={state.otherSchedules}
-          history={{ version: state.historyVersion, load: loadStepHistory,
-            restore: ({ id, field }, expected) => request(() => saveStepInput('restoreStep', { changeId: id, expected }, field, 'Đã khôi phục')),
-            openRun: ({ item, runId }) => openActivity({ workspace: state.active, item, id: runId }, 'run') }}
-          save={() => request(async () => { await saveFlow(); setMessage('Đã lưu luồng.'); })}
-          run={() => request(async () => {
-            const saved = await saveFlow();
-            await call('run', { item: chosen, flowId: saved.id });
-            await refreshState(); setTab('runs'); setMessage(demo ? 'Đã chạy mô phỏng.' : 'Đã xếp hàng chạy cho #' + item.id + '.');
-          })}
+          history={history} save={save} run={run}
           schedule={(schedule) => request(async () => {
             const saved = await saveFlow();
             await call('schedule', { item: chosen, flowId: saved.id, schedule });

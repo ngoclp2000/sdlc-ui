@@ -130,6 +130,15 @@ Mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự
 - **Báo cáo và hành động sau bước** ghi đầu ra theo mẫu trong `report/<lần-chạy>/`, chọn chạy bước tiếp hoặc dừng theo kết quả và đưa ghi chú bàn giao vào prompt của bước kế tiếp. Mục **Biến dùng trong prompt và báo cáo** liệt kê các biến có thể dùng, gồm `{{workItem}}`, `{{specPath}}`, `{{previousResult}}` và `{{result}}`. Orbit tạo `orbit-run.md` để tập hợp kết quả và session của từng bước.
 - **Lịch chạy** lưu bản luồng tại lúc đặt lịch. Hỗ trợ một lần hoặc hằng ngày theo múi giờ lúc tạo lịch. Orbit chạy lịch khi còn mở trong khay. Nếu mở lại sau khi đã đến hạn, Orbit xếp hàng một lần chạy bù. Lần chạy bị ngắt khi thoát hẳn có trạng thái riêng để dễ kiểm tra trước khi chạy lại.
 
+### SDLC Factory
+
+Trong **Luồng SDLC → Factory**, chọn checkout và work item. **Thiết kế** cho phép sửa luồng của checkout, nhân bản hoặc **Tạo từ Spec Kit** để bắt đầu bản nháp gồm Đặc tả, Lập kế hoạch, Chia việc, Triển khai, Kiểm thử và Bàn giao. Orbit ưu tiên lệnh `speckit.<tên>` hoặc `speckit-<tên>` có trong danh sách skill. Trạm không có lệnh phù hợp hiển thị **Chỉ prompt**. Kiểm thử và Bàn giao dùng prompt mặc định.
+
+- Thêm trạm mẫu hoặc tùy chỉnh, kéo thả hoặc bấm mũi tên để đổi thứ tự. Mỗi luồng có 1–25 trạm chạy tuần tự. Chọn trạm để sửa prompt, skill, session, đầu ra và điều kiện dừng. Xem lại bước Triển khai trước khi chạy vì Claude có thể sửa mã nguồn trong checkout theo quyền đã cấp.
+- **Lưu luồng** chỉ lưu cấu hình. **Lưu và chạy** lưu bản nháp và xếp hàng cho work item đã chọn. Luồng đã lưu cũng xuất hiện trong **Work items → Điều phối** để đặt lịch.
+- **Theo dõi** hiển thị trạm hiện tại, thời lượng, tiến độ và hàng đợi trong checkout. Chọn trạm khác để đọc kết quả, lỗi, thông tin session và mở báo cáo nếu có. Bấm **Theo trạm đang chạy** để trở về trạm hiện tại. **Dừng** áp dụng cho lần đang xem.
+- Để xem lại cấu hình đúng thời điểm chạy, chọn một lần trong danh sách **Lần chạy** hoặc vào **Work items → Lần chạy → Xem trong Factory**. Lần chạy lại hiển thị rõ trạm dùng lại kết quả và prompt hoặc skill tạm thời đã dùng. Trạng thái trạm phản ánh việc chạy Claude và ghi báo cáo. Xem **Kết quả** để kiểm tra từng testcase.
+
 Chạy luồng cần Claude Code CLI đã cài và đăng nhập trên máy. Orbit dùng CLI gốc từ PATH hoặc thư mục cài thông dụng. Với checkout WSL mở bằng đường dẫn UNC, Orbit chạy CLI trong distro tương ứng. Các yêu cầu duyệt quyền áp dụng theo cấu hình Claude Code của bạn. Để duyệt trong Orbit, bật **Tương tác Claude Code** cho nguồn đang dùng.
 
 Orbit làm việc trên checkout cục bộ. Các file báo cáo xuất hiện dưới work item để bạn có thể review và check-in bằng TFS.
