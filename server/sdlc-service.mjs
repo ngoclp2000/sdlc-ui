@@ -13,7 +13,7 @@ import { blockReason, conflictFor, occupancy, preflightReport } from './prefligh
 import { inspectTask } from './sdlc-preflight.mjs';
 import { probeClaude, runClaude } from './sdlc-runner.mjs';
 import { openSdlcDatabase } from './sdlc-database.mjs';
-import { readGateMetrics, testReport, testTraceFile, testTraces } from './sdlc-playwright.mjs';
+import { readGateMetrics, testReport, testSummary, testTraceFile, testTraces } from './sdlc-playwright.mjs';
 
 const workspaceId = (item) => createHash('sha256').update(JSON.stringify([item.root, item.specs, item.testData])).digest('hex').slice(0, 16);
 
@@ -256,7 +256,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       const waiting = status === 'waiting';
       const { target, skipped } = waiting ? { skipped: [] } : routeAfter(run.flow.steps, index, status);
       await patchRun(run.id, (current) => {
-        Object.assign(current.steps[index], { status, sessionId, ...(gate && { gate }), result: result.slice(0, 12_000),
+        Object.assign(current.steps[index], { status, sessionId, tokens, ...(gate && { gate }), result: result.slice(0, 12_000),
           reportFile, nextAction: nextAction.slice(0, 8_000), end: clock() });
         current.steps.push(...skipped);
         if (waiting) current.status = 'waiting';
@@ -412,8 +412,9 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       return state();
     },
     async items() { return scanWorkItems(workspace()); },
-    async artifacts(key) { return listArtifacts(workspace(), key); },
+    async artifacts(key) { return listArtifacts(workspace(), key, true); },
     async read(key, file) { return readArtifact(workspace(), key, file); },
+    async testSummary(selection) { return testSummary(workspace(), selection); },
     async testReport(selection) { return testReport(workspace(), selection); },
     async testTraces(selection) { return testTraces(workspace(), selection); },
     async testTraceFile(selection) { return testTraceFile(workspace(), selection); },

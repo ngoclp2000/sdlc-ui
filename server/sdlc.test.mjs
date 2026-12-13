@@ -106,6 +106,9 @@ test('compares individual Playwright cases and opens only their existing, checko
     spec('Thông báo', [result('chromium', 'skipped')]),
   ]));
   const selection = { item: key, report: after };
+  assert.deepEqual(await service.testSummary(selection), { detailed: true, total: 3, inconsistent: false,
+    metrics: { passed: 1, failed: 1, flaky: 0, skipped: 1, interrupted: 0, unknown: 0 } });
+  await assert.rejects(service.testSummary({ item: key, report: unrelated }), /Không tìm thấy báo cáo/);
   const rows = comparePlaywrightCases(await service.testReport({ item: key, report: before }), await service.testReport(selection));
   assert.deepEqual(rows.map(({ change }) => change), ['fixed', 'regression', 'skipped', 'missing']);
   const regression = rows.find(({ change }) => change === 'regression').after;
@@ -116,6 +119,42 @@ test('compares individual Playwright cases and opens only their existing, checko
   assert.equal(await service.testTraceFile({ ...tracedCase, index: 0 }), await realpath(archived));
   await assert.rejects(service.testTraceFile({ ...tracedCase, index: 1 }), /Không tìm thấy trace/);
   await assert.rejects(service.testReport({ item: key, report: unrelated }), /Không tìm thấy báo cáo/);
+});
+
+test('cockpit distinguishes inconsistent, incomplete, malformed and stats-only Playwright reports', async (t) => {
+  const { root, openService } = await fixture(t);
+  const service = await openService();
+  await service.configure(root);
+  const report = '.specify/specs/' + key + '/report/2026-12-04T17-02-55/results.json';
+  const read = () => service.testSummary({ item: key, report });
+  const update = (value) => writeFile(path.join(root, report), value);
+  const mismatch = await read();
+  assert.equal(mismatch.inconsistent, true);
+  assert.equal(mismatch.total, 1);
+  await update('{"stats":{"expected":4,"unexpected":2,"flaky":1,"skipped":0}}');
+  assert.deepEqual(await read(), { total: 7, detailed: false, metrics: { passed: 4, failed: 2, skipped: 0, flaky: 1 } });
+  await update('{"stats":{"expected":4}}');
+  assert.equal((await read()).total, null);
+  await update('{"errors":[{"message":"setup"}]}');
+  await assert.rejects(read(), /Playwright báo lỗi/);
+  await update('null');
+  await assert.rejects(read(), /không có dữ liệu/);
+  await update('{');
+  await assert.rejects(read(), /chưa ghi xong/);
+});
+
+test('station token counts without a gate survive SQLite restart, including cache hits', async (t) => {
+  const { root, openService } = await fixture(t);
+  const service = await openService({ runner: async ({ sessionId }) => ({ sessionId, text: 'ok',
+    usage: { input_tokens: 15, output_tokens: 5, cache_read_input_tokens: 10, cache_creation_input_tokens: 3 } }) });
+  await service.configure(root);
+  const flow = await service.save({ name: 'Plain', steps: [defaultStep] });
+  await service.run({ flowId: flow.id, item: key });
+  const run = await finished(service);
+  assert.equal(run.steps[0].tokens, 33);
+  await service.close();
+  const reopened = await openService();
+  assert.equal(reopened.state(key).runs[0].steps[0].tokens, 33);
 });
 
 test('runs custom skills and preserves or clears Claude history between steps; expands report and next action', async (t) => {

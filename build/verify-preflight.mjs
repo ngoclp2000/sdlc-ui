@@ -27,7 +27,7 @@ if (args.join(' ') === 'auth status') {
 } else if (args.includes('--print')) {
   fs.readFileSync(0);
   fs.appendFileSync(config + '/calls', 'prompt\\n');
-  console.log(JSON.stringify({result:'Test successful', session_id:args[args.indexOf('--session-id') + 1]}));
+  console.log(JSON.stringify({result:'Test successful', usage:{input_tokens:10,output_tokens:7}, session_id:args[args.indexOf('--session-id') + 1]}));
 } else process.exit(1);
 `, { mode: 0o755 });
   app = await _electron.launch({ executablePath: resolve(process.argv[2]),
@@ -46,6 +46,11 @@ if (args.join(' ') === 'auth status') {
     name: 'Review', skill: '', prompt: 'Review the spec', output: 'review.md', preflight: { spec: 'required', testcase: 'required' },
   }] });
   await button('Luồng SDLC');
+  await button('Cockpit');
+  await page.locator('.cp-empty').waitFor();
+  await page.locator('.cp-tests').getByText('Chưa có báo cáo kiểm thử JSON.').waitFor();
+  assert.match(await page.locator('.cp-item').innerText(), /Spec/);
+  assert.equal(await page.locator('.cp-files button:disabled').count(), 4);
   await button('Work items');
   await button('Preflight');
   const dialog = page.locator('.pf-dialog');
@@ -72,8 +77,31 @@ if (args.join(' ') === 'auth status') {
   assert.ok(!run.preflight.blocked);
   assert.doesNotMatch(JSON.stringify(run.preflight), /private@example/);
   assert.equal((await readFile(calls, 'utf8')).split('prompt').length - 1, 1);
+  // Check the saved evidence against a changed checkout without spending a second prompt.
+  assert.equal(run.steps[0].tokens, 17);
+  await writeFile(join(checkout, run.reportPath, 'results.json'), JSON.stringify({
+    suites: [{ specs: [{ title: 'TC-01', tests: [{ status: 'unexpected', results: [{ error: { message: 'Mock failure' } }] }] }] }],
+  }));
+  await button('Cockpit');
+  await page.locator('.cp-station').getByText('Test successful').waitFor();
+  assert.match(await page.locator('.cp-metrics').innerText(), /17/);
+  await page.locator('.cp-source[data-linked=true]').waitFor();
+  await page.locator('.cp-chart button').filter({ hasText: 'Lỗi' }).click();
+  await page.locator('.cp-dialog summary').click();
+  await page.locator('.cp-dialog').getByText('Mock failure').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.cp-files button').filter({ hasText: 'spec.md' }).click();
+  await page.locator('.cp-dialog article').getByText('Spec').waitFor();
+  await page.keyboard.press('Escape');
+  await writeFile(join(folder, 'testcase.md'), '');
+  await button('Kiểm tra bản đã lưu');
+  await dialog.locator('.pf-row[data-check=block]').waitFor();
+  assert.ok(!(await ipc('state')).runs[0].preflight.blocked);
+  assert.equal((await readFile(calls, 'utf8')).split('prompt').length - 1, 1);
+  await dialog.locator('.pf-row[data-check=block] button').first().click();
+  await page.waitForSelector('.sdlc-flow .pf-editor[open]');
   assert.deepEqual(errors, []);
-  console.log('Packaged Preflight passed. Logged out, missing input, recheck, explicit run, one prompt, verified history.');
+  console.log('Packaged Preflight passed. Logged out, missing input, recheck, explicit run, one prompt, verified Cockpit history, reports, changed input and edit link.');
 } finally {
   await app?.close();
   await rm(root, { recursive: true, force: true });

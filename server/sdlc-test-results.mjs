@@ -50,6 +50,12 @@ export function readPlaywrightCases(json) {
   return cases;
 }
 
+export function summarizeCases(cases) {
+  const metrics = { passed: 0, failed: 0, skipped: 0, flaky: 0, interrupted: 0, unknown: 0 };
+  for (const row of cases) metrics[Object.hasOwn(metrics, row.status) ? row.status : 'unknown']++;
+  return { metrics, total: cases.length };
+}
+
 export const caseChanges = {
   fixed: 'Hết lỗi', regression: 'Mới lỗi', skipped: 'Bỏ qua', failed: 'Vẫn lỗi',
   missing: 'Vắng ở lần mới', flaky: 'Flaky', other: 'Khác',

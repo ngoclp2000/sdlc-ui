@@ -1,27 +1,27 @@
 import { gateMetrics } from './quality-gate.mjs';
 import { open, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { checkedPath, listArtifacts } from './sdlc-workspace.mjs';
-import { readPlaywrightCases } from './sdlc-test-results.mjs';
+import { checkedPath, listArtifacts, reportCounts } from './sdlc-workspace.mjs';
+import { readPlaywrightCases, summarizeCases } from './sdlc-test-results.mjs';
 
 const maxReportBytes = 32 * 1024 * 1024;
 
-async function readReport(workspace, key, report) {
+async function readReport(workspace, key, report, mode) {
   const { reports } = await listArtifacts(workspace, key);
   const entry = reports.find((row) => row.path === report && row.kind === 'report' && /\.json$/i.test(row.name));
   if (!entry) throw new Error('Không tìm thấy báo cáo JSON của work item này.');
   const filename = await checkedPath(workspace.root, entry.path);
   if (!filename) throw new Error('Báo cáo đã di chuyển hoặc bị xóa.');
-  return readJson(filename, false);
+  return readJson(filename, mode);
 }
 
 export async function readGateMetrics(workspace, report) {
   const filename = await checkedPath(workspace.root, report);
   if (!filename || !(await stat(filename)).isFile()) throw new Error('Không tìm thấy báo cáo mới ' + path.basename(report) + ' của trạm.');
-  return readJson(filename, true);
+  return readJson(filename, 'gate');
 }
 
-async function readJson(filename, gate) {
+async function readJson(filename, mode) {
   const handle = await open(filename, 'r');
   try {
     const size = (await handle.stat()).size;
@@ -36,9 +36,26 @@ async function readJson(filename, gate) {
     let json;
     try { json = JSON.parse(buffer.subarray(0, offset).toString('utf8').replace(/^\uFEFF/, '')); }
     catch { throw new Error('Báo cáo JSON chưa ghi xong hoặc có nội dung không hợp lệ.'); }
+    if (mode === 'summary') {
+      if (json?.errors?.length) throw new Error('Playwright báo lỗi khi chạy. Mở báo cáo để xem chi tiết.');
+      const cases = Array.isArray(json?.suites) ? readPlaywrightCases(json) : [];
+      const metrics = reportCounts(json);
+      if (cases.length) {
+        const result = summarizeCases(cases);
+        const inconsistent = Object.entries(metrics || {}).some(([key, n]) => n != null && n !== result.metrics[key]);
+        return { ...result, detailed: true, inconsistent };
+      }
+      if (!metrics) throw new Error('Tệp không có dữ liệu kiểm thử.');
+      const counts = Object.values(metrics);
+      return { metrics, total: counts.every(Number.isInteger) ? counts.reduce((a, b) => a + b, 0) : null, detailed: false };
+    }
     const cases = readPlaywrightCases(json);
-    return gate ? gateMetrics(cases, json) : cases;
+    return mode === 'gate' ? gateMetrics(cases, json) : cases;
   } finally { await handle.close(); }
+}
+
+export async function testSummary(workspace, { item, report } = {}) {
+  return readReport(workspace, item, report, 'summary');
 }
 
 export async function testReport(workspace, { item, report } = {}) {

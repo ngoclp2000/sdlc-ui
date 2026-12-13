@@ -9,7 +9,7 @@ Nhãn trên đầu nhân viên hiển thị tác vụ và tệp hoặc lệnh li
 Bấm **Hướng dẫn** trên thanh trên cùng hoặc nhấn **F1** trong cửa sổ chính.
 
 - **Hướng dẫn màn này** tô sáng các mục đang có trên màn hình. Thoát tour để thao tác trên dự án. Bản nháp và vị trí cuộn được giữ lại.
-- **Khám phá theo chủ đề** gồm 10 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Factory, Quality Gate và so sánh testcase. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
+- **Khám phá theo chủ đề** gồm 11 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Cockpit, Factory, Quality Gate và so sánh testcase. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
 - Dùng **←** và **→** để đổi bước, bấm vào thanh tiến trình để nhảy đến một bước, hoặc nhấn **Esc** để thoát. Mở lại **Hướng dẫn → Tiếp tục** để xem tiếp chủ đề gần nhất. Chọn trực tiếp tên chủ đề để xem từ đầu.
 
 Tiến độ tour lưu cục bộ trong hồ sơ ứng dụng hoặc trình duyệt, chỉ gồm mã chủ đề đã hoàn tất và vị trí đang xem. Trên web, mở `?tour=menu` để vào danh sách, `?tour=design` để học thiết kế luồng hoặc `?tour=factory` để xem cách theo dõi agent.
@@ -139,6 +139,17 @@ Mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự
 - **Luồng chạy** lưu nhiều bước có thứ tự. Điền prompt và tên skill hoặc slash command nếu có, ví dụ `speckit.plan`. Bước đầu bắt đầu session mới. Các bước tiếp theo có thể dùng session mới hoặc tiếp tục session trước.
 - **Báo cáo và hành động sau bước** ghi đầu ra theo mẫu trong `report/<lần-chạy>/`, chọn chạy bước tiếp hoặc dừng theo kết quả và đưa ghi chú bàn giao vào prompt của bước kế tiếp. Mục **Biến dùng trong prompt và báo cáo** liệt kê các biến có thể dùng, gồm `{{workItem}}`, `{{specPath}}`, `{{previousResult}}` và `{{result}}`. Orbit tạo `orbit-run.md` để tập hợp kết quả và session của từng bước.
 - **Lịch chạy** lưu bản luồng tại lúc đặt lịch. Hỗ trợ một lần hoặc hằng ngày theo múi giờ lúc tạo lịch. Orbit chạy lịch khi còn mở trong khay. Nếu mở lại sau khi đã đến hạn, Orbit xếp hàng một lần chạy bù. Lần chạy bị ngắt khi thoát hẳn có trạng thái riêng để dễ kiểm tra trước khi chạy lại.
+
+### Work Item Cockpit
+
+Trong **Luồng SDLC**, bấm một lần chạy ở **Tổng quan checkout** hoặc chọn **Work items → Mở Cockpit**. Bấm mã work item để tìm theo module, bản phát hành hoặc mã. Chế độ tự động ưu tiên lần đang chạy, chờ duyệt, xếp hàng rồi mới tới lần gần nhất. Chọn một dòng lịch sử để giữ nguyên lần đó khi có dữ liệu mới. Bản mẫu có tại `?workspace=sdlc&view=cockpit&run=current-review` và tour tại `?tour=cockpit`.
+
+- Bấm trạm để xem prompt, phản hồi, bàn giao và agent do Claude ghi nhận trong khoảng thời gian của trạm. **Mở session** hoặc **Phát lại** đi tới agent đã chọn. **Về Cockpit** trở về lần chạy vừa xem.
+- Thời gian tính từ lúc bắt đầu, gồm cả lúc chờ duyệt. Token tính cả đầu vào, đầu ra và cache. Trạm đang chạy dùng số tạm tính từ transcript. Khi hoàn tất, Orbit dùng số CLI trả về. Từ 0.15.0, mọi trạm đều lưu số này nếu có. Lần chạy cũ thiếu số liệu sẽ có nhãn báo thiếu. Trạm dùng lại từ lần trước không bị tính hai lần.
+- **Preflight Check** hiển thị kết quả lưu khi bắt đầu và khi vào trạm. **Kiểm tra bản đã lưu** quét lại môi trường hiện tại với cấu hình đang lưu của luồng. Thao tác này giữ nguyên lịch sử và chưa chạy Claude. Bấm số bước trong kết quả để sửa điều kiện. **Chạy mới** cho phép chọn luồng đã lưu và xác nhận sau khi kiểm tra. Bản nháp chưa lưu được giữ riêng.
+- Duyệt hoặc từ chối tại **Quality Gate**. Nếu lần chạy lỗi vẫn cần xử lý, mở **Chạy lại** để sửa tạm prompt hoặc skill. Trong **Lịch sử chạy**, bấm **Xem chi tiết** để so sánh với lần lỗi và lưu thay đổi nếu muốn.
+- **Kiểm thử** ưu tiên báo cáo của trạm hoặc thư mục lần chạy. Nếu chỉ có báo cáo khác của work item, nhãn nguồn sẽ ghi rõ. Tỷ lệ đạt dùng tổng số ca kể cả ca bỏ qua. Bấm nhóm kết quả để lọc ca, xem lỗi và trace. Tệp chỉ có thống kê sẽ thiếu danh sách chi tiết. Nút **So sánh** cần hai nhóm báo cáo.
+- Tài liệu và báo cáo đọc từ tệp hiện có trên máy. Chọn **Làm mới work items** để cập nhật sau khi sửa bên ngoài Orbit. TFS mở theo URL đã cấu hình. Mục **Lịch chạy** chỉ liệt kê lịch đang bật của đúng work item và checkout.
 
 ### Preflight Check
 

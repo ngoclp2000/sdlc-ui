@@ -420,7 +420,7 @@ function App() {
     if (at !== null) url.searchParams.set('at', at);
     if (recap) url.searchParams.set('recap', '1');
     if (request) url.searchParams.set('request', request);
-    window.history.pushState(target.workspace === 'sdlc' && id ? { fromFactory: true } : null, '', url);
+    window.history.pushState(target.workspace === 'sdlc' && id ? { fromFactory: true, fromCockpit: window.history.state?.factory?.screen === 'cockpit' } : null, '', url);
     applyRoute({ id, agent, message, library, warning, workspace, at, recap, request });
   };
   const changeSource = (next) => {
@@ -538,7 +538,7 @@ function App() {
               tools={<WorkspaceNav onChoose={showWorkspace} updates={updates} />} />}
         </> : <>
         {window.history.state?.fromFactory ?
-          <button type="button" className="return-local session-back factory-return" onClick={() => window.history.back()}><ArrowLeft size={14} />Về Factory</button> :
+          <button type="button" className="return-local session-back factory-return" onClick={() => window.history.back()}><ArrowLeft size={14} />{window.history.state?.fromCockpit ? 'Về Cockpit' : 'Về Factory'}</button> :
           <button type="button" className="return-local session-back" onClick={() => choose('')}><ArrowLeft size={14} />Tổng quan workspace</button>}
         <div className="page-heading session-heading">
           <div>

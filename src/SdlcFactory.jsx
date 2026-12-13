@@ -35,27 +35,12 @@ function ViewSwitch({ graph, toggle }) {
 
 function Monitor({ run, item, busy, stop, decide, report, history, library, observer, restore }) {
   const [graph, toggle] = useState(false);
-  const { line, position, completed } = productionLine(run);
-  const [pinned, pin] = useState(restore?.run === run.id && restore.index !== position && line[restore.index] ? restore.index : null);
-  const [selection, selectAgent] = useState(restore?.run === run.id ? { index: restore.index, id: restore.agent } : null);
-  const index = pinned ?? position;
+  const monitor = useMonitor(run, observer, restore);
+  const { line, completed, index, active } = monitor;
   const { step, record, status, label } = line[index];
-  useEffect(() => { if (run.status === 'waiting') pin(null); }, [run.status, position]);
-  const active = run.status === 'running';
-  const session = useStationSession(observer, run, record);
-  const following = useStationSession(observer, run, active && index !== position ? line[position].record : null);
-  const selected = selection?.index === index ? selection.id : 'claude';
   return <>
     <div className="factory-view"><ViewSwitch graph={graph} toggle={toggle} />{library}</div>
-    {graph ? <FactoryCanvas line={line} selected={index} title={run.flow.name} select={(i) => pin(i === position ? null : i)} /> :
-    <FactoryLine line={line} selected={index} select={(i) => pin(i === position ? null : i)} active={active}
-      session={session} following={following} selectedAgent={selected}
-      position={position} item={item} title={run.flow.name}
-      follow={active && pinned != null ? () => pin(null) : null} />}
-    {graph && active && pinned != null && <button type="button" className="factory-follow" onClick={() => pin(null)}>Theo trạm đang chạy</button>}
-    <FactorySession key={index} session={session} entry={record} station={step} limits={observer.limits}
-      selected={selected} select={(id) => selectAgent({ index, id })}
-      open={(id, agent, end) => observer.open(run, index, id, agent, end)} />
+    <Production {...{ monitor, run, observer, item, graph }} />
     <div className="factory-columns">
       <section className="panel factory-detail" aria-label="Chi tiết trạm">
         <div className="factory-bar">
@@ -162,7 +147,7 @@ function Designer({ flow, setFlow, skills, changeFlow, dirty, saved, history, bu
 }
 
 export default function SdlcFactory({ items, item, changeItem, runs, queue, flow, setFlow, flows, skills,
-  busy, demo, history, openRun, report, save, run, stop, decide, dirty, hasDraft, initialRun, canRun, presets, persist, observer, restore, initialStation = 0 }) {
+  busy, demo, history, openRun, onPick, report, save, run, stop, decide, dirty, hasDraft, initialRun, canRun, presets, persist, observer, restore, initialStation = 0 }) {
   const [selected, select] = useState(initialStation);
   const edit = (index) => { select(index); revealStep(index); };
   const [modal, openLibrary] = useState(null);
@@ -170,7 +155,8 @@ export default function SdlcFactory({ items, item, changeItem, runs, queue, flow
   const library = <button type="button" className="button secondary open-library" disabled={busy}
     onClick={() => { design(); openLibrary('browse'); }}><BookMarked size={15} /> Thư viện</button>;
   const [mode, setMode] = useState(null);
-  const [picked, pick] = useState(initialRun);
+  const [picked, setPicked] = useState(initialRun);
+  const pick = (id) => { setPicked(id); onPick?.(id); };
   const current = runs.find((row) => row.id === picked) || runs.find((row) => row.status === 'waiting') || runs.find((row) => row.status === 'running') || runs[0];
   const designing = mode === 'design' || !current;
   const saved = flows.find((row) => row.id === flow.id);
@@ -250,4 +236,34 @@ export default function SdlcFactory({ items, item, changeItem, runs, queue, flow
         {row.status === 'running' ? <Activity size={13} /> : <Clock3 size={13} />} #{workItemParts(row.item).id} · {runLabels[row.status]}</button>)}
     </div>}
   </div>;
+}
+
+export function useMonitor(run, observer, restore) {
+  const { line, position, completed } = productionLine(run);
+  const [pinned, pin] = useState(restore?.run === run.id && restore.index !== position && line[restore.index] ? restore.index : null);
+  const [selection, selectAgent] = useState(restore?.run === run.id ? { index: restore.index, id: restore.agent } : null);
+  const index = pinned ?? position;
+  const { record } = line[index];
+  useEffect(() => { if (run.status === 'waiting') pin(null); }, [run.status, position]);
+  const active = run.status === 'running';
+  const session = useStationSession(observer, run, record);
+  const following = useStationSession(observer, run, active && index !== position ? line[position].record : null);
+  const selected = selection?.index === index ? selection.id : 'claude';
+  return { line, position, completed, index, active, pinned, pin, session, following, selected, selectAgent };
+}
+
+export function Production({ monitor, run, observer, item, graph }) {
+  const { line, position, index, active, pinned, pin, session, following, selected, selectAgent } = monitor;
+  const { step, record } = line[index];
+  return <>
+    {graph ? <FactoryCanvas line={line} selected={index} title={run.flow.name} select={(i) => pin(i === position ? null : i)} /> :
+    <FactoryLine line={line} selected={index} select={(i) => pin(i === position ? null : i)} active={active}
+      session={session} following={following} selectedAgent={selected}
+      position={position} item={item} title={run.flow.name}
+      follow={active && pinned != null ? () => pin(null) : null} />}
+    {graph && active && pinned != null && <button type="button" className="factory-follow" onClick={() => pin(null)}>Theo trạm đang chạy</button>}
+    <FactorySession key={index} session={session} entry={record} station={step} limits={observer.limits}
+      selected={selected} select={(id) => selectAgent({ index, id })}
+      open={(id, agent, end) => observer.open(run, index, id, agent, end)} />
+  </>;
 }

@@ -108,7 +108,20 @@ function documentKind(name) {
   return 'document';
 }
 
-export async function listArtifacts(workspace, key) {
+// Read a short heading only for the chosen work item, never every spec during a tree scan.
+async function specTitle(workspace, spec) {
+  if (!spec) return '';
+  const file = await checkedPath(workspace.root, spec.path);
+  if (!file) return '';
+  const handle = await open(file, 'r');
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(4096), 0, 4096, 0);
+    const text = buffer.toString('utf8', 0, bytesRead).replace(/^\uFEFF/, '');
+    return text.match(/^#\s+([^\r\n]+)/m)?.[1].trim().slice(0, 140) || '';
+  } finally { await handle.close(); }
+}
+
+export async function listArtifacts(workspace, key, withTitle = false) {
   const { folder, relative, dataPath, link } = await getWorkItem(workspace, key);
   const documents = (await entries(folder)).filter((entry) => entry.isFile() && textTypes.test(entry.name) && !privateName.test(entry.name))
     .map(({ name }) => ({ name, path: encoded(relative, name), kind: documentKind(name) }));
@@ -133,16 +146,22 @@ export async function listArtifacts(workspace, key) {
       });
     }
   }
-  return { documents, reports, link };
+  const title = withTitle && await specTitle(workspace, documents.find((row) => row.kind === 'spec')).catch(() => '');
+  return { documents, reports, link, ...(title && { title }) };
+}
+
+export function reportCounts(json) {
+  const stats = json?.stats || json?.summary || json;
+  const count = (...keys) => keys.map((key) => stats?.[key]).find((value) => Number.isSafeInteger(value) && value >= 0);
+  const metrics = { passed: count('expected', 'passed'), failed: count('unexpected', 'failed'), flaky: count('flaky'), skipped: count('skipped') };
+  return Object.values(metrics).some((value) => value !== undefined) ? metrics : null;
 }
 
 export function reportMetrics(source) {
   let json;
   try { json = JSON.parse(source.replace(/^\uFEFF/, '')); } catch { return null; }
-  const stats = json?.stats || json?.summary || json;
-  const count = (...keys) => keys.map((key) => stats?.[key]).find((value) => Number.isSafeInteger(value) && value >= 0);
-  const metrics = { passed: count('expected', 'passed'), failed: count('unexpected', 'failed'), flaky: count('flaky'), skipped: count('skipped') };
-  if (!Object.values(metrics).some((value) => value !== undefined)) return null;
+  const metrics = reportCounts(json);
+  if (!metrics) return null;
   const failures = [];
   function inspect(suites, parent = []) {
     if (!Array.isArray(suites) || parent.length >= 12) return;

@@ -24,7 +24,7 @@ function TraceLinks({ info, load, open, demo }) {
     onClick={() => open({ ...info, index })}><ArrowUpRight size={13} /> Mở trace · Lượt {attempt}</button>);
 }
 
-function TestResult({ entry, label, report, item, loadTraces, openTrace, demo }) {
+export function TestResult({ entry, label, report, item, loadTraces, openTrace, demo }) {
   return <div className="sdlc-compare-cell">
     <strong>{label}</strong>
     <span className="sdlc-run-status" data-status={entry?.status}>{caseStatuses[entry?.status || 'absent']}</span>
@@ -49,11 +49,11 @@ function TestRow({ row, item, comparison, loadTraces, openTrace, demo }) {
   </details>;
 }
 
-export default function SdlcTestComparison({ item, reports, loadReport, loadTraces, openTrace, demo, initialComparison = null }) {
-  const first = reports[0];
+export default function SdlcTestComparison({ item, reports, loadReport, loadTraces, openTrace, demo, initialAfter, initialComparison = null }) {
+  const first = reports.find((row) => row.path === initialAfter) || reports[0];
   const second = first && reports.find((report) => runKey(report) !== runKey(first));
   const [beforePath, setBefore] = useState(() => preferred(reports, second)?.path || '');
-  const [afterPath, setAfter] = useState(() => preferred(reports, first)?.path || '');
+  const [afterPath, setAfter] = useState(() => initialAfter === first?.path && first ? first.path : preferred(reports, first)?.path || '');
   const [comparison, setComparison] = useState(initialComparison);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

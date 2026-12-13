@@ -32,7 +32,7 @@
 .sdlc-release button small { text-overflow:ellipsis; overflow:hidden; white-space:nowrap; color:var(--sdlc-muted); }
 .sdlc-item-top { padding:14px 14px 10px; }
 .sdlc-item-path { color:var(--sdlc-muted); font-size:11px; }
-.sdlc-item-top > div:nth-child(2) { display:flex; justify-content:space-between; align-items:center; gap:6px; margin:6px 0 3px; }
+.sdlc-item-top > div:nth-child(2) { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px; margin:6px 0 3px; }
 .sdlc-item-top h2 { font-size:25px; letter-spacing:-.035em; }
 .sdlc-item-top p { font-size:13px; }
 .sdlc-file-index { display:flex; gap:5px; flex-wrap:wrap; margin-top:9px; color:var(--sdlc-muted); }

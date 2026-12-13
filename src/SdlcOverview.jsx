@@ -32,7 +32,7 @@ function OverviewRow({ row, checkout, showPath, scheduled, open, busy }) {
   </button>;
 }
 
-function RetryControls({ row, retryOptions, retry, busy }) {
+export function RetryControls({ row, retryOptions, retry, busy }) {
   const listId = useId();
   const [options, setOptions] = useState(null);
   const [draft, setDraft] = useState(null);

@@ -47,6 +47,16 @@ export const tours = [
     step('schedule', '.sdlc-schedule-form', 'Hẹn giờ chạy', 'Chọn Lịch chạy, đặt giờ địa phương và chọn một lần hoặc hằng ngày. Lịch giữ bản luồng ở thời điểm đặt. Để áp dụng thay đổi sau này, hãy tạo lại lịch.'),
     step('schedule', '.sdlc-jobs', 'Theo dõi lịch đã đặt', 'Kiểm tra mã work item và thời điểm chạy tiếp theo. Để Orbit chạy trong khay khi đến giờ. Nút thùng rác xóa lịch đã chọn.'),
   ] },
+  { id: 'cockpit', name: 'Work Item Cockpit', steps: [
+    step('cockpit', '.cp-heading', 'Theo dõi một work item', 'Mở Cockpit từ Tổng quan checkout hoặc Work items. Bấm vào mã để đổi công việc. Chọn một lần chạy để giữ nguyên khi có lần mới.'),
+    step('cockpit', '.cp-metrics', 'Đọc chỉ số', 'Số agent thuộc trạm đang chọn. Thời gian và token tính cho cả lần chạy. Orbit bỏ qua token của những trạm dùng lại.'),
+    step('cockpit', '.production', 'Chọn trạm trong xưởng', 'Bấm một trạm để xem prompt, phản hồi, báo cáo và session Claude tương ứng.'),
+    step('cockpit', '.crew-focus', 'Xem agent đang làm gì', 'Chọn agent để xem tệp hoặc lệnh, token và context. Mở session rồi bấm Về Cockpit để quay lại đúng trạm.'),
+    step('cockpit', '.cp-checks', 'Xem lại Preflight', 'Đây là kết quả ghi lúc chạy. Muốn kiểm tra môi trường hiện tại, mở Chạy mới, chọn luồng đã lưu và bấm Preflight.'),
+    step('cockpit', '.cp-tests', 'Xác định nguồn kết quả', 'Kiểm tra nhãn nguồn trước khi đọc tỷ lệ đạt. Bấm Lỗi để xem từng ca và trace nếu có. Chọn So sánh để đối chiếu hai báo cáo.'),
+    step('cockpit', '.cp-files', 'Đọc tài liệu tại chỗ', 'Bấm vào tệp để mở nội dung hiện có trong checkout. Các báo cáo của lần chạy nằm bên dưới tài liệu.'),
+    step('cockpit', '.cp-history', 'Quay lại lần chạy cũ', 'Chọn một dòng để xem lại. Xem chi tiết mở lịch sử để đối chiếu lần chạy lại với lần lỗi trước đó.'),
+  ] },
   { id: 'design', name: 'Thiết kế Factory', steps: [
     step('design', '.factory-tools .factory-actions', 'Tạo luồng cho dự án', 'Vào Factory → Thiết kế. Tạo từ Spec Kit để có bộ bước ban đầu hoặc nhân bản một luồng đã có.'),
     step('design', '.factory:has(.factory-tools) .graph-stage', 'Nối các trạm', 'Kéo từ chấm xanh khi thành công hoặc chấm đỏ khi lỗi đến đầu vào của trạm phía sau. Chọn một trạm để sửa cấu hình bên dưới.'),
@@ -84,9 +94,10 @@ export const tours = [
 
 export const localSteps = [
   step('local', '.sdlc-start', 'Kết nối dự án đầu tiên', 'Chọn thư mục gốc chứa .specify trên máy. Bạn có thể thêm nhiều checkout rồi theo dõi chung ở Tổng quan checkout.'),
-  step('local', '.sdlc-view-tabs', 'Chuyển khu vực SDLC', 'Tổng quan gom việc của mọi checkout. Work items mở tài liệu và lịch chạy. Factory dùng để thiết kế luồng hoặc theo dõi từng trạm.'),
+  step('local', '.sdlc-view-tabs', 'Chuyển khu vực SDLC', 'Tổng quan gom việc của mọi checkout. Cockpit theo dõi một work item. Work items mở tài liệu và lịch chạy. Factory dùng để thiết kế luồng hoặc theo dõi từng trạm.'),
   step('local', '[aria-label="Nội dung work item"]', 'Kiểm tra hồ sơ công việc', 'Chọn Tài liệu để đọc spec, Kết quả để so sánh testcase hoặc Lần chạy để xem lịch sử Claude.'),
   step('local', '[aria-label="Điều phối"]', 'Điều phối work item', 'Chọn Luồng chạy để sửa các bước hoặc Lịch chạy để hẹn giờ cho work item này.'),
+  ...tours.find(({ id }) => id === 'cockpit').steps.map((row) => ({ ...row, scene: 'local', target: '.cockpit ' + row.target })),
   step('local', '.factory-view', 'Chọn cách xem xưởng', 'Dùng sơ đồ để lần theo các nhánh hoặc xem Xưởng pixel để theo dõi hoạt động. Mở Thư viện để dùng lại agent và bộ skill.'),
   step('local', '.map-heading', 'Tìm nhân viên', 'Dùng Danh sách khi có nhiều agent. Chọn một nhân viên để xem chi tiết hoạt động.'),
   step('local', '.replay-entry', 'Mở phát lại', 'Bấm Phát lại để xem các mốc cũ của session đã chọn. Bạn có thể trở về trực tiếp bất cứ lúc nào.'),

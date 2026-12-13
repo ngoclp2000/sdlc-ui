@@ -70,8 +70,9 @@ export function FlowStep({ step, index, steps, skills, patch, move, remove, open
   </div>;
 }
 
-export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, busy, item, jobs, focusedJob, otherSchedules, save, run, schedule, inspectJob, removeSchedule, history }) {
-  const [opened, setOpened] = useState(-1);
+export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, busy, item, jobs, focusedJob, initialStep = -1, otherSchedules, save, run, schedule, inspectJob, removeSchedule, history }) {
+  const [opened, setOpened] = useState(initialStep);
+  useEffect(() => { if (initialStep >= 0) revealStep(initialStep); }, [initialStep]);
   const edit = (index) => { setOpened(index); revealStep(index); };
   useEffect(() => {
     if (!item || !run || window.orbitSdlc) return;

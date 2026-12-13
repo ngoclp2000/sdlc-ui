@@ -13,13 +13,14 @@ import { createDemoRecording } from './replay';
 import { summarizeUsage } from '../server/usage.mjs';
 import { agentUsageWarnings, usageAlertSettings } from '../server/usage-alerts.mjs';
 import { WorkTree } from './SdlcWorkspace.jsx';
+import WorkItemCockpit from './WorkItemCockpit.jsx';
 import SdlcFactory from './SdlcFactory.jsx';
 import SdlcFlow from './SdlcFlow.jsx';
 import SdlcOverview from './SdlcOverview.jsx';
 import SdlcTestComparison from './SdlcTestComparison.jsx';
 import SdlcRunHistory from './SdlcRunHistory.jsx';
 import { tourExample as example } from './sdlc-demo';
-import { comparePlaywrightCases } from '../server/sdlc-test-results.mjs';
+import { comparePlaywrightCases, summarizeCases } from '../server/sdlc-test-results.mjs';
 
 const sample = createDemo();
 sample.usage = summarizeUsage(demoUsageEvents(sample));
@@ -28,6 +29,7 @@ const recording = createDemoRecording(5);
 const catalog = { ready: true, sessions: [], demoOnly: true, source: { origin: 'home', projectsDir: '~/.claude/projects' } };
 const { items, flows, skills, runs, files, jobs } = example;
 const reports = files.reports.filter((report) => report.group);
+const cockpitExample = async (action) => action === 'artifacts' ? files : { ...summarizeCases(example.cases[0]), detailed: true };
 const comparison = { before: reports[1], after: reports[0], rows: comparePlaywrightCases(example.cases[1], example.cases[0]) };
 
 function Office({ chat, Inspector, Timeline }) {
@@ -89,17 +91,19 @@ export default function TourScenes({ scene, Inspector, Timeline }) {
     <ReplayControls replay={{ recording, cursor: recording.times[4], speed: 4, snapshot: sample }} />
     <Usage agents={sample.agents} settings={settings} usage={sample.usage} />
   </>;
+  const cockpit = scene === 'cockpit';
   const checkout = scene === 'checkout' || scene === 'retry';
   const factory = ['design', 'factory', 'gateSetup', 'gate'].includes(scene);
   return <div className="sdlc">
     <header className="sdlc-header">
       <div><div className="sdlc-context">MISA.TaskGov.AI / Luồng SDLC</div>
-        <h1>{factory ? 'SDLC Factory 2.0' : 'Luồng SDLC'}</h1></div>
+        <h1>{cockpit ? 'Work Item Cockpit' : factory ? 'SDLC Factory 2.0' : 'Luồng SDLC'}</h1></div>
       <div className="sdlc-header-controls"><button data-tour="checkout" className="button secondary"><FolderOpen size={15} /> Chọn checkout</button></div>
     </header>
-    <div className="sdlc-tabs sdlc-view-tabs">{['Tổng quan checkout', 'Work items', 'Factory'].map((label, i) =>
-      <button key={label} aria-pressed={i === (checkout ? 0 : factory ? 2 : 1)}>{label}</button>)}</div>
-    {checkout ? <SdlcOverview overview={example.overview} workspaces={example.workspaces}
+    <div className="sdlc-tabs sdlc-view-tabs">{['Tổng quan checkout', 'Work items', 'Cockpit', 'Factory'].map((label, i) =>
+      <button key={label} aria-pressed={i === (checkout ? 0 : cockpit ? 2 : factory ? 3 : 1)}>{label}</button>)}</div>
+    {cockpit ? <WorkItemCockpit items={items} item={items[0]} state={example} available demo picked="current-review"
+      api={cockpitExample} observer={{ catalog, sample, limits: settings.limits }} /> : checkout ? <SdlcOverview overview={example.overview} workspaces={example.workspaces}
       retryOptions={async () => ({ ...flows[0].steps[1], skills })} /> :
       factory ? <Factory scene={scene} /> : <Item scene={scene} />}
   </div>;

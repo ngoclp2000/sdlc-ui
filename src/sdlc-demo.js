@@ -3,7 +3,7 @@ import { decideGate, evaluateGate } from '../server/quality-gate.mjs';
 import { editPreset, visiblePresets } from '../server/factory-presets.mjs';
 import { routeAfter } from '../server/factory-routes.mjs';
 import { checkoutOverview, defaultStep, normalizeFlow, promoteRetryInput, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
-import { readPlaywrightCases } from '../server/sdlc-test-results.mjs';
+import { readPlaywrightCases, summarizeCases } from '../server/sdlc-test-results.mjs';
 import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from '../server/sdlc-history.mjs';
 import { qualityFlow, specKitFlow } from './factory-model.js';
 
@@ -80,9 +80,9 @@ let data = {
       createdAt: now - 120_000, source: 'manual', steps: [] },
     { id: 'current-review', workspace: 'demo', item: items[0].key, flow: factory, status: 'running',
       createdAt: now - 300_000, start: now - 300_000, source: 'manual', steps: [
-        { ...factory.steps[0], status: 'passed', result: 'Đã xác định ba tiêu chí nghiệm thu cho luồng xuất bản.' },
-        { ...factory.steps[1], status: 'passed', result: 'Đã lập kế hoạch xử lý quyền biên tập và lưu bản nháp.' },
-        { ...factory.steps[2], status: 'passed', result: 'Đã chia thành 5 nhiệm vụ, gồm 2 nhiệm vụ kiểm thử.' },
+        { ...factory.steps[0], tokens: 8400, status: 'passed', result: 'Đã xác định ba tiêu chí nghiệm thu cho luồng xuất bản.' },
+        { ...factory.steps[1], tokens: 12840, status: 'passed', result: 'Đã lập kế hoạch xử lý quyền biên tập và lưu bản nháp.' },
+        { ...factory.steps[2], tokens: 6320, status: 'passed', result: 'Đã chia thành 5 nhiệm vụ, gồm 2 nhiệm vụ kiểm thử.' },
         { ...factory.steps[3], sessionId: '8f2c9a41-demo', start: now - 54000, status: 'running' },
       ] },
     { id: 'retry-publish', workspace: 'demo', item: items[0].key, flow: initial, status: 'passed',
@@ -183,7 +183,7 @@ function advance(run, index = run.steps.length) {
   }
   setTimeout(() => {
     if (run.status !== 'running') return;
-    Object.assign(current, { status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.', end: Date.now() });
+    Object.assign(current, { status: 'passed', tokens: 12840, result: 'Kết quả mẫu của bước ' + step.name + '.', end: Date.now() });
     if (step.gate) {
       current.gate = evaluateGate(step.gate, { metrics: step.gate.report ? metrics : undefined, tokens: 12840 }, makeId());
       current.status = current.gate.status;
@@ -228,6 +228,10 @@ function demoTestCases({ item, report }) {
   return readPlaywrightCases({ suites: [{ title: 'Xuất bản', specs }] });
 }
 
+const liveExample = data.runs.find((run) => run.id === 'current-review');
+liveExample.preflight = { ...demoCheck(liveExample), at: liveExample.start };
+liveExample.steps[3].preflight = { ...demoCheck(liveExample, false, 3, true), at: liveExample.steps[3].start };
+
 // Capture examples before the interactive demo can change its active checkout or runs.
 const files = artifacts(items[0].key);
 export const tourExample = {
@@ -241,6 +245,7 @@ export async function demoSdlc(action, payload) {
   if (action === 'select') { data.active = payload; return state(); }
   if (action === 'items') return checkoutItems();
   if (action === 'artifacts') return artifacts(payload);
+  if (action === 'testSummary') return { ...summarizeCases(demoTestCases(payload)), detailed: true };
   if (action === 'testReport') return demoTestCases(payload).map(({ traces, ...entry }) => ({ ...entry, hasTrace: traces.length > 0 }));
   if (action === 'testTraces') {
     const entry = demoTestCases(payload).find(({ id }) => id === payload.caseId);
@@ -264,11 +269,10 @@ export async function demoSdlc(action, payload) {
   if (action === 'read') {
     const listing = artifacts(payload.item);
     const file = [...listing.documents, ...listing.reports].find((row) => row.path === payload.path);
-    const results = file.path === reportFile ? { metrics, failures: [
-      { name: 'TC-02 · Gửi duyệt khi đủ quyền', detail: 'Mong đợi “Đang duyệt”, nhận được “Bản nháp”.' },
-      { name: 'TC-04 · Giữ nội dung khi gửi lỗi', detail: 'Trường nội dung bị xóa sau khi gửi lại.' },
-    ] } : file.name === 'results.json' ? { metrics: { passed: 21, failed: 1, flaky: 0, skipped: 2 },
-      failures: [{ name: 'Xuất bản › Gửi khi tài khoản mất quyền', detail: 'Mong đợi thông báo từ chối quyền.' }] } : null;
+    if (!file) throw new Error('Không tìm thấy tệp của work item này.');
+    const cases = file.name === 'results.json' ? demoTestCases({ ...payload, report: file.path }) : null;
+    const results = cases && { metrics: summarizeCases(cases).metrics,
+      failures: cases.filter((row) => row.status === 'failed').map((row) => ({ name: row.title, detail: row.errors[0] })) };
     return { ...file, text: specs[file.name] || JSON.stringify(results?.metrics || { workItem: payload.item.split('/').at(-1), dataset: 'publish-fixture' }, null, 2), results };
   }
   if (action === 'save') {
