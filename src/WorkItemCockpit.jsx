@@ -1,3 +1,4 @@
+import { StationMemory } from './ProjectMemory';
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, BookOpen, Braces, CalendarClock, ChevronDown, ChevronRight, ClipboardList, Clock3, Coins,
   Factory, FileText, FolderOpen, History, Layers, Play, ShieldCheck, Square, Users, XCircle } from 'lucide-react';
@@ -53,6 +54,7 @@ function Station({ run, monitor, busy, decide, viewFile }) {
       </div>
       {record?.gate && <GateResult {...{ run, index, busy, decide, report: viewFile }} />}
       {record?.result && <pre>{record.result}</pre>}
+      <StationMemory {...{ run, index, record }} />
       {record?.nextAction && <p>Bàn giao · {record.nextAction}</p>}
       <details><summary><ChevronRight size={14} /> Prompt và chỉ dẫn</summary>
         {step.role && <pre>{step.role}</pre>}<pre>{step.prompt}</pre></details>

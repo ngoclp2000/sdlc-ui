@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowRight, Building2, Check, ChevronLeft, ChevronRight, CirclePlay, Compass, Factory, FileClock,
+  ArrowRight, BookMarked, Building2, Check, ChevronLeft, ChevronRight, CirclePlay, Compass, Factory, FileClock,
   Folders, GitCompare, Rocket, LayoutDashboard, List, LocateFixed, ShieldCheck, SkipBack, Workflow, Wrench, X,
 } from 'lucide-react';
 import { drawEmployee } from './pixel-person';
@@ -9,7 +9,7 @@ import { localSteps, placement, readProgress, tours } from './tour-model';
 import './tour.css';
 
 const Scenes = lazy(() => import('./TourScenes.jsx'));
-const icons = { release: Rocket, overview: LayoutDashboard, office: Building2, replay: SkipBack, skills: Wrench, checkout: Folders,
+const icons = { memory: BookMarked, release: Rocket, overview: LayoutDashboard, office: Building2, replay: SkipBack, skills: Wrench, checkout: Folders,
   items: FileClock, cockpit: LayoutDashboard, design: Workflow, factory: Factory, gate: ShieldCheck, repair: Wrench, results: GitCompare };
 const storageKey = 'orbit.tours.v1';
 

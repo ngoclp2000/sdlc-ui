@@ -1,3 +1,4 @@
+import { MemoryPicker } from './ProjectMemory';
 import { PreflightButton, PreflightEditor, revealStep } from './Preflight.jsx';
 import { GateEditor } from './QualityGate.jsx';
 import React, { useEffect, useRef, useState } from 'react';
@@ -49,6 +50,7 @@ export function FlowStep({ step, index, steps, skills, patch, move, remove, open
         <label>Vai trò và chỉ dẫn<textarea rows={3} value={step.role || ''} maxLength={8000} placeholder="Chỉ dẫn được thêm trước prompt của trạm" onChange={(event) => patch('role', event.target.value)} /></label>
       </details>
       <label>Prompt<textarea rows={4} value={step.prompt} maxLength={30000} onChange={(event) => patch('prompt', event.target.value)} /></label>
+      <MemoryPicker step={step} patch={patch} />
       <label>Lịch sử khi vào bước<select value={index === 0 ? 'new' : step.history} disabled={index === 0} onChange={(event) => patch('history', event.target.value)}>
         <option value="new">Mở session mới</option><option value="keep">Giữ session của bước trước</option>
       </select></label>

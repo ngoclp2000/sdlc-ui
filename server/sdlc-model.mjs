@@ -1,3 +1,4 @@
+import { memoryRefs } from './project-memory.mjs';
 import { normalizePreflight } from './preflight.mjs';
 import { normalizeGate } from './quality-gate.mjs';
 import { destination, outcomes } from './factory-routes.mjs';
@@ -84,6 +85,7 @@ export function normalizeFlow(flow) {
     }
     if (output && files.has(output.toLowerCase())) throw new Error('Tên đầu ra mỗi bước cần khác nhau. orbit-run.md dành cho nhật ký chung.');
     if (output) files.add(output.toLowerCase());
+    const memory = memoryRefs(step.memory);
     const preflight = normalizePreflight(step.preflight);
     const gate = normalizeGate(step.gate);
     if (gate?.report) {
@@ -104,7 +106,7 @@ export function normalizeFlow(flow) {
     const { x, y } = step.position || {};
     const positioned = [x, y].every((n) => Number.isFinite(n) && Math.abs(n) <= 100000);
     return {
-      ...routes, ...(preflight && { preflight }), ...(gate && { gate }), ...(agent && { agent }), ...(role && { role }),
+      ...routes, ...(memory && { memory }), ...(preflight && { preflight }), ...(gate && { gate }), ...(agent && { agent }), ...(role && { role }),
       ...(positioned && { position: { x: Math.round(x), y: Math.round(y) } }),
       name: field(step.name, 100, true), ...input, output,
       template: field(step.template || '', 12000), handoff: field(step.handoff || '', 8000),

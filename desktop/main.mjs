@@ -122,7 +122,7 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
       await writeFile(result.filePath, payload, 'utf8');
       return { saved: true };
     }
-    if (['state', 'release', 'previewBatch', 'runBatch', 'select', 'items', 'artifacts', 'testSummary', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'preflight', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
+    if (['state', 'memories', 'saveMemory', 'archiveMemory', 'release', 'previewBatch', 'runBatch', 'select', 'items', 'artifacts', 'testSummary', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'preflight', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
       'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop', 'decide'].includes(action)) {
       return sdlc[action](payload);
     }

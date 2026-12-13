@@ -1,3 +1,4 @@
+import { memoryCheck } from './project-memory.mjs';
 import { destination, outcomes } from './factory-routes.mjs';
 
 export const rules = {
@@ -29,13 +30,14 @@ function applies(step, key) {
 
 // For a retry, start at the failed station. Failure-only branches are inspected
 // but their requirements only become blocking when that branch is taken.
-export function checksFor(steps, from = 0, single = false) {
+export function checksFor(steps, from = 0, single = false, memories = [], item) {
   const reachable = new Set([from]);
   let main = from;
   const checks = [];
   for (let i = from; i < steps.length; i++) {
     if (!reachable.has(i)) continue;
     const step = steps[i];
+    if (step.memory?.length) checks.push(memoryCheck(memories, step, item, i, i === main));
     const repair = step.gate?.autoFix;
     if (repair) checks.push({ key: 'autoFix', steps: [i], status: repair.approval ? 'pass' : 'warn',
       label: 'Auto Fix & Verify · ' + (repair.approval ? 'Chờ duyệt từng vòng' : 'Tự động sửa mã'),

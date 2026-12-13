@@ -39,8 +39,9 @@ function entries(state, key) {
 function transaction(db, action) {
   db.exec('BEGIN IMMEDIATE');
   try {
-    action();
+    const result = action();
     db.exec('COMMIT');
+    return result;
   } catch (error) {
     try { db.exec('ROLLBACK'); } catch { /* SQLite can already have rolled back a disk error. */ }
     throw error;
@@ -89,6 +90,13 @@ export async function openSdlcDatabase(profile) {
     ) STRICT`);
     const archive = db.prepare('INSERT OR REPLACE INTO release_archive VALUES (?, ?, ?)');
     const archived = db.prepare('SELECT payload FROM release_archive WHERE workspace = ? AND item = ?');
+    db.exec(`CREATE TABLE IF NOT EXISTS project_memory (
+      workspace TEXT NOT NULL, id TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)),
+      PRIMARY KEY(workspace, id)
+    ) STRICT`);
+    const readNotes = db.prepare('SELECT payload FROM project_memory WHERE workspace = ?');
+    const writeNote = db.prepare('INSERT OR REPLACE INTO project_memory VALUES (?, ?, ?)');
+    const memories = (workspace) => readNotes.all(workspace).map((row) => JSON.parse(row.payload));
     const state = emptyState();
     state.active = db.prepare('SELECT active FROM settings WHERE id = 1').get().active;
     const writeActive = db.prepare('UPDATE settings SET active = ? WHERE id = 1');
@@ -106,6 +114,14 @@ export async function openSdlcDatabase(profile) {
 
     return {
       state,
+      memories,
+      updateMemory(workspace, change) {
+        return transaction(db, () => {
+          const note = change(memories(workspace));
+          writeNote.run(workspace, note.id, JSON.stringify(note));
+          return note.id;
+        });
+      },
       archivedRun(workspace, item) {
         const row = archived.get(workspace, item);
         return row && JSON.parse(row.payload);

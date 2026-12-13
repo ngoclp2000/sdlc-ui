@@ -9,7 +9,7 @@ Nhãn trên đầu nhân viên hiển thị tác vụ và tệp hoặc lệnh li
 Bấm **Hướng dẫn** trên thanh trên cùng hoặc nhấn **F1** trong cửa sổ chính.
 
 - **Hướng dẫn màn này** tô sáng các mục đang có trên màn hình. Thoát tour để thao tác trên dự án. Bản nháp và vị trí cuộn được giữ lại.
-- **Khám phá theo chủ đề** gồm 13 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Cockpit, Factory, Quality Gate, Auto Fix, so sánh testcase và Release. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
+- **Khám phá theo chủ đề** gồm 14 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Cockpit, Factory, Quality Gate, Auto Fix, so sánh testcase, Release và Project Memory. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
 - Dùng **←** và **→** để đổi bước, bấm vào thanh tiến trình để nhảy đến một bước, hoặc nhấn **Esc** để thoát. Mở lại **Hướng dẫn → Tiếp tục** để xem tiếp chủ đề gần nhất. Chọn trực tiếp tên chủ đề để xem từ đầu.
 
 Tiến độ tour lưu cục bộ trong hồ sơ ứng dụng hoặc trình duyệt, chỉ gồm mã chủ đề đã hoàn tất và vị trí đang xem. Trên web, mở `?tour=menu` để vào danh sách, `?tour=design` để học thiết kế luồng hoặc `?tour=factory` để xem cách theo dõi agent.
@@ -139,6 +139,19 @@ Mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự
 - **Luồng chạy** lưu nhiều bước có thứ tự. Điền prompt và tên skill hoặc slash command nếu có, ví dụ `speckit.plan`. Bước đầu bắt đầu session mới. Các bước tiếp theo có thể dùng session mới hoặc tiếp tục session trước.
 - **Báo cáo và hành động sau bước** ghi đầu ra theo mẫu trong `report/<lần-chạy>/`, chọn chạy bước tiếp hoặc dừng theo kết quả và đưa ghi chú bàn giao vào prompt của bước kế tiếp. Mục **Biến dùng trong prompt và báo cáo** liệt kê các biến có thể dùng, gồm `{{workItem}}`, `{{specPath}}`, `{{previousResult}}` và `{{result}}`. Orbit tạo `orbit-run.md` để tập hợp kết quả và session của từng bước.
 - **Lịch chạy** lưu bản luồng tại lúc đặt lịch. Hỗ trợ một lần hoặc hằng ngày theo múi giờ lúc tạo lịch. Orbit chạy lịch khi còn mở trong khay. Nếu mở lại sau khi đã đến hạn, Orbit xếp hàng một lần chạy bù. Lần chạy bị ngắt khi thoát hẳn có trạng thái riêng để dễ kiểm tra trước khi chạy lại.
+
+### Project Memory
+
+Mở **Luồng SDLC → Memory** trong checkout đang làm việc. Thử dữ liệu mẫu ở `?workspace=sdlc&view=memory` hoặc mở `?tour=memory` để xem hướng dẫn.
+
+1. Bấm **Thêm ghi chú** để lưu kiến trúc, quy tắc nghiệp vụ, quy ước, lỗi từng gặp hoặc kinh nghiệm. Chọn toàn checkout hoặc một module. Phạm vi module dùng tên thư mục chính xác và áp dụng cho mọi phiên bản của module đó.
+2. Từ **Cockpit** hoặc **Factory → Theo dõi**, chọn trạm rồi bấm **Lưu vào Memory**. Orbit mở kết quả đã ghi nhận để bạn rút gọn, bỏ dữ liệu nhạy cảm và chọn phạm vi. Bấm liên kết trong ghi chú để quay lại trạm gốc nếu lần chạy vẫn còn trong lịch sử.
+3. Trong **Factory → Thiết kế** hoặc **Work items → Luồng chạy**, mở **Project Memory** của trạm, chọn ghi chú và lưu luồng. Mỗi ghi chú tối đa 4.000 ký tự. Mỗi trạm nhận tối đa 5 ghi chú, tổng phần ghép vào prompt tối đa 6.000 ký tự tính cả định dạng. Preflight hiển thị tên, phiên bản, dung lượng và các mục bị bỏ qua do khác module.
+4. Khi chạy, Orbit thêm nội dung đã chọn dưới dạng dữ liệu tham khảo vào prompt của trạm và các pha Auto Fix của trạm đó. Ghi chú giữ nguyên chữ như `{{workItem}}`. Nếu giữ session, Claude có thể tiếp tục nhìn thấy ngữ cảnh từ bước trước. Mở **Project Memory** trong kết quả trạm để xem lại phần đã ghép.
+5. Sửa ghi chú tạo phiên bản mới. Luồng, lịch và lần chạy lại giữ phiên bản đã ghim. Chọn **Cập nhật lên v…** ở từng trạm và lưu luồng để đổi bản. Muốn cập nhật lịch cũ, hãy đặt lại lịch. Trong Memory, chọn bản cũ rồi bấm **Khôi phục bản này** để tạo bản mới từ nội dung đó.
+6. **Lưu trữ** ẩn ghi chú khỏi danh sách chọn. Trạm cần ghi chú đã lưu trữ sẽ bị chặn ở Preflight khi kiểm tra, kể cả lịch tự chạy. Với nhánh chỉ chạy khi lỗi, Orbit kiểm tra lại khi vào trạm. Khôi phục ghi chú hoặc bỏ chọn ở trạm để tiếp tục. Thao tác lưu trữ không xóa nội dung cũ hay dừng CLI đã chạy.
+
+Dữ liệu nằm trong bảng `project_memory` của SQLite cục bộ. Orbit phân tách theo checkout và bỏ liên kết Memory khi lưu mẫu dùng chung. Chỉ các ghi chú được chọn mới được ghép vào yêu cầu gửi Claude. Không lưu mật khẩu, khóa API hoặc thông tin khách hàng. Bản web dùng dữ liệu mô phỏng và mất thay đổi khi tải lại trang.
 
 ### Release Command Center
 

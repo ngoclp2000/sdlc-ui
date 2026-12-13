@@ -23,6 +23,8 @@ export function editPreset(data, action, input, makeId) {
   if (single && input.steps?.length !== 1) throw new Error('Mẫu agent cần đúng một trạm.');
   const flow = normalizeFlow({ name: input.name, steps: single ?
     [{ ...input.steps[0], onSuccess: 'next', onFailure: 'stop', position: null }] : input.steps });
+  // Shared templates must never carry references into another checkout.
+  if (input.shared === true) for (const step of flow.steps) delete step.memory;
   const preset = { ...flow, kind: input.kind, id: old?.id || makeId(), pinned: old?.pinned || false,
     workspace: input.shared === true ? '' : data.active,
     description: String(input.description ?? '').trim().slice(0, 500) };

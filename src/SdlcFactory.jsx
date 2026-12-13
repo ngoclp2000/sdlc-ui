@@ -1,3 +1,4 @@
+import { StationMemory } from './ProjectMemory';
 import { PreflightButton, PreflightHistory, revealStep } from './Preflight.jsx';
 import { GateResult } from './QualityGate.jsx';
 import React, { useEffect, useState } from 'react';
@@ -60,6 +61,7 @@ function Monitor({ run, item, busy, stop, decide, report, history, library, obse
             <pre>{record.result}</pre>
             <details><summary>Prompt của trạm</summary><pre>{step.prompt}</pre></details>
           </> : <><h3>Prompt của trạm</h3><pre>{step.prompt}</pre></>}
+          <StationMemory {...{ run, index, record }} />
           {record?.sessionId && <details><summary>Session Claude Code</summary><pre>{record.sessionId}</pre></details>}
           {record?.nextAction && <p>Bàn giao · {record.nextAction}</p>}
           {record?.reportFile && <button className="button secondary" type="button" onClick={() => report(record.reportFile)}>
@@ -147,14 +149,14 @@ function Designer({ flow, setFlow, skills, changeFlow, dirty, saved, history, bu
 }
 
 export default function SdlcFactory({ items, item, changeItem, runs, queue, flow, setFlow, flows, skills,
-  busy, demo, history, openRun, onPick, report, save, run, stop, decide, dirty, hasDraft, initialRun, canRun, presets, persist, observer, restore, initialStation = 0 }) {
+  busy, demo, history, openRun, onPick, report, save, run, stop, decide, dirty, hasDraft, initialRun, canRun, presets, persist, observer, restore, initialStation = 0, startDesign }) {
   const [selected, select] = useState(initialStation);
   const edit = (index) => { select(index); revealStep(index); };
   const [modal, openLibrary] = useState(null);
   const index = Math.min(selected, flow.steps.length - 1);
   const library = <button type="button" className="button secondary open-library" disabled={busy}
     onClick={() => { design(); openLibrary('browse'); }}><BookMarked size={15} /> Thư viện</button>;
-  const [mode, setMode] = useState(null);
+  const [mode, setMode] = useState(startDesign ? 'design' : null);
   const [picked, setPicked] = useState(initialRun);
   const pick = (id) => { setPicked(id); onPick?.(id); };
   const current = runs.find((row) => row.id === picked) || runs.find((row) => row.status === 'waiting') || runs.find((row) => row.status === 'running') || runs[0];

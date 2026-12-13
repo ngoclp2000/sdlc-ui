@@ -1,3 +1,4 @@
+import { changeMemory, memoryBlock, resolveMemory } from './project-memory.mjs';
 import { batchLimit, releaseRuns } from './release-model.mjs';
 import { mapLimited, releaseEvidence } from './sdlc-release.mjs';
 import { needsFix } from './auto-fix.mjs';
@@ -43,6 +44,7 @@ async function agentNames(root) {
 export async function createSdlcService(profile, { config = () => '', runner = runClaude, probe = runner === runClaude ? probeClaude : null, clock = Date.now, notifyGate = () => {}, notifyBlocked = () => {} } = {}) {
   const database = await openSdlcDatabase(profile);
   let data = database.state;
+  let memoryVersion = 0;
   let queue = Promise.resolve();
   let inFlight;
   let ticking = false;
@@ -74,6 +76,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     return list.skills.map(({ name }) => name);
   }
   const state = (item) => ({
+    memoryVersion,
     releaseRuns: releaseRuns(data.runs, data.active),
     presets: visiblePresets(data),
     active: data.active, workspaces: Object.entries(data.workspaces).map(([id, entry]) => ({ id, ...entry })),
@@ -92,6 +95,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
 
   function inspect(record, options = {}) {
     return inspectTask(record, workspace(record.workspace), {
+      memories: record.flow.steps.some((s) => s.memory?.length) ? database.memories(record.workspace) : [],
       clock, agents, probe, from: record.continueAt ?? record.retry?.from ?? 0, ...options,
     });
   }
@@ -202,13 +206,16 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       if (!resume && !repairEntry) sessionId = randomUUID();
       const context = { ...values, step: step.name, previousResult, nextAction };
       const report = step.gate?.report ? runPath + '/' + step.gate.report : '';
+      const memory = step.memory?.length ? resolveMemory(database.memories(run.workspace), step, run.item) : null;
+      if (memory?.missing.length) throw new Error(memory.missing.join(' · '));
+      const reference = memoryBlock(memory?.entries);
       const prompt = (step.role ? expand(step.role, context) + '\n\n' : '') + expand(step.prompt, context) + '\n\n' +
         'Work item #' + item.id + ' (' + [item.module, item.release].filter(Boolean).join(' / ') + ').\n' +
         'Spec: ' + values.specPath + '\nTestcase: ' + values.testcasePath + '\nTest data: ' + values.testDataPath +
         '\nThư mục báo cáo của lần chạy: ' + runPath +
         (report ? '\nQuality Gate · Chạy Playwright với JSON reporter và lưu báo cáo thật tại ' + report + '. Không sao chép báo cáo cũ.' : '') +
         (priorGate ? '\nQuality Gate · ' + gateSummary(priorGate) : '') +
-        (nextAction ? '\nViệc cần làm tiếp: ' + nextAction : '');
+        (nextAction ? '\nViệc cần làm tiếp: ' + nextAction : '') + reference;
       const start = repairEntry?.start ?? clock();
       await patchRun(run.id, (current) => {
         if (repairEntry) {
@@ -217,6 +224,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
           return;
         }
         current.steps[index] = { name: step.name, skill: step.skill,
+          ...(reference && { memory: memory.entries }),
           ...(index !== from || continuing ? { preflight: inspection } : {}), history: keep ? 'keep' : 'new', sessionId, status: 'running', start };
       });
       signal.throwIfAborted();
@@ -254,7 +262,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       if (repairEntry || needsFix(step.gate, gate)) {
         const task = 'Work item #' + item.id + ' · ' + run.item + '\nSpec: ' + values.specPath +
           '\nTestcase: ' + values.testcasePath + '\nTest data: ' + values.testDataPath +
-          '\nYêu cầu kiểm thử ban đầu: ' + expand(step.prompt, context);
+          '\nYêu cầu kiểm thử ban đầu: ' + expand(step.prompt, context) + reference;
         const fixed = await runFix({ workspace: active, configDir: run.configDir, step, task, runPath, gate,
           initial: { sessionId, sessionStart, start }, signal, runner, clock,
           save: (snapshot) => patchRun(run.id, (current) => Object.assign(current.steps[index],
@@ -457,6 +465,17 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     return { workspace: id, item: payload.item, flow: structuredClone(found), configDir: config() };
   }
 
+  function requireCheckout(input) {
+    if (!data.active || input?.workspace !== data.active) throw new Error('Checkout đã thay đổi. Mở lại Project Memory.');
+    return data.active;
+  }
+  function editMemory(action, input) {
+    const id = database.updateMemory(requireCheckout(input), (notes) =>
+      changeMemory(notes, data.runs, action, input, randomUUID, clock()));
+    memoryVersion++;
+    return { id };
+  }
+
   let batch;
   function batchConfig({ workspace: id, flowId }, source) {
     if (!id || id !== source.active) throw new Error('Checkout đã thay đổi. Kiểm tra lại trước khi chạy.');
@@ -526,6 +545,9 @@ export async function createSdlcService(profile, { config = () => '', runner = r
 
   return {
     state, previewBatch, runBatch,
+    memories: (input) => database.memories(requireCheckout(input)),
+    saveMemory: (input) => editMemory('saveMemory', input),
+    archiveMemory: (input) => editMemory('archiveMemory', input),
     async release(payload) {
       if (payload?.workspace !== data.active) throw new Error('Checkout đã thay đổi.');
       return releaseEvidence(workspace(), data.runs, payload, database.archivedRun);

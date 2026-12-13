@@ -106,9 +106,19 @@ export const tours = [
     step('release', '.rc-batch', 'Chạy theo lô', 'Chọn tối đa 25 mục và một luồng đã lưu. Kiểm tra cảnh báo Preflight rồi xác nhận các mục được phép xếp hàng.'),
     step('release', '.rc-export', 'Xuất báo cáo bàn giao', 'CSV gồm mọi dòng khớp bộ lọc trên tất cả các trang. Ô chọn chỉ dùng để chạy luồng.'),
   ] },
+  { id: 'memory', name: 'Project Memory', steps: [
+    step('memory', '.pm-filters', 'Tìm kiến thức của checkout', 'Lọc theo loại hoặc phạm vi, tìm theo nội dung và mã work item. Chọn đúng checkout ở góc trên trước khi thêm ghi chú.'),
+    step('memory', '.pm-list', 'Chọn ghi chú để xem', 'Mỗi ghi chú thuộc một checkout. Khi chạy, Orbit bỏ qua ghi chú của module khác và báo trong Preflight.'),
+    step('memory', '.pm-detail select', 'Xem lại phiên bản', 'Chọn một bản cũ để đọc và khôi phục thành bản mới. Luồng và lịch đã lưu tiếp tục dùng phiên bản được ghim.'),
+    step('memory', '.pm-source', 'Lần về kết quả gốc', 'Trong Cockpit hoặc Factory, chọn Lưu vào Memory ở một trạm. Rút gọn nội dung và bỏ dữ liệu nhạy cảm. Bấm liên kết này để xem lại lần chạy nếu còn lịch sử.'),
+    step('memory', '.pm-links', 'Gắn kiến thức vào trạm', 'Mở Factory → Thiết kế, chọn trạm và mở Project Memory. Chọn tối đa 5 ghi chú rồi lưu luồng. Đọc Preflight trước khi chạy. Lưu trữ ghi chú sẽ chặn các trạm cần ghi chú đó.'),
+  ] },
 ];
 
 export const localSteps = [
+  ...tours.find((tour) => tour.id === 'memory').steps,
+  step('local', '.pm-picker', 'Chọn kiến thức cho trạm', 'Ghim phiên bản, xem nội dung và kiểm tra phạm vi trước khi lưu. Có thể cập nhật từng ghi chú nếu có bản mới.'),
+  step('local', '.pm-capture', 'Lưu kinh nghiệm từ kết quả', 'Rút gọn kết quả, kiểm tra dữ liệu nhạy cảm, chọn phạm vi rồi mới lưu.'),
   ...tours.find((tour) => tour.id === 'release').steps,
   step('local', '.sdlc-start', 'Kết nối dự án đầu tiên', 'Chọn thư mục gốc chứa .specify trên máy. Bạn có thể thêm nhiều checkout rồi theo dõi chung ở Tổng quan checkout.'),
   step('local', '.sdlc-view-tabs', 'Chuyển khu vực SDLC', 'Tổng quan gom việc của mọi checkout. Cockpit theo dõi một work item. Work items mở tài liệu và lịch chạy. Factory dùng để thiết kế luồng hoặc theo dõi từng trạm.'),

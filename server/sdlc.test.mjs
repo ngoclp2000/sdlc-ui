@@ -1342,3 +1342,148 @@ test('Release rechecks occupancy after preview and never queues over a pending g
   assert.equal((await service.previewBatch(input)).reports[0].blocked, true);
   assert.equal(service.state().runs.length, 1);
 });
+
+const noteInput = { kind: 'business', title: 'Publishing', module: 'QLTruyenThong', body: 'Preserve {{workItem}} draft' };
+test('Project Memory scopes SQLite versions, validates provenance and rejects stale changes', async (t) => {
+  const { root, openService, temporary } = await fixture(t);
+  const service = await openService({ runner: async ({ sessionId }) => ({ text: 'Result from CLI', sessionId }) });
+  const { active: workspace } = await service.configure(root);
+  const { id } = service.saveMemory({ ...noteInput, workspace });
+  assert.ok(id);
+  const flow = await service.save({ name: 'Source', steps: [defaultStep] });
+  await service.run({ item: key, flowId: flow.id });
+  const run = await finished(service);
+  const source = { runId: run.id, index: 0, item: 'forged' };
+  service.saveMemory({ ...noteInput, workspace, source });
+  const other = path.join(temporary, 'B');
+  await mkdir(other);
+  const { active } = await service.configure(other);
+  assert.deepEqual(service.memories({ workspace: active }), []);
+  assert.throws(() => service.memories({ workspace }), /Checkout/);
+  assert.throws(() => service.saveMemory({ ...noteInput, workspace: active, source }), /kết quả/);
+  assert.throws(() => service.saveMemory({ ...noteInput, workspace: active, id, version: 1 }), /thay đổi/);
+  await service.select(workspace);
+  const update = { ...noteInput, workspace, id, version: 1, body: 'new content' };
+  service.saveMemory(update);
+  assert.throws(() => service.saveMemory(update), /thay đổi/);
+  assert.throws(() => service.archiveMemory({ workspace, id, version: 1, archived: true }), /thay đổi/);
+  await service.close();
+  const reopened = await openService({});
+  const notes = reopened.memories({ workspace });
+  assert.equal(notes.find((n) => n.source).source.item, key);
+  assert.deepEqual(notes.find((n) => n.id === id).versions.map((e) => e.body), [noteInput.body, 'new content']);
+});
+
+test('Project Memory pins the exact version for schedules and retries, records it only on selected steps', async (t) => {
+  const { root, openService } = await fixture(t);
+  const prompts = [];
+  let now = Date.now();
+  const service = await openService({ clock: () => now, runner: async ({ prompt, sessionId }) => {
+    prompts.push(prompt);
+    if (prompts.length === 1) throw new Error('first attempt');
+    return { text: 'ok', sessionId };
+  } });
+  const { active: workspace } = await service.configure(root);
+  const { id } = service.saveMemory({ ...noteInput, workspace });
+  const { id: other } = service.saveMemory({ ...noteInput, workspace, module: 'Other', body: 'not here' });
+  const flow = await service.save({ name: 'Run', steps: [
+    { ...defaultStep, memory: [{ id, revision: 1 }, { id: other, revision: 1 }] },
+    { ...defaultStep, output: 'next.md' },
+  ] });
+  const payload = { workspace, item: key, flowId: flow.id };
+  const report = await service.preflight(payload);
+  assert.equal(report.checks.find((r) => r.key === 'memory').status, 'warn');
+  assert.doesNotMatch(JSON.stringify(report), /Preserve|not here/);
+  await service.schedule({ ...payload, schedule: { frequency: 'once', zone: 'UTC', at: now + 60000 } });
+  service.saveMemory({ ...noteInput, workspace, id, version: 1, body: 'replacement' });
+  await service.save({ ...flow, steps: [{ ...flow.steps[0], memory: [{ id, revision: 2 }] }] });
+  now += 61000;
+  await service.tick();
+  const failed = await finished(service);
+  assert.equal(failed.status, 'failed');
+  await service.retry({ runId: failed.id, mode: 'step' });
+  const retry = await finished(service);
+  assert.equal(retry.status, 'passed');
+  assert.equal(retry.steps[0].memory[0].body, noteInput.body);
+  assert.equal(retry.steps[1].memory, undefined);
+  for (const prompt of prompts.slice(0, 2)) {
+    assert.ok(prompt.includes(noteInput.body));
+    assert.doesNotMatch(prompt, /not here|replacement/);
+  }
+  assert.doesNotMatch(prompts[2], /Project Memory/);
+  await service.run(payload);
+  assert.equal((await finished(service)).steps[0].memory[0].revision, 2);
+  assert.match(prompts[3], /replacement/);
+  assert.equal(service.state().runs[1].steps[0].memory[0].revision, 1);
+});
+
+test('Project Memory blocks missing, archived and oversized references before Claude and strips shared preset links', async (t) => {
+  const { root, openService } = await fixture(t);
+  let calls = 0;
+  const service = await openService({ runner: async () => { calls++; } });
+  const { active: workspace } = await service.configure(root);
+  const create = () => ({ ...service.saveMemory({ ...noteInput, workspace, body: 'A'.repeat(3100) }), revision: 1 });
+  const a = create(), b = create();
+  const draft = (memory) => ({ name: 'Check', steps: [{ ...defaultStep, memory }] });
+  for (const memory of [[a,a], [{ ...a, revision: -1 }], 'bad', Array.from({ length: 6 }, (_, i) => ({ id: 'a'+i, revision: 1 }))]) {
+    await assert.rejects(service.save(draft(memory)), /ghi chú/);
+  }
+  for (const memory of [[a,b], [{ ...a, revision: 99 }], [{ id: 'missing', revision: 1 }]]) {
+    assert.ok((await service.preflight({ item: key, flow: draft(memory) })).blocked);
+  }
+  await service.savePreset({ ...draft([a]), shared: true, kind: 'agent' });
+  assert.equal(service.state().presets[0].steps[0].memory, undefined);
+  const flow = await service.save(draft([a]));
+  const payload = { workspace, flowId: flow.id, items: [key] };
+  const preview = await service.previewBatch(payload);
+  service.archiveMemory({ workspace, id: a.id, version: 1, archived: true });
+  assert.match((await service.runBatch({ token: preview.token, items: [key] }))[0].reason, /Project Memory/);
+  await service.run({ ...payload, item: key });
+  assert.ok((await finished(service)).preflight.blocked);
+  assert.equal(calls, 0);
+  service.archiveMemory({ workspace, id: a.id, version: 2, archived: false });
+  assert.equal((await service.preflight({ ...payload, item: key })).blocked, false);
+});
+
+test('Project Memory reaches the selected QA station and each of its Auto Fix phases', async (t) => {
+  const { root, openService } = await fixture(t);
+  const prompts = [];
+  const service = await openService({ runner: async ({ prompt, sessionId }) => {
+    prompts.push(prompt);
+    if (prompts.length === 1 || prompts.length === 4) {
+      await writeFile(path.join(root, prompt.match(/báo cáo thật tại (.+?\.json)\./)[1]), makeCases({ A: prompts.length === 1 ? 'unexpected' : 'expected' }));
+    }
+    return { sessionId, text: 'ok', usage: { input_tokens: 5, output_tokens: 7 } };
+  } });
+  const { active: workspace } = await service.configure(root);
+  const ref = { ...service.saveMemory({ workspace, ...noteInput }), revision: 1 };
+  const flow = await service.save({ name: 'Repair', steps: [
+    { ...defaultStep, memory: [ref], gate: { ...defaultGate, autoFix: fixConfig } },
+  ] });
+  await service.run({ workspace, item: key, flowId: flow.id });
+  assert.equal((await finished(service)).status, 'passed');
+  assert.equal(prompts.length, 4);
+  assert.ok(prompts.every((prompt) => prompt.includes(noteInput.body)));
+});
+
+test('Project Memory follows reachable routes and defers failure-only checks until entry', async (t) => {
+  const { root, openService } = await fixture(t);
+  let count = 0;
+  const service = await openService({ runner: async () => { count++; throw new Error('expected failure'); } });
+  await service.configure(root);
+  const flow = await service.save({ name: 'Branch', steps: [
+    { ...defaultStep, onSuccess: 'stop', onFailure: 'step:2' },
+    { ...defaultStep, output: 'unused.md', memory: [{ id: 'unused', revision: 1 }] },
+    { ...defaultStep, output: 'failure.md', memory: [{ id: 'missing', revision: 1 }] },
+  ] });
+  const payload = { item: key, flowId: flow.id };
+  const preview = await service.preflight(payload);
+  assert.equal(preview.blocked, false);
+  const memory = preview.checks.filter((c) => c.key === 'memory');
+  assert.equal(memory.length, 1);
+  assert.equal(memory[0].status, 'later');
+  await service.run(payload);
+  const run = await finished(service);
+  assert.equal(count, 1);
+  assert.ok(run.steps[2].preflight.blocked);
+});

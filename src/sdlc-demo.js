@@ -1,3 +1,4 @@
+import { changeMemory, resolveMemory } from '../server/project-memory.mjs';
 import { releaseRuns, busyItem } from '../server/release-model.mjs';
 import { fixReview, needsFix, phases, fixDelta } from '../server/auto-fix.mjs';
 import { blockReason, checkResult, checksFor, occupancy, preflightReport } from '../server/preflight.mjs';
@@ -60,7 +61,26 @@ const reportFile = '.specify/specs/' + items[2].key + '/report/' + testGroups[0]
 const fixFlow = { id: 'demo-repair', workspace: 'demo', name: 'Auto Fix & Verify',
   steps: factory.steps.map((step, i) => i === 4 ? { ...step, gate: { ...repairFlow.steps[0].gate, minRate: 80 } } : step) };
 const demoReports = new Map();
+const exampleNotes = [
+  ['publish', 'business', 'QLTruyenThong', 'Quyền duyệt bài và trạng thái bản nháp',
+    'Khi người gửi mất quyền duyệt, giữ nguyên nội dung bản nháp và thông báo cho người dùng.\n\nChỉ chuyển sang “Đang duyệt” sau khi máy chủ xác nhận. Kiểm tra lại quyền trước mỗi lần gửi, kể cả khi màn hình đã mở từ trước.'],
+  ['layout', 'architecture', '', 'Cấu trúc thư mục theo work item',
+    'Mỗi work item có thư mục riêng theo module và phiên bản trong .specify/specs. Dữ liệu kiểm thử nằm ở .specify/tests/testdata theo cùng cấu trúc.'],
+  ['trace', 'incident', 'QLTruyenThong', 'TC-04 · Nội dung bị xóa sau lỗi gửi',
+    'Khi API trả về lỗi, biểu mẫu từng bị khởi tạo lại. So sánh nội dung trước và sau lần gửi thất bại, kể cả trường hợp gửi lại.'],
+  ['checks', 'convention', '', 'Quy ước liên kết testcase với spec',
+    'Mỗi testcase ghi rõ mã tiêu chí nghiệm thu tương ứng. Ghi cả dữ liệu đầu vào và kết quả mong đợi.'],
+  ['filter', 'lesson', 'CongViec', 'Kiểm thử bộ lọc sau khi quay lại',
+    'Kiểm tra cả bộ lọc, trang hiện tại và thứ tự sắp xếp khi người dùng trở lại danh sách từ trang chi tiết.'],
+].map(([id, kind, module, title, body], i) => ({
+  id, workspace: 'demo', version: i ? 1 : 2, archived: false, updated: now - (i + 1) * 7200000,
+  ...(!i && { source: { runId: 'retry-publish', item: items[0].key, index: 1, step: 'Đối chiếu testcase' } }),
+  versions: [...(!i ? [{ title, body: 'Giữ nội dung khi gửi duyệt bị lỗi.', kind, module, revision: 1, at: now - 86400000 }] : []),
+    { title, body, kind, module, revision: i ? 1 : 2, at: now - (i + 1) * 7200000 }],
+}));
+savedReview.steps[1].memory = [{ id: 'publish', revision: 1 }];
 let data = {
+  memories: exampleNotes, memoryVersion: 0,
   presets: [],
   active: 'demo', workspaces: [
     { id: 'demo', name: 'MISA.TaskGov.AI', root: 'D:\\SourceCode\\MISA.TaskGov.AI', ...readers },
@@ -119,7 +139,7 @@ let data = {
 const checkoutItems = () => data.active === 'demo-release' ? [items[3], items[0], items[2]] : items;
 
 function state(item) {
-  return structuredClone({ releaseRuns: releaseRuns(data.runs, data.active), presets: visiblePresets(data), active: data.active, workspaces: data.workspaces,
+  return structuredClone({ memoryVersion: data.memoryVersion, releaseRuns: releaseRuns(data.runs, data.active), presets: visiblePresets(data), active: data.active, workspaces: data.workspaces,
     flows: data.flows.filter((row) => row.workspace === data.active),
     jobs: data.jobs.filter((row) => row.workspace === data.active),
     runs: data.runs.filter((row) => row.workspace === data.active && (!item || row.item === item)),
@@ -150,8 +170,8 @@ function demoCheck(task, schedule = false, from = task.retry?.from ?? 0, single 
     { key: 'reports', label: 'Thư mục báo cáo', status: 'pass', detail: 'report/ · Có quyền ghi' },
     { key: 'cli', label: 'Claude Code CLI', status: 'pass', detail: 'Kết nối mô phỏng' },
   ];
-  for (const rule of checksFor(steps, from, single)) {
-    if (rule.key === 'autoFix') checks.push(rule);
+  for (const rule of checksFor(steps, from, single, data.memories.filter((n) => n.workspace === task.workspace), task.item)) {
+    if (rule.key === 'autoFix' || rule.key === 'memory') checks.push(rule);
     else if (rule.key === 'skill' || rule.key === 'agent') {
       const found = (rule.key === 'skill' ? demoSkills : demoAgents).includes(rule.name);
       checks.push(checkResult(rule, found, found ? 'Đã tìm thấy trong dự án mẫu.' : 'Không có trong danh mục mẫu.',
@@ -191,6 +211,8 @@ function advance(run, index = run.steps.length) {
     Object.assign(current, { status: 'failed', result: run.error, preflight: check, end: run.end });
     return;
   }
+  const resolved = resolveMemory(data.memories.filter((n) => n.workspace === run.workspace), step, run.item);
+  if (resolved.entries.length) current.memory = resolved.entries;
   setTimeout(() => {
     if (run.status !== 'running') return;
     Object.assign(current, { status: 'passed', tokens: 12840, result: 'Kết quả mẫu của bước ' + step.name + '.', end: Date.now() });
@@ -370,12 +392,21 @@ function demoBatch({ token, items }) {
 // Capture examples before the interactive demo can change its active checkout or runs.
 const files = artifacts(items[0].key);
 export const tourExample = {
-  ...state(), items, releaseFiles: items.map((r) => releaseFile(r.key)), skills: demoSkills, files,
+  ...state(), items, memories: structuredClone(exampleNotes), releaseFiles: items.map((r) => releaseFile(r.key)), skills: demoSkills, files,
   cases: files.reports.filter((file) => file.group).map(({ path }) => demoTestCases({ item: items[0].key, report: path })),
 };
 
 export async function demoSdlc(action, payload) {
   if (action === 'state') return state(payload);
+  if (['memories','saveMemory','archiveMemory'].includes(action)) {
+    if (payload.workspace !== data.active) throw new Error('Checkout đã thay đổi.');
+    const notes = data.memories.filter((n) => n.workspace === data.active);
+    if (action === 'memories') return structuredClone(notes);
+    const note = changeMemory(notes, data.runs, action, payload, makeId, Date.now());
+    data.memories = [note, ...data.memories.filter((n) => n.id !== note.id)];
+    data.memoryVersion++;
+    return { id: note.id };
+  }
   if (['savePreset', 'pinPreset', 'removePreset'].includes(action)) return editPreset(data, action, payload, makeId);
   if (action === 'select') { data.active = payload; return state(); }
   if (action === 'release') return payload.items.map(releaseFile);

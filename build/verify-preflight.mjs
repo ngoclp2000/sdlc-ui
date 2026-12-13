@@ -28,6 +28,7 @@ if (args.join(' ') === 'auth status') {
   console.log(JSON.stringify({loggedIn:fs.existsSync(config + '/logged-in'), email:'private@example.test'}));
 } else if (args.includes('--print')) {
   const input = fs.readFileSync(0, 'utf8');
+  fs.writeFileSync(config + '/latest', input);
   const target = input.match(/báo cáo thật tại (.+?\\.json)\\./);
   if (target) {
     const fixed = target[1].includes('orbit-fix-');
@@ -166,6 +167,34 @@ if (args.join(' ') === 'auth status') {
   assert.equal((await readFile(calls, 'utf8')).split('prompt').length - 1, 6);
   assert.equal((await ipc('state')).runs[0].item, item);
   console.log('Packaged Release passed. Auto Fix evidence, native CSV, mixed Preflight, explicit batch and duplicate numeric IDs.');
+  // Save a reviewed excerpt from the station, then pin it through the actual editor.
+  await page.locator('.rc tr[data-group=missing]').filter({ hasText: 'QLTruyenThong' }).locator('.icon-button').click();
+  await button('Lưu vào Memory');
+  assert.equal(await page.locator('.pm-form textarea').inputValue(), 'Test successful');
+  await page.locator('.pm-form input').fill('Review rule');
+  await page.locator('.pm-form textarea').fill('Keep {{workItem}} literal');
+  await button('Lưu ghi chú');
+  await page.locator('.pm-form').waitFor({ state: 'hidden' });
+  await button('Memory');
+  await page.locator('.pm-detail').getByText('Review rule').waitFor();
+  await page.locator('.pm-links button').click();
+  await page.locator('.pm-picker > summary').click();
+  await page.locator('.pm-options input').click();
+  await page.locator('.pm-pinned input:checked').waitFor();
+  await button('Lưu luồng');
+  await page.locator('.sdlc-feedback').filter({ hasText: 'Đã lưu luồng' }).waitFor();
+  await page.locator('.factory-controls .primary').click();
+  await dialog.locator('.pf-checks').getByText('Project Memory').waitFor();
+  await dialog.locator('.primary').click();
+  await page.locator('.pm-used').waitFor();
+  await page.locator('.pm-used > summary').click();
+  await page.locator('.pm-references pre').filter({ hasText: 'Keep {{workItem}} literal' }).waitFor();
+  await page.locator('.factory-detail .pm-capture').waitFor();
+  const actual = await readFile(join(config, 'latest'), 'utf8');
+  assert.ok(actual.includes('Keep {{workItem}} literal'));
+  assert.ok(!actual.includes('Test successful'));
+  assert.equal((await ipc('state')).runs[0].steps[0].memory[0].revision, 1);
+  console.log('Packaged Memory passed. Captured a station result, edited, pinned, checked Preflight, CLI input and station snapshot.');
   assert.deepEqual(errors, []);
   console.log('Packaged Preflight passed. Logged out, missing input, recheck, explicit run, one prompt, verified Cockpit history, reports, changed input and edit link.');
 } finally {

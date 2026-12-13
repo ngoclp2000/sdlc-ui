@@ -65,6 +65,7 @@ export default function FactoryLibrary({ presets, flow, index, skills, close, pe
         <label>Phạm vi<select value={draft.shared ? 'shared' : 'project'} onChange={(event) => patch({ shared: event.target.value === 'shared' })}>
           <option value="project">Chỉ checkout này</option><option value="shared">Mọi checkout trên máy</option>
         </select></label>
+        {draft.shared && draft.steps.some((s) => s.memory?.length) && <p>Mẫu dùng chung sẽ bỏ liên kết Project Memory của checkout này.</p>}
         <div className="factory-actions">
           <button type="button" className="button secondary" onClick={() => { setDraft(null); setError(''); }}>Quay lại</button>
           <button type="submit" className="button primary">Lưu mẫu</button>
