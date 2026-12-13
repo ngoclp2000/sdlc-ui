@@ -130,14 +130,26 @@ Mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự
 - **Báo cáo và hành động sau bước** ghi đầu ra theo mẫu trong `report/<lần-chạy>/`, chọn chạy bước tiếp hoặc dừng theo kết quả và đưa ghi chú bàn giao vào prompt của bước kế tiếp. Mục **Biến dùng trong prompt và báo cáo** liệt kê các biến có thể dùng, gồm `{{workItem}}`, `{{specPath}}`, `{{previousResult}}` và `{{result}}`. Orbit tạo `orbit-run.md` để tập hợp kết quả và session của từng bước.
 - **Lịch chạy** lưu bản luồng tại lúc đặt lịch. Hỗ trợ một lần hoặc hằng ngày theo múi giờ lúc tạo lịch. Orbit chạy lịch khi còn mở trong khay. Nếu mở lại sau khi đã đến hạn, Orbit xếp hàng một lần chạy bù. Lần chạy bị ngắt khi thoát hẳn có trạng thái riêng để dễ kiểm tra trước khi chạy lại.
 
-### SDLC Factory
+### SDLC Factory 2.0
 
 Trong **Luồng SDLC → Factory**, chọn checkout và work item. **Thiết kế** cho phép sửa luồng của checkout, nhân bản hoặc **Tạo từ Spec Kit** để bắt đầu bản nháp gồm Đặc tả, Lập kế hoạch, Chia việc, Triển khai, Kiểm thử và Bàn giao. Orbit ưu tiên lệnh `speckit.<tên>` hoặc `speckit-<tên>` có trong danh sách skill. Trạm không có lệnh phù hợp hiển thị **Chỉ prompt**. Kiểm thử và Bàn giao dùng prompt mặc định.
 
-- Thêm trạm mẫu hoặc tùy chỉnh, kéo thả hoặc bấm mũi tên để đổi thứ tự. Mỗi luồng có 1–25 trạm chạy tuần tự. Chọn trạm để sửa prompt, skill, session, đầu ra và điều kiện dừng. Xem lại bước Triển khai trước khi chạy vì Claude có thể sửa mã nguồn trong checkout theo quyền đã cấp.
+- **Sơ đồ** cho phép kéo trạm để thay đổi vị trí, phóng to, thu nhỏ và xếp lại bố cục. Đổi thứ tự bằng mũi tên trong phần cấu hình trạm hoặc kéo thả trên **Xưởng pixel**. Một luồng có 1–25 trạm, chạy từng trạm một.
+- Kéo từ chấm xanh (thành công) hoặc đỏ (lỗi) vào chấm trắng của trạm có số lớn hơn. Hoặc chọn **Khi thành công** và **Khi lỗi**. Chọn dây rồi bấm **Ngắt liên kết** để dừng ở nhánh đó. **Chạy bước sau** theo thứ tự danh sách, còn **Tới** giữ đích đã chọn khi đổi thứ tự nếu vẫn hợp lệ.
+- Dùng **Giả lập nhánh** để xem đường đi khi mọi trạm thành công hoặc một trạm gặp lỗi. Giả lập không gọi Claude hay ghi tệp. Khi chạy thật, lỗi CLI, từ chối quyền hoặc lỗi ghi báo cáo sẽ kích hoạt nhánh lỗi. Nếu nhánh xử lý hoàn tất, lần chạy có lỗi vẫn hiện trong Tổng quan để bạn xem lại. Một testcase thất bại được đề cập trong văn bản phản hồi chưa tự kích hoạt nhánh này.
+- Chọn trạm để sửa prompt, skill, session, đầu ra và điều kiện dừng. Xem lại bước Triển khai trước khi chạy vì Claude có thể sửa mã nguồn trong checkout theo quyền đã cấp.
 - **Lưu luồng** chỉ lưu cấu hình. **Lưu và chạy** lưu bản nháp và xếp hàng cho work item đã chọn. Luồng đã lưu cũng xuất hiện trong **Work items → Điều phối** để đặt lịch.
 - **Theo dõi** hiển thị trạm hiện tại, thời lượng, tiến độ và hàng đợi trong checkout. Chọn trạm khác để đọc kết quả, lỗi, thông tin session và mở báo cáo nếu có. Bấm **Theo trạm đang chạy** để trở về trạm hiện tại. **Dừng** áp dụng cho lần đang xem.
 - Để xem lại cấu hình đúng thời điểm chạy, chọn một lần trong danh sách **Lần chạy** hoặc vào **Work items → Lần chạy → Xem trong Factory**. Lần chạy lại hiển thị rõ trạm dùng lại kết quả và prompt hoặc skill tạm thời đã dùng. Trạng thái trạm phản ánh việc chạy Claude và ghi báo cáo. Xem **Kết quả** để kiểm tra từng testcase.
+
+#### Thư viện agent và bộ skill
+
+Trong **Factory → Thiết kế**, chọn trạm và bấm **Lưu agent**, hoặc bấm **Lưu bộ skill** để giữ toàn bộ dây chuyền. Mẫu mặc định thuộc checkout hiện tại. Chọn **Mọi checkout trên máy** để dùng chung trên máy. Orbit tự bổ sung bảng `factory_presets` vào SQLite từ bản 0.10.0. Mẫu lưu cấu hình và tên tham chiếu, không sao chép tệp cài đặt skill hay agent.
+
+- Mở **Thư viện** để tìm, ghim, chỉnh sửa hoặc xóa mẫu. Dùng **Luồng riêng** để tạo bản nháp một trạm, **Thêm trạm** để nối vào cuối hoặc **Gán trạm** để thay vai trò, tên agent Claude Code, prompt và skill của trạm đang chọn. Các liên kết và cấu hình đầu ra của trạm được gán vẫn giữ nguyên.
+- Vai trò được thêm trước prompt. Nếu nhập tên agent đã cài, Orbit chuyển tên qua `claude --agent`. Gợi ý lấy từ tệp Markdown trực tiếp trong `.claude/agents` của checkout và `agents` của thư mục cấu hình Claude đang chọn. Có thể để trống tên và chỉ dùng vai trò, prompt.
+- **Tạo luồng** từ bộ skill tạo bản sao gồm các trạm, liên kết và bố cục. Thay đổi mẫu không cập nhật các luồng, lịch và lần chạy đã lưu. Mẫu có sẵn **Rà soát trước check-in** minh họa hai nhánh sau trạm Kiểm thử. Thử giả lập lỗi tại trạm 2 để xem trạm Phân tích lỗi.
+- Để chạy hằng ngày, lưu luồng, rồi vào **Work items → Điều phối → Lịch chạy**, chọn luồng và đặt lịch **Hằng ngày**.
 
 Chạy luồng cần Claude Code CLI đã cài và đăng nhập trên máy. Orbit dùng CLI gốc từ PATH hoặc thư mục cài thông dụng. Với checkout WSL mở bằng đường dẫn UNC, Orbit chạy CLI trong distro tương ứng. Các yêu cầu duyệt quyền áp dụng theo cấu hình Claude Code của bạn. Để duyệt trong Orbit, bật **Tương tác Claude Code** cho nguồn đang dùng.
 

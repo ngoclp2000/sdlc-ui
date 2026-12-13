@@ -30,12 +30,6 @@ export function specKitFlow(skills) {
   return { name: 'Spec Kit · SDLC', steps };
 }
 
-export function moveStation(steps, from, to) {
-  const next = steps.slice();
-  next.splice(to, 0, ...next.splice(from, 1));
-  return next;
-}
-
 export const inProgress = (run) => ['queued', 'running'].includes(run?.status);
 
 export function productionLine(run) {
@@ -53,4 +47,43 @@ export function productionLine(run) {
   if (current >= 0) position = current;
   else if (!live && failed >= 0) position = failed;
   return { line, position, completed: line.filter(({ status }) => status === 'passed').length };
+}
+
+export const dailyPresets = [
+  {
+    kind: 'agent', name: 'Reviewer', description: 'Rà soát thay đổi trước khi check-in TFS.',
+    steps: [{ ...defaultStep, name: 'Review code', output: 'review.md',
+      role: 'Bạn là người review code. Chỉ đọc, ưu tiên lỗi có thể tái hiện và dẫn nguồn tệp, dòng nếu có.',
+      prompt: 'Đối chiếu thay đổi của #{{workItem}} với {{specPath}}. Nêu rủi ro hồi quy, testcase còn thiếu và câu hỏi cho tác giả.' }],
+  },
+  {
+    kind: 'agent', name: 'QA Analyst', description: 'Tìm khoảng trống giữa tiêu chí nghiệm thu và testcase.',
+    steps: [{ ...makeStation('test', []), name: 'Đối chiếu testcase', role: 'Bạn là QA phân tích yêu cầu. Không thay đổi source hoặc test data.',
+      prompt: 'Lập bảng đối chiếu từng tiêu chí trong {{specPath}} với {{testcasePath}}. Đề xuất ca biên và ca lỗi chưa được bao phủ.' }],
+  },
+  {
+    kind: 'agent', name: 'Thư ký bàn giao', description: 'Tổng hợp báo cáo và việc cần làm tiếp.',
+    steps: [{ ...makeStation('report', []), role: 'Tóm tắt bằng tiếng Việt, nêu rõ đâu là dữ kiện đã kiểm chứng. Không tự cập nhật TFS.' }],
+  },
+];
+
+dailyPresets.push({
+  kind: 'bundle', name: 'Rà soát trước check-in', description: 'Review → kiểm thử → bàn giao. Chuyển sang phân tích khi trạm kiểm thử gặp lỗi.',
+  steps: [
+    { ...dailyPresets[0].steps[0], position: { x: 0, y: 80 } },
+    { ...makeStation('test', []), onFailure: 'step:3', position: { x: 295, y: 80 } },
+    { ...dailyPresets[2].steps[0], onSuccess: 'stop', position: { x: 590, y: 0 } },
+    { ...defaultStep, name: 'Phân tích lỗi', output: 'failure.md', position: { x: 590, y: 165 },
+      prompt: 'Phân tích lỗi của trạm kiểm thử từ kết quả dưới đây. Nêu cách tái hiện và bước xử lý, không sửa tệp.\n{{previousResult}}' },
+  ],
+});
+
+export function appendAgent(steps, preset) {
+  const [step] = preset.steps;
+  const entry = { ...step, name: preset.name };
+  const used = new Set(steps.map(({ output }) => output?.toLowerCase()));
+  for (let n = 2; entry.output && used.has(entry.output.toLowerCase()); n++) {
+    entry.output = step.output.replace(/(\.[^.]+)$/, '-' + n + '$1');
+  }
+  return [...steps, entry];
 }

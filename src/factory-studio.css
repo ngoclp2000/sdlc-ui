@@ -1,0 +1,59 @@
+.factory-view,.graph-legend,.factory-graph footer,.preset-entry header { display:flex; align-items:center; gap:10px; }
+.factory-view { justify-content:space-between; flex-wrap:wrap; }
+.factory .open-library { color:#d4c9ff; background:#2c263e; border-color:#494063; }
+.factory .graph-stage { height:clamp(335px,42vh,520px); background:#13161e; }
+.graph-stage .react-flow { --xy-background-color:#13161e; --xy-controls-button-background-color:#262b38; --xy-controls-button-color:#cdd4e4; --xy-controls-button-border-color:#424959; }
+.graph-stage .react-flow__attribution { font-size:9px; }
+.graph-stage .react-flow__node { cursor:pointer; }
+.graph-stage .react-flow__node.draggable { cursor:grab; }
+.graph-stage .react-flow__node.dragging { cursor:grabbing; }
+.graph-stage .react-flow__handle { width:14px; height:14px; background:#e9f0ff; border:3px solid #17202e; }
+.graph-stage .react-flow__handle:hover,.graph-stage .react-flow__handle.valid { box-shadow:0 0 0 4px #b4ebfb55; }
+.graph-stage .react-flow__handle.connectingto:not(.valid) { background:#ff756e; }
+.canvas-node { width:216px; background:#212532; border:1px solid #485066; border-radius:12px; color:#edf2fb; box-shadow:0 5px 16px #02030b33; }
+.canvas-node[data-chosen=true] { border-color:var(--hue); box-shadow:0 0 0 3px color-mix(in srgb,var(--hue) 15%,transparent); }
+.canvas-node[data-status=skipped] { opacity:.6; }
+.node-top { display:flex; gap:8px; padding:12px 13px 5px; align-items:center; }
+.node-top span { display:grid; place-items:center; width:30px; height:30px; border-radius:7px; flex:none; background:color-mix(in srgb,var(--hue) 14%,transparent); color:var(--hue); }
+.node-top b { color:var(--hue); font:600 11px var(--mono); }
+.node-top strong,.node-agent { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.node-top strong { font-size:13px; }
+.node-agent { padding:1px 16px 10px; color:#b5bfd2; font:12px/1.35 var(--mono); }
+.node-status { border-top:1px solid #383d4e; color:#b2bbcb; padding:6px 16px; font-size:11px; }
+.canvas-node:is([data-status=passed],[data-status=running]) .node-status { color:var(--accent); }
+.canvas-node:is([data-status=failed],[data-status=interrupted]) .node-status { color:#ff9388; }
+.graph-legend,.factory-graph footer { color:#b1b9ca; font-size:11px; }
+.graph-legend i { width:8px; height:8px; border-radius:50%; background:#a9e789; }
+.graph-legend i:last-child { background:#ff9388; }
+.factory-graph footer { padding:10px 14px; border-top:1px solid var(--sdlc-edge); flex-wrap:wrap; }
+.factory-graph footer strong,.preset-warning { color:#f4c48b; }
+.factory-graph .button { min-height:28px; padding:4px 9px; }
+.factory-warning { overflow-wrap:anywhere; }
+.factory-library { width:min(790px,94vw); max-width:none; max-height:90dvh; background:#1b1e27; }
+.factory-library .factory-bar { position:sticky; top:0; background:#1b1e27; z-index:1; }
+.factory .preset-form,.preset-browse { display:grid; gap:14px; padding:16px; }
+.factory-library p { margin:0; font-size:12px; color:#b8bdca; }
+.preset-form ol { margin:0; padding-left:20px; overflow-wrap:anywhere; font-size:12px; }
+.preset-browse > .factory-actions input { flex:1 1 180px; }
+.preset-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr)); gap:10px; align-items:start; }
+.preset-entry { display:grid; gap:8px; padding:13px; background:#212531; border:1px solid #3b4052; border-radius:10px; overflow-wrap:anywhere; min-width:0; }
+.preset-entry h3 { flex:1; font-size:14px; }
+.preset-entry header > svg,.preset-entry summary,.preset-entry button[aria-pressed=true] { color:var(--accent); }
+.preset-entry[data-kind=bundle] header > svg { color:#b29fff; }
+.preset-entry small { color:#aeb6cc; }
+.preset-entry .preset-warning { color:#ffbe97; }
+.preset-entry .icon-button { width:28px; height:28px; }
+.preset-entry .button { min-height:30px; padding:5px 8px; }
+.preset-entry details > div { padding-top:9px; font-size:12px; }
+.preset-entry details p { white-space:pre-wrap; }
+@media(max-width:600px) {
+  .factory-view .factory-switch { flex-basis:100%; }
+  .factory-view .button { padding-inline:7px; }
+  .factory-graph .factory-bar { flex-wrap:wrap; }
+  .graph-legend { gap:5px; font-size:10px; }
+  .factory .graph-stage { height:300px; }
+}
+@media(prefers-reduced-motion:reduce) { .graph-stage .react-flow__edge.animated path { animation:none; } }
+.factory-graph footer select { max-width:200px; min-height:30px; font-size:11px; }
+.factory-graph footer [role=status] { color:var(--accent); }
+.preset-browse > p { overflow-wrap:anywhere; }

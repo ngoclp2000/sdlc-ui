@@ -1,13 +1,30 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronRight, FileOutput, Play, Plus, Save, Trash2, Workflow } from 'lucide-react';
 import { defaultStep, variables } from '../server/sdlc-model.mjs';
+import { linkTo, resequence } from '../server/factory-routes.mjs';
 import SdlcStepHistory from './SdlcStepHistory.jsx';
 
 const localTime = (time, zone) => time ? new Intl.DateTimeFormat('vi-VN', {
   dateStyle: 'short', timeStyle: 'short', ...(zone && { timeZone: zone }),
 }).format(time) : '—';
 
-export function FlowStep({ step, index, count, skills, patch, move, remove, open, toggle, history, embedded }) {
+export function changeOrder(steps, from, to) {
+  const next = resequence(steps, from, to);
+  if (next.disconnected && !window.confirm('Thay đổi này làm một số liên kết không còn hợp lệ. Ngắt các liên kết đó và đặt thành Dừng?')) return null;
+  return next.steps;
+}
+
+export function FlowStep({ step, index, steps, skills, patch, move, remove, open, toggle, history, embedded }) {
+  const count = steps.length;
+  const targets = steps.map((row, i) => i > index && <option key={i} value={linkTo(i)}>Tới {i + 1} · {row.name}</option>);
+  const routes = <div className="sdlc-form-row flow-routes">
+    <label>Khi thành công<select value={step.onSuccess} onChange={(event) => patch('onSuccess', event.target.value)}>
+      <option value="next">Chạy bước sau</option><option value="stop">Kết thúc luồng</option>{targets}
+    </select></label>
+    <label>Khi lỗi<select value={step.onFailure} onChange={(event) => patch('onFailure', event.target.value)}>
+      <option value="stop">Dừng luồng</option><option value="next">Chạy bước sau</option>{targets}
+    </select></label>
+  </div>;
   return <div className="sdlc-step">
     {!embedded && <div className="sdlc-step-heading">
       <button className="sdlc-step-toggle" type="button" aria-expanded={open} onClick={toggle}>
@@ -22,6 +39,12 @@ export function FlowStep({ step, index, count, skills, patch, move, remove, open
         <label>Skill hoặc lệnh Claude<input list="orbit-sdlc-skills" value={step.skill} maxLength={120} placeholder="Ví dụ review-spec" onChange={(event) => patch('skill', event.target.value)} /></label>
       </div>
       <datalist id="orbit-sdlc-skills">{skills.map((skill) => <option key={skill} value={skill} />)}</datalist>
+      {embedded && routes}
+      <details className="sdlc-hook" open={Boolean(step.role || step.agent) || undefined}>
+        <summary>Agent và vai trò</summary>
+        <label>Agent Claude Code<input list="orbit-sdlc-agents" value={step.agent || ''} maxLength={100} placeholder="Tên agent đã cài, ví dụ reviewer" onChange={(event) => patch('agent', event.target.value)} /></label>
+        <label>Vai trò và chỉ dẫn<textarea rows={3} value={step.role || ''} maxLength={8000} placeholder="Chỉ dẫn được thêm trước prompt của trạm" onChange={(event) => patch('role', event.target.value)} /></label>
+      </details>
       <label>Prompt<textarea rows={4} value={step.prompt} maxLength={30000} onChange={(event) => patch('prompt', event.target.value)} /></label>
       <label>Lịch sử khi vào bước<select value={index === 0 ? 'new' : step.history} disabled={index === 0} onChange={(event) => patch('history', event.target.value)}>
         <option value="new">Mở session mới</option><option value="keep">Giữ session của bước trước</option>
@@ -29,14 +52,7 @@ export function FlowStep({ step, index, count, skills, patch, move, remove, open
       <details className="sdlc-hook"><summary><FileOutput size={14} /> Báo cáo và hành động sau bước</summary>
         <label>Tên tệp đầu ra<input value={step.output} maxLength={120} placeholder="review.md" onChange={(event) => patch('output', event.target.value)} /></label>
         {step.output && <label>Mẫu nội dung<textarea rows={3} value={step.template} onChange={(event) => patch('template', event.target.value)} /></label>}
-        <div className="sdlc-form-row">
-          <label>Khi thành công<select value={step.onSuccess} onChange={(event) => patch('onSuccess', event.target.value)}>
-            <option value="next">Chạy bước sau</option><option value="stop">Kết thúc luồng</option>
-          </select></label>
-          <label>Khi lỗi<select value={step.onFailure} onChange={(event) => patch('onFailure', event.target.value)}>
-            <option value="stop">Dừng luồng</option><option value="next">Chạy bước sau</option>
-          </select></label>
-        </div>
+        {!embedded && routes}
         <label>Việc cần làm tiếp<textarea rows={2} value={step.handoff} placeholder="Ví dụ đối chiếu các testcase còn thiếu" onChange={(event) => patch('handoff', event.target.value)} /></label>
       </details>
       {history && <SdlcStepHistory step={step} {...history} />}
@@ -84,16 +100,18 @@ export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, bu
           <button type="button" className="button secondary" onClick={() => choose('')}><Plus size={14} /> Luồng mới</button>
         </div>
         <div className="sdlc-steps">
-          {flow.steps.map((step, index) => <FlowStep key={step.id || index} step={step} index={index} count={flow.steps.length} skills={skills}
+          {flow.steps.map((step, index) => <FlowStep key={step.id || index} step={step} index={index} steps={flow.steps} skills={skills}
             history={savedSteps.has(step.id) ? { ...history, flowId: flow.id, savedStep: savedSteps.get(step.id), busy } : undefined}
             open={opened === index} toggle={() => setOpened(opened === index ? -1 : index)}
             patch={(key, value) => update(flow.steps.map((row, position) => position === index ? { ...row, [key]: value } : row))}
             move={(direction) => {
-              const next = [...flow.steps];
-              [next[index + direction], next[index]] = [next[index], next[index + direction]];
-              update(next); setOpened(index + direction);
+              const next = changeOrder(flow.steps, index, index + direction);
+              if (next) { update(next); setOpened(index + direction); }
             }}
-            remove={() => { update(flow.steps.filter((_, position) => index !== position)); setOpened(-1); }} />)}
+            remove={() => {
+              const next = changeOrder(flow.steps, index, null);
+              if (next) { update(next); setOpened(-1); }
+            }} />)}
         </div>
         <button type="button" className="button secondary sdlc-add-step" disabled={flow.steps.length >= 25}
           onClick={() => { update([...flow.steps, { ...defaultStep, name: 'Bước ' + (flow.steps.length + 1), output: '' }]); setOpened(flow.steps.length); }}>

@@ -111,7 +111,7 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
       if (error) throw new Error(error);
       return { ok: true };
     }
-    if (['state', 'select', 'items', 'artifacts', 'testReport', 'testTraces', 'skills', 'save', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
+    if (['state', 'select', 'items', 'artifacts', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
       'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop'].includes(action)) {
       return sdlc[action](payload);
     }

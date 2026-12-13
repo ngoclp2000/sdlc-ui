@@ -1,3 +1,5 @@
+import { destination, outcomes } from './factory-routes.mjs';
+
 export const defaultStep = {
   name: 'Chuẩn bị spec', skill: '', prompt: 'Đọc spec của work item {{workItem}} và tóm tắt các tiêu chí nghiệm thu.',
   history: 'new', output: 'spec-review.md', template: '# {{step}} · #{{workItem}}\n\n{{result}}\n',
@@ -71,23 +73,38 @@ export function promoteRetryInput(run, flow, fieldName, expected) {
 
 export function normalizeFlow(flow) {
   if (!Array.isArray(flow?.steps) || !flow.steps.length || flow.steps.length > 25) throw new Error('Luồng cần từ 1 đến 25 bước.');
-  return { name: field(flow.name, 100, true), steps: flow.steps.map((step) => {
+  const files = new Set(['orbit-run.md']);
+  return { name: field(flow.name, 100, true), steps: flow.steps.map((step, index) => {
     const input = stepInput({ prompt: step.prompt, skill: step.skill || '' });
     const output = field(step.output || '', 120);
     if (output && !/^[\p{L}\d_-][\p{L}\d_. -]*\.(md|json|txt|csv)$/iu.test(output)) {
       throw new Error('Đầu ra cần là tên file .md, .json, .txt hoặc .csv, ví dụ review.md.');
     }
+    if (output && files.has(output.toLowerCase())) throw new Error('Tên đầu ra mỗi bước cần khác nhau. orbit-run.md dành cho nhật ký chung.');
+    if (output) files.add(output.toLowerCase());
+    const agent = field(step.agent ?? '', 100);
+    const role = field(step.role ?? '', 8000);
+    if (agent && !/^[a-zA-Z0-9_][a-zA-Z0-9_.:-]*$/.test(agent)) throw new Error('Tên agent Claude Code không hợp lệ.');
+    const routes = {};
+    for (const key of outcomes) {
+      const action = step[key] ?? defaultStep[key];
+      if (typeof action !== 'string') throw new Error('Liên kết trạm không hợp lệ.');
+      destination(action, index, flow.steps.length);
+      routes[key] = action;
+    }
+    const { x, y } = step.position || {};
+    const positioned = [x, y].every((n) => Number.isFinite(n) && Math.abs(n) <= 100000);
     return {
+      ...routes, ...(agent && { agent }), ...(role && { role }),
+      ...(positioned && { position: { x: Math.round(x), y: Math.round(y) } }),
       name: field(step.name, 100, true), ...input, output,
       template: field(step.template || '', 12000), handoff: field(step.handoff || '', 8000),
       history: step.history === 'keep' ? 'keep' : 'new',
-      onSuccess: step.onSuccess === 'stop' ? 'stop' : 'next',
-      onFailure: step.onFailure === 'next' ? 'next' : 'stop',
     };
   }) };
 }
 
-export const runLabels = { queued: 'Đang xếp hàng', running: 'Đang chạy', passed: 'Hoàn tất', failed: 'Có lỗi', stopped: 'Đã dừng', interrupted: 'Bị gián đoạn' };
+export const runLabels = { skipped: 'Không chạy', queued: 'Đang xếp hàng', running: 'Đang chạy', passed: 'Hoàn tất', failed: 'Có lỗi', stopped: 'Đã dừng', interrupted: 'Bị gián đoạn' };
 
 export function workItemParts(key) {
   const [module, release, id] = key.split('/');

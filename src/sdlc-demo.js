@@ -1,3 +1,5 @@
+import { editPreset, visiblePresets } from '../server/factory-presets.mjs';
+import { routeAfter } from '../server/factory-routes.mjs';
 import { checkoutOverview, defaultStep, normalizeFlow, promoteRetryInput, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
 import { readPlaywrightCases } from '../server/sdlc-test-results.mjs';
 import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from '../server/sdlc-history.mjs';
@@ -44,6 +46,7 @@ const now = Date.now();
 const testedPrompt = 'Đối chiếu lại {{testcasePath}} theo tiêu chí AC-02 và giữ bản nháp khi mất quyền.';
 const savedReview = { ...initial, steps: initial.steps.map((step, index) => index === 1 ? { ...step, prompt: testedPrompt } : step) };
 let data = {
+  presets: [],
   active: 'demo', workspaces: [
     { id: 'demo', name: 'MISA.TaskGov.AI', root: 'D:\\SourceCode\\MISA.TaskGov.AI', ...readers },
     { id: 'demo-release', name: 'MISA.TaskGov.AI.Release', root: 'D:\\SourceCode\\MISA.TaskGov.AI.Release', ...readers },
@@ -95,7 +98,7 @@ let data = {
 const checkoutItems = () => data.active === 'demo-release' ? [items[3], items[0], items[2]] : items;
 
 function state(item) {
-  return structuredClone({ active: data.active, workspaces: data.workspaces,
+  return structuredClone({ presets: visiblePresets(data), active: data.active, workspaces: data.workspaces,
     flows: data.flows.filter((row) => row.workspace === data.active),
     jobs: data.jobs.filter((row) => row.workspace === data.active),
     runs: data.runs.filter((row) => row.workspace === data.active && (!item || row.item === item)),
@@ -114,7 +117,9 @@ function simulate(record, previous = [], retry) {
     setTimeout(() => {
       if (run.status !== 'running') return;
       Object.assign(current, { status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.', end: Date.now() });
-      if (run.steps.length < run.flow.steps.length && step.onSuccess !== 'stop') return advance();
+      const { target, skipped } = routeAfter(run.flow.steps, run.steps.length - 1, current.status);
+      run.steps.push(...skipped);
+      if (target !== null) return advance();
       run.end = Date.now();
       run.status = 'passed';
     }, 2100);
@@ -158,6 +163,7 @@ function demoTestCases({ item, report }) {
 
 export async function demoSdlc(action, payload) {
   if (action === 'state') return state(payload);
+  if (['savePreset', 'pinPreset', 'removePreset'].includes(action)) return editPreset(data, action, payload, makeId);
   if (action === 'select') { data.active = payload; return state(); }
   if (action === 'items') return checkoutItems();
   if (action === 'artifacts') return artifacts(payload);
@@ -166,6 +172,7 @@ export async function demoSdlc(action, payload) {
     const entry = demoTestCases(payload).find(({ id }) => id === payload.caseId);
     return entry?.traces.map(({ attempt }, index) => ({ index, attempt, name: 'trace.zip' })) || [];
   }
+  if (action === 'agents') return ['code-reviewer', 'qa-analyst'];
   if (action === 'skills') return demoSkills;
   if (action === 'retryOptions') {
     const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload);
@@ -212,7 +219,7 @@ export async function demoSdlc(action, payload) {
     const from = payload.mode === 'step' ? index : 0;
     const override = retryOverride(flow.steps[index], index, payload.edit);
     return simulate({ id: crypto.randomUUID(), workspace, item, flow },
-      original.steps.slice(0, from).map((step) => ({ ...step, reused: true })),
+      original.steps.slice(0, from).map((step) => step.status === 'skipped' ? step : { ...step, reused: true }),
       { of: issue.id, mode: payload.mode, from, ...(override && { override }) });
   }
   if (action === 'run' || action === 'schedule') {

@@ -489,6 +489,102 @@ test('rolls back a failed import and retries from the repaired JSON on the next 
   await writeFile(json, JSON.stringify(fixed));
   const database = await openSdlcDatabase(profile);
   try {
-    assert.deepEqual(database.state, { ...fixed, flows: [], jobs: [], runs: [] });
+    assert.deepEqual(database.state, { ...fixed, flows: [], jobs: [], runs: [], presets: [] });
   } finally { database.close(); }
+});
+
+test('Factory follows links, passes the role and agent and forks from the last executed station across a skipped step', async (t) => {
+  const { root, openService } = await fixture(t);
+  const calls = [];
+  const service = await openService({ runner: async (input) => {
+    calls.push(input);
+    if (calls.length === 2) throw new Error('simulated runner error');
+    return { text: 'output-' + calls.length, sessionId: input.sessionId };
+  } });
+  await service.configure(root);
+  const flow = await service.save({ name: 'Branches', steps: [
+    { ...defaultStep, name: 'Review', agent: 'reviewer', role: 'Check {{workItem}}', onSuccess: 'step:2', position: { x: 12, y: -43 } },
+    { ...defaultStep, name: 'Skip', output: '' },
+    { ...defaultStep, name: 'Test', prompt: '{{previousResult}}', history: 'keep', output: '', onFailure: 'step:4', onSuccess: 'stop' },
+    { ...defaultStep, name: 'Skip again', output: '' },
+    { ...defaultStep, name: 'Triage', prompt: '{{previousResult}}', output: 'triage.md' },
+  ] });
+  assert.deepEqual(flow.steps[0].position, { x: 12, y: -43 });
+  await service.run({ flowId: flow.id, item: key });
+  const run = await finished(service);
+  assert.equal(run.status, 'failed');
+  assert.deepEqual(run.steps.map((step) => step.status), ['passed', 'skipped', 'failed', 'skipped', 'passed']);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].agent, 'reviewer');
+  assert.match(calls[0].prompt, /^Check 1301382\n\n/);
+  assert.equal(calls[1].resume, true);
+  assert.match(calls[1].prompt, /^output-1/);
+  assert.match(calls[2].prompt, /^simulated runner error/);
+  const summary = await readFile(path.join(root, run.reportPath, 'orbit-run.md'), 'utf8');
+  assert.match(summary, /Không chạy theo nhánh/);
+  assert.doesNotMatch(summary, /undefined/);
+  await service.retry({ runId: run.id, mode: 'step' });
+  const retry = await finished(service);
+  assert.equal(retry.status, 'passed');
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].forkFrom, calls[0].sessionId);
+  assert.match(calls[3].prompt, /^output-1/);
+  assert.equal(retry.steps[1].status, 'skipped');
+  assert.ok(!retry.steps[1].reused);
+  for (const onSuccess of ['step:0', 'step:9', 'step:-2', 'step:x']) {
+    await assert.rejects(service.save({ name: 'Broken', steps: [{ ...defaultStep, onSuccess }] }), /phía sau/);
+  }
+});
+
+test('SQLite v1 upgrade preserves flows and presets stay scoped, portable and independent', async (t) => {
+  const { root, profile, temporary, openService } = await fixture(t);
+  const { DatabaseSync } = await import('node:sqlite');
+  let service = await openService();
+  const { active } = await service.configure(root);
+  const original = await service.save({ name: 'Before', steps: [defaultStep] });
+  await service.close();
+  const db = new DatabaseSync(path.join(profile, 'sdlc.sqlite'));
+  try { db.exec('DROP TABLE factory_presets; PRAGMA user_version = 1'); }
+  finally { db.close(); }
+  service = await openService();
+  assert.deepEqual(service.state().flows, [original]);
+  const agent = { name: 'Reviewer', kind: 'agent', steps: [{ ...defaultStep, onFailure: 'step:5', role: 'Reviewer' }] };
+  const privateId = await service.savePreset(agent);
+  const bundleId = await service.savePreset({ name: 'Shared', shared: true, kind: 'bundle', steps: original.steps });
+  await service.pinPreset({ id: privateId });
+  await service.close();
+  service = await openService();
+  const [bundle, preset] = service.state().presets;
+  assert.equal(bundle.id, bundleId);
+  assert.equal(bundle.steps[0].id, undefined);
+  assert.equal(preset.pinned, true);
+  assert.equal(preset.steps[0].onFailure, 'stop');
+  assert.equal(preset.steps[0].role, 'Reviewer');
+  const other = path.join(temporary, 'other');
+  await mkdir(path.join(other, '.specify/specs'), { recursive: true });
+  await service.configure(other);
+  assert.deepEqual(service.state().presets, [bundle]);
+  await assert.rejects(service.removePreset({ id: privateId }), /không còn/);
+  await assert.rejects(service.savePreset({ ...agent, id: privateId }), /không còn/);
+  const copy = await service.save(bundle);
+  await service.removePreset({ id: bundleId });
+  assert.deepEqual(service.state().flows, [copy]);
+  await service.select(active);
+  assert.deepEqual(service.state().presets, [preset]);
+  await service.savePreset({ ...agent, id: privateId, name: 'Updated' });
+  assert.equal(service.state().presets[0].name, 'Updated');
+  assert.deepEqual(service.state().flows, [original]);
+});
+
+test('agent suggestions read project and personal Claude agent names without returning their prompts', async (t) => {
+  const { root, temporary, openService } = await fixture(t);
+  const config = path.join(temporary, 'config');
+  for (const folder of [config, path.join(root, '.claude')]) {
+    await mkdir(path.join(folder, 'agents'), { recursive: true });
+    await writeFile(path.join(folder, 'agents', 'review.md'), '---\r\nname: "test-reviewer"\r\n---\r\nPrivate prompt');
+  }
+  await writeFile(path.join(config, 'agents', 'qa.md'), '---\nname: qa-helper\n---\nTest');
+  const service = await openService({ config: () => config });
+  await service.configure(root);
+  assert.deepEqual(await service.agents(), ['qa-helper', 'test-reviewer']);
 });

@@ -176,7 +176,7 @@ export default function SdlcRunHistory({ runs, focusedRun, report, stop, flows, 
           {run.error && <pre>{run.error}</pre>}
           {run.steps.map((step, number) => <div key={number} className="sdlc-run-step">
             <div><strong>{number + 1}. {step.name}</strong><Status entry={step} /></div>
-            <small>{step.skill ? '/' + step.skill + ' · ' : ''}{step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}{step.sessionId && ' · ' + step.sessionId}</small>
+            {step.status !== 'skipped' && <small>{step.skill ? '/' + step.skill + ' · ' : ''}{step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}{step.sessionId && ' · ' + step.sessionId}</small>}
             {step.result && <details open={run.id === focusedRun && step.status === 'failed'}><summary>Kết quả của bước</summary><pre>{step.result}</pre></details>}
             {step.nextAction && <p>Việc tiếp theo · {step.nextAction}</p>}
             {step.reportFile && <ReportButton path={step.reportFile} report={report}>Xem báo cáo</ReportButton>}

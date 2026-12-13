@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeFlow } from '../server/sdlc-model.mjs';
-import { makeStation, moveStation, productionLine, specKitFlow } from './factory-model.js';
+import { previewRoute, resequence, unreachable } from '../server/factory-routes.mjs';
+import { appendAgent, dailyPresets, makeStation, productionLine, specKitFlow } from './factory-model.js';
 
 test('Spec Kit uses only available checkout commands and generates distinct report files', () => {
   const flow = specKitFlow(['speckit.plan', 'speckit-tasks', 'other']);
@@ -17,9 +18,9 @@ test('Spec Kit uses only available checkout commands and generates distinct repo
 
 test('reordering keeps the original snapshot and stable step IDs', () => {
   const steps = specKitFlow([]).steps.map((step, id) => ({ ...step, id }));
-  const moved = moveStation(steps, 0, 4);
+  const moved = resequence(steps, 0, 4).steps;
   assert.deepEqual(moved.map(({ id }) => id), [1, 2, 3, 4, 0, 5]);
-  assert.deepEqual(moveStation(moved, 4, 0), steps);
+  assert.deepEqual(resequence(moved, 4, 0).steps, steps);
   assert.equal(steps[0].id, 0);
 });
 
@@ -46,4 +47,23 @@ test('Factory follows the active retry station and its temporary prompt, disting
   run.status = 'stopped';
   run.steps = [];
   assert.equal(productionLine(run).position, 0);
+});
+
+test('daily templates are runnable and explicit links track their destination through edits', () => {
+  for (const preset of dailyPresets) normalizeFlow(preset);
+  const steps = dailyPresets.find(({ kind }) => kind === 'bundle').steps;
+  assert.deepEqual(previewRoute(steps, -1).map(({ index }) => index), [0, 1, 2]);
+  assert.deepEqual(previewRoute(steps, 1).map(({ index }) => index), [0, 1, 3]);
+  assert.deepEqual(unreachable(steps), []);
+  const changed = resequence(steps, 2, null);
+  assert.equal(changed.steps[1].onFailure, 'step:2');
+  assert.equal(changed.disconnected, false);
+  assert.equal(steps[1].onFailure, 'step:3');
+  const removed = resequence(steps, 3, 0);
+  assert.equal(removed.disconnected, true);
+  assert.equal(removed.steps[2].onFailure, 'stop');
+  assert.deepEqual(unreachable([{ ...steps[0], onSuccess: 'stop' }, steps[2]]), [2]);
+  const newSteps = appendAgent(steps, dailyPresets[0]);
+  assert.equal(newSteps.at(-1).output, 'review-2.md');
+  assert.equal(steps.length, 4);
 });

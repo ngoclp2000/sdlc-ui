@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, ArrowUpRight, Boxes, Clock3, Copy, Factory, FileText, Hammer, Play, Plus, Save, Square, Timer, Workflow } from 'lucide-react';
+import { Activity, ArrowUpRight, BookMarked, Bot, Boxes, Clock3, Copy, Factory, FileText, Hammer, Layers, Network, Play, Plus, Save, Square, Timer, Workflow } from 'lucide-react';
 import { runLabels, variables, workItemParts } from '../server/sdlc-model.mjs';
-import { FlowStep } from './SdlcFlow.jsx';
+import { changeOrder, FlowStep } from './SdlcFlow.jsx';
 import FactoryLine from './FactoryLine.jsx';
-import { inProgress, makeStation, moveStation, productionLine, specKitFlow, stations } from './factory-model.js';
+import FactoryCanvas from './FactoryCanvas.jsx';
+import FactoryLibrary from './FactoryLibrary.jsx';
+import { appendAgent, inProgress, makeStation, productionLine, specKitFlow, stations } from './factory-model.js';
 
 const stamp = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'medium' });
 const slash = (step) => step.skill ? '/' + step.skill.replace(/^\//, '') : 'Chỉ prompt';
@@ -21,16 +23,27 @@ function Duration({ start, end, live }) {
   return <span className="factory-duration"><Timer size={14} />{Math.floor(seconds / 60)}p {seconds % 60}s</span>;
 }
 
-function Monitor({ run, item, busy, stop, report, history }) {
+function ViewSwitch({ graph, toggle }) {
+  return <div className="factory-switch">
+    <button type="button" aria-pressed={graph} onClick={() => toggle(true)}><Network size={14} /> Sơ đồ</button>
+    <button type="button" aria-pressed={!graph} onClick={() => toggle(false)}><Factory size={14} /> Xưởng pixel</button>
+  </div>;
+}
+
+function Monitor({ run, item, busy, stop, report, history, library }) {
+  const [graph, toggle] = useState(false);
   const [pinned, pin] = useState(null);
   const { line, position, completed } = productionLine(run);
   const index = pinned ?? position;
   const { step, record, status, label } = line[index];
   const active = run.status === 'running';
   return <>
+    <div className="factory-view"><ViewSwitch graph={graph} toggle={toggle} />{library}</div>
+    {graph ? <FactoryCanvas line={line} selected={index} title={run.flow.name} select={(i) => pin(i === position ? null : i)} /> :
     <FactoryLine line={line} selected={index} select={(i) => pin(i === position ? null : i)} active={active}
       position={position} item={item} title={run.flow.name}
-      follow={active && pinned != null ? () => pin(null) : null} />
+      follow={active && pinned != null ? () => pin(null) : null} />}
+    {graph && active && pinned != null && <button type="button" className="factory-follow" onClick={() => pin(null)}>Theo trạm đang chạy</button>}
     <div className="factory-columns">
       <section className="panel factory-detail" aria-label="Chi tiết trạm">
         <div className="factory-bar">
@@ -43,6 +56,8 @@ function Monitor({ run, item, busy, stop, report, history }) {
             <span>{!index || (record?.history || step.history) !== 'keep' ? 'Session mới' : 'Giữ lịch sử'}</span>
             {step.output && <span><FileText size={13} />{step.output}</span>}
           </div>
+          {step.agent && <p>Agent · {step.agent}</p>}
+          {step.role && <details><summary>Vai trò và chỉ dẫn</summary><pre>{step.role}</pre></details>}
           {record?.result ? <>
             <pre>{record.result}</pre>
             <details><summary>Prompt của trạm</summary><pre>{step.prompt}</pre></details>
@@ -71,29 +86,42 @@ function Monitor({ run, item, busy, stop, report, history }) {
   </>;
 }
 
-function Designer({ flow, setFlow, skills, changeFlow, dirty, saved, history, busy }) {
-  const [selected, select] = useState(0);
+function Designer({ flow, setFlow, skills, changeFlow, dirty, saved, history, busy, selected, select, library, openLibrary }) {
+  const [graph, toggle] = useState(true);
   const { steps } = flow;
   const index = Math.min(selected, steps.length - 1);
   const step = steps[index];
   const savedStep = saved?.steps.find((row) => row.id && row.id === step.id);
   const update = (steps, next) => { setFlow({ ...flow, steps }); select(next); };
-  const move = (from, to) => update(moveStation(steps, from, to), to);
+  const move = (from, to) => {
+    const next = changeOrder(steps, from, to);
+    if (next) update(next, to ?? Math.max(0, from - 1));
+  };
   const patch = (key, value) => update(steps.map((row, i) => i === index ? { ...row, [key]: value } : row), index);
-  const earlyStop = steps.findIndex((row, i) => row.onSuccess === 'stop' && i < steps.length - 1);
+  const line = steps.map((step) => ({ step, label: slash(step) }));
+  const missing = [...new Set(steps.map((row) => row.skill).filter((skill) => skill && !skills.includes(skill.replace(/^\//, ''))))];
   const create = (draft) => { if (changeFlow(draft)) select(0); };
   return <>
-    <FactoryLine line={steps.map((step) => ({ step, label: slash(step) }))} selected={index} select={select}
-      move={busy ? null : move} title={flow.name || 'Chưa đặt tên'} />
+    <div className="factory-view">
+      <ViewSwitch graph={graph} toggle={toggle} />
+      <div className="factory-actions">
+        <button type="button" className="button secondary" disabled={busy} onClick={() => openLibrary('agent')}><Bot size={15} /> Lưu agent</button>
+        <button type="button" className="button secondary" disabled={busy} onClick={() => openLibrary('bundle')}><Layers size={15} /> Lưu bộ skill</button>
+        {library}
+      </div>
+    </div>
+    {!!missing.length && <p className="factory-warning">Chưa thấy trong danh sách skill của checkout · {missing.join(', ')}</p>}
+    {graph ? <FactoryCanvas {...{ line, select, update, busy }} selected={index} title={flow.name || 'Chưa đặt tên'} /> :
+      <FactoryLine line={line} selected={index} select={select} move={busy ? null : move} title={flow.name || 'Chưa đặt tên'} />}
     <div className="factory-columns">
       <section className="panel factory-detail" aria-label="Thiết kế trạm">
         <div className="factory-bar"><span className="factory-index">{ordinal(index)}</span><h2>{step.name || 'Chưa đặt tên'}</h2>
           <small>{dirty ? 'Chưa lưu' : 'Đã lưu'}</small></div>
         <fieldset disabled={busy}>
-          <FlowStep key={step.id || index} embedded open step={step} skills={skills} count={steps.length} index={index} patch={patch}
+          <FlowStep key={step.id || index} embedded open step={step} skills={skills} steps={steps} index={index} patch={patch}
             history={savedStep && { ...history, flowId: flow.id, savedStep, busy }}
             move={(direction) => move(index, index + direction)}
-            remove={() => update(steps.filter((_, i) => i !== index), Math.max(0, index - 1))} />
+            remove={() => move(index, null)} />
           <details className="sdlc-variables"><summary>Biến dùng trong prompt và báo cáo</summary>
             <div>{variables.map((key) => <code key={key}>{'{{' + key + '}}'}</code>)}</div>
           </details>
@@ -113,8 +141,6 @@ function Designer({ flow, setFlow, skills, changeFlow, dirty, saved, history, bu
             <button type="button" key={type} disabled={steps.length >= 25} onClick={() =>
               update([...steps, makeStation(type, skills, steps)], steps.length)}><Plus size={13} /> {name}</button>)}</div>
           <p>Trạm dùng prompt nếu chưa tìm thấy skill Spec Kit tương ứng. Bạn có thể tự nhập skill của dự án.</p>
-          {earlyStop >= 0 && <button type="button" className="factory-warning" onClick={() => select(earlyStop)}>
-            Trạm {earlyStop + 1} đang kết thúc luồng khi thành công. Xem hành động sau bước.</button>}
         </fieldset>
       </section>
     </div>
@@ -122,7 +148,12 @@ function Designer({ flow, setFlow, skills, changeFlow, dirty, saved, history, bu
 }
 
 export default function SdlcFactory({ items, item, changeItem, runs, queue, flow, setFlow, flows, skills,
-  busy, demo, history, openRun, report, save, run, stop, dirty, hasDraft, initialRun, canRun }) {
+  busy, demo, history, openRun, report, save, run, stop, dirty, hasDraft, initialRun, canRun, presets, persist }) {
+  const [selected, select] = useState(0);
+  const [modal, openLibrary] = useState(null);
+  const index = Math.min(selected, flow.steps.length - 1);
+  const library = <button type="button" className="button secondary open-library" disabled={busy}
+    onClick={() => { design(); openLibrary('browse'); }}><BookMarked size={15} /> Thư viện</button>;
   const [mode, setMode] = useState(null);
   const [picked, pick] = useState(initialRun);
   const current = runs.find((row) => row.id === picked) || runs.find((row) => row.status === 'running') || runs[0];
@@ -130,13 +161,29 @@ export default function SdlcFactory({ items, item, changeItem, runs, queue, flow
   const saved = flows.find((row) => row.id === flow.id);
   const changeFlow = (draft) => {
     if (dirty && hasDraft && !window.confirm('Bỏ thay đổi chưa lưu trong luồng này?')) return false;
+    select(0);
     setFlow(draft);
     return true;
   };
+  function apply(row, command) {
+    if (command === 'solo') {
+      if (!changeFlow({ name: row.name, steps: appendAgent([], row) })) return;
+    } else if (command === 'new') {
+      if (!changeFlow({ name: row.name, steps: structuredClone(row.steps) })) return;
+    } else if (command === 'append') {
+      select(flow.steps.length);
+      setFlow({ ...flow, steps: appendAgent(flow.steps, row) });
+    } else {
+      const { agent = '', role = '', skill, prompt } = row.steps[0];
+      setFlow({ ...flow, steps: flow.steps.map((step, i) => i === index ? { ...step, agent, role, skill, prompt } : step) });
+    }
+    openLibrary(null);
+    setMode('design');
+  }
   function design() {
     if (designing) return;
     const linked = flows.find((row) => row.id === current?.flow.id);
-    if (linked && !dirty) setFlow(linked);
+    if (linked && !dirty) { setFlow(linked); select(0); }
     setMode('design');
   }
   function selectItem(key) {
@@ -146,6 +193,7 @@ export default function SdlcFactory({ items, item, changeItem, runs, queue, flow
     changeItem(key);
   }
   return <div className="factory">
+    {modal && <FactoryLibrary {...{ presets, flow, index, skills, persist, apply, demo }} initial={modal} close={() => openLibrary(null)} />}
     {!items.length && <p className="sdlc-muted">Chưa có work item trong checkout. Bạn có thể thiết kế và lưu luồng trước.</p>}
     <div className="factory-controls">
       <div className="factory-switch">
@@ -178,8 +226,8 @@ export default function SdlcFactory({ items, item, changeItem, runs, queue, flow
         }}><Plus size={14} /> Tạo từ Spec Kit</button>
       </>}
     </div>
-    {designing ? <Designer key={flow.id || 'new'} {...{ flow, setFlow, skills, changeFlow, dirty, saved, history, busy }} /> :
-      <Monitor key={current.id} {...{ run: current, item, busy, stop, report, history: openRun }} />}
+    {designing ? <Designer key={flow.id || 'new'} {...{ flow, setFlow, skills, changeFlow, dirty, saved, history, busy, selected, select, library, openLibrary }} /> :
+      <Monitor key={current.id} {...{ run: current, item, busy, stop, report, library, history: openRun }} />}
     {!!queue.length && <div className="factory-queue"><Clock3 size={15} /> Trong xưởng
       {queue.map((row) => <button type="button" key={row.id} disabled={busy} aria-pressed={!designing && current.id === row.id}
         onClick={() => { selectItem(row.item); pick(row.id); setMode('monitor'); }}>

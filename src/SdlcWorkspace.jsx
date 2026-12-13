@@ -12,6 +12,7 @@ import SdlcTestComparison from './SdlcTestComparison.jsx';
 import { demoSdlc } from './sdlc-demo.js';
 import './sdlc.css';
 import './factory.css';
+import './factory-studio.css';
 
 const demo = !window.orbitSdlc;
 const api = window.orbitSdlc || demoSdlc;
@@ -121,6 +122,7 @@ export default function SdlcWorkspace() {
   const [compareItem, setCompareItem] = useState('');
   const [rightTab, setRightTab] = useState('flow');
   const [flow, setFlow] = useState(null);
+  const [agents, setAgents] = useState([]);
   const [skills, setSkills] = useState(null);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
@@ -168,6 +170,7 @@ export default function SdlcWorkspace() {
       setChosen((previous) => view.current.focus?.item === previous || rows.some(({ key }) => key === previous) ? previous :
         (factory && rows.find(({ key }) => key === firstActive)?.key) || rows[0]?.key || '');
     }).catch((failure) => { if (current) setError(failure.message); });
+    void call('agents').then((rows) => { if (current) setAgents(rows); }).catch(() => { if (current) setAgents([]); });
     void call('skills').then((rows) => { if (current) setSkills(rows); }).catch(() => { if (current) setSkills([]); });
     return () => { current = false; };
   }, [state.active, screen, refresh]);
@@ -211,6 +214,7 @@ export default function SdlcWorkspace() {
       if (next.active !== state.active || action === 'configure') {
         setItems(null);
         setFlow(null);
+        setAgents([]);
         setSkills(null);
         setRefresh((value) => value + 1);
       }
@@ -303,9 +307,10 @@ export default function SdlcWorkspace() {
   };
 
   return <div className="sdlc" aria-label="Luồng SDLC">
+    <datalist id="orbit-sdlc-agents">{agents.map((agent) => <option key={agent} value={agent} />)}</datalist>
     <header className="sdlc-header">
       <div><div className="sdlc-context"><Layers3 size={14} /> {screen !== 'overview' && entry ? entry.name : 'Workspace'} <ChevronRight size={13} /> Luồng SDLC</div>
-        <h1>{factory ? 'SDLC Factory' : 'Luồng SDLC'}</h1><p>{factory ? 'Thiết kế dây chuyền cho dự án và theo dõi từng work item qua các trạm.' :
+        <h1>{factory ? 'SDLC Factory 2.0' : 'Luồng SDLC'}</h1><p>{factory ? 'Thiết kế dây chuyền cho dự án và theo dõi từng work item qua các trạm.' :
           'Tra cứu tài liệu, kiểm thử và lần chạy Claude Code theo work item.'}</p></div>
       <div className="sdlc-header-controls">
         {demo && <span className="sdlc-demo">Dữ liệu mẫu</span>}
@@ -338,6 +343,10 @@ export default function SdlcWorkspace() {
     </> : <section className="panel sdlc-start"><FolderOpen size={28} /><h2>{ready ? 'Chọn thư mục checkout' : 'Đang mở hồ sơ SDLC…'}</h2>
       {ready && <p>Chọn thư mục gốc chứa .specify để đọc spec, testcase và báo cáo đang có trên máy.</p>}</section>}
     {entry && factory && (items && skills ? <SdlcFactory key={state.active} items={items} item={item}
+      presets={state.presets || []} persist={async (action, payload) => {
+        await call(action, payload);
+        await refreshState();
+      }}
       initialRun={focus?.type === 'run' ? focus.id : ''}
       canRun={Boolean(availableItem)} hasDraft={Boolean(flow)} changeItem={changeItem} runs={runList} queue={queue} flow={effectiveFlow} flows={state.flows}
       {...{ setFlow, skills, busy, demo, history, save, run, stop, dirty }}

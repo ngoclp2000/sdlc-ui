@@ -1,6 +1,8 @@
+import { editPreset, visiblePresets } from './factory-presets.mjs';
+import { routeAfter } from './factory-routes.mjs';
 import { constants } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFile, writeFile } from 'node:fs/promises';
+import { copyFile, open, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { catalog } from './catalog.mjs';
 import { checkedPath, createRunFolder, getWorkItem, listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from './sdlc-workspace.mjs';
@@ -11,6 +13,25 @@ import { openSdlcDatabase } from './sdlc-database.mjs';
 import { testReport, testTraceFile, testTraces } from './sdlc-playwright.mjs';
 
 const workspaceId = (item) => createHash('sha256').update(JSON.stringify([item.root, item.specs, item.testData])).digest('hex').slice(0, 16);
+
+async function agentNames(root) {
+  if (!root) return [];
+  const dir = path.join(root, 'agents');
+  const files = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  const names = [];
+  for (const file of files) {
+    if (!file.isFile() || !file.name.endsWith('.md')) continue;
+    const handle = await open(path.join(dir, file.name), 'r').catch(() => null);
+    if (!handle) continue;
+    try {
+      const { buffer, bytesRead } = await handle.read(Buffer.alloc(4096));
+      const head = /^\uFEFF?---\s*\r?\n([\s\S]*?)\r?\n---/.exec(buffer.toString('utf8', 0, bytesRead))?.[1];
+      const name = head?.match(/^name:[ \t]*['"]?([\w.:-]+)['"]?\s*$/m)?.[1] || file.name.slice(0, -3);
+      if (/^[\w][\w.:-]{0,99}$/.test(name)) names.push(name);
+    } finally { await handle.close(); }
+  }
+  return names;
+}
 
 export async function createSdlcService(profile, { config = () => '', runner = runClaude, clock = Date.now } = {}) {
   const database = await openSdlcDatabase(profile);
@@ -46,6 +67,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     return list.skills.map(({ name }) => name);
   }
   const state = (item) => ({
+    presets: visiblePresets(data),
     active: data.active, workspaces: Object.entries(data.workspaces).map(([id, entry]) => ({ id, ...entry })),
     flows: data.flows.filter((entry) => entry.workspace === data.active),
     jobs: data.jobs.filter((entry) => entry.workspace === data.active),
@@ -59,7 +81,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     const id = randomUUID();
     next.runs.unshift({ id, workspace: task.workspace, item: task.item, flow: task.flow, configDir: task.configDir,
       source, status: 'queued', createdAt: clock(),
-      ...(retry && { retry }), steps: retry ? task.steps.slice(0, retry.from).map((step) => ({ ...step, reused: true })) : [] });
+      ...(retry && { retry }), steps: retry ? task.steps.slice(0, retry.from).map((step) => step.status === 'skipped' ? step : { ...step, reused: true }) : [] });
     const done = next.runs.filter((run) => !['running', 'queued'].includes(run.status));
     if (done.length > 40) {
       const older = new Set(done.slice(40).map(({ id }) => id));
@@ -80,7 +102,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
 
   async function execute(run, signal) {
     const from = run.retry?.from ?? 0;
-    const previous = run.steps[from - 1];
+    const previous = run.steps.findLast((step) => step.status !== 'skipped');
     let previousResult = previous?.result || '';
     let nextAction = previous?.nextAction || '';
     let sessionId = previous?.sessionId || '';
@@ -103,7 +125,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       testDataPath: item.dataPath, reportDir: runPath,
     };
 
-    for (let index = from; index < run.flow.steps.length; index++) {
+    for (let index = from; index < run.flow.steps.length;) {
       signal.throwIfAborted();
       const step = stepForRun(run, index);
       const keep = step.history === 'keep' && Boolean(sessionId);
@@ -111,7 +133,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       const resume = keep && !forkFrom;
       if (!resume) sessionId = randomUUID();
       const context = { ...values, step: step.name, previousResult, nextAction };
-      const prompt = expand(step.prompt, context) + '\n\n' +
+      const prompt = (step.role ? expand(step.role, context) + '\n\n' : '') + expand(step.prompt, context) + '\n\n' +
         'Work item #' + item.id + ' (' + [item.module, item.release].filter(Boolean).join(' / ') + ').\n' +
         'Spec: ' + values.specPath + '\nTestcase: ' + values.testcasePath + '\nTest data: ' + values.testDataPath +
         '\nThư mục báo cáo của lần chạy: ' + runPath + (nextAction ? '\nViệc cần làm tiếp: ' + nextAction : '');
@@ -121,9 +143,8 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       let result = '';
       let status = 'passed';
       let reportFile = '';
-      const action = () => status === 'failed' ? step.onFailure : step.onSuccess;
       try {
-        const response = await runner({ workspace: active, configDir: run.configDir, prompt, skill: step.skill, sessionId, resume, forkFrom, signal });
+        const response = await runner({ workspace: active, configDir: run.configDir, prompt, skill: step.skill, agent: step.agent, sessionId, resume, forkFrom, signal });
         result = response.text;
         sessionId = response.sessionId;
       } catch (error) {
@@ -148,14 +169,20 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       }
       nextAction = after().nextAction;
       previousResult = result.slice(0, 12_000);
-      await patchRun(run.id, (current) => Object.assign(current.steps[index], { status, sessionId,
-        result: result.slice(0, 12_000), reportFile, nextAction: nextAction.slice(0, 8_000), end: clock() }));
+      const { target, skipped } = routeAfter(run.flow.steps, index, status);
+      await patchRun(run.id, (current) => {
+        Object.assign(current.steps[index], { status, sessionId, result: result.slice(0, 12_000),
+          reportFile, nextAction: nextAction.slice(0, 8_000), end: clock() });
+        current.steps.push(...skipped);
+      });
       failed ||= status === 'failed';
-      if (action() === 'stop') break;
+      if (target === null) break;
+      index = target;
     }
 
     const final = data.runs.find((entry) => entry.id === run.id);
-    const lines = final.steps.map((step, index) => [
+    const lines = final.steps.map((step, index) => step.status === 'skipped' ?
+      '## ' + (index + 1) + '. ' + step.name + '\n\nKhông chạy theo nhánh đã chọn.' : [
       '## ' + (index + 1) + '. ' + step.name, 'Trạng thái ' + (step.reused ? 'Dùng lại kết quả' : step.status === 'passed' ? 'Hoàn tất' : 'Có lỗi'),
       'Session `' + step.sessionId + '`', step.reportFile && 'Tệp `' + path.basename(step.reportFile) + '`',
       step.nextAction && 'Việc tiếp theo\n\n' + step.nextAction, step.result,
@@ -275,13 +302,18 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       if (![...listing.documents, ...listing.reports].some((entry) => entry.path === relative)) throw new Error('Đường dẫn tài liệu hoặc báo cáo không hợp lệ.');
       return checkedPath(selected.root, relative);
     },
+    async agents() {
+      const lists = await Promise.all([agentNames(config()), agentNames(path.join(workspace().root, '.claude'))]);
+      return [...new Set(lists.flat())].sort();
+    },
     async skills() { return skillNames(workspace(), config()); },
+    savePreset(input) { return store((next) => editPreset(next, 'savePreset', input, randomUUID)); },
+    pinPreset(input) { return store((next) => editPreset(next, 'pinPreset', input, randomUUID)); },
+    removePreset(input) { return store((next) => editPreset(next, 'removePreset', input, randomUUID)); },
     async save(flow) {
       const id = data.active;
       workspace(id);
       const row = { ...normalizeFlow(flow), workspace: id };
-      const files = row.steps.map((step) => step.output.toLowerCase()).filter(Boolean);
-      if (new Set(files).size !== files.length || files.includes('orbit-run.md')) throw new Error('Tên đầu ra mỗi bước cần khác nhau. orbit-run.md dành cho nhật ký chung.');
       const saved = await store((next) => {
         const old = next.flows.find((item) => item.id === flow.id && item.workspace === id);
         const existing = new Set(old?.steps.map((step) => step.id).filter(Boolean));

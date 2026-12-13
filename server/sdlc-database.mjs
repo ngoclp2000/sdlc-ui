@@ -3,9 +3,10 @@ import { mkdir, open } from 'node:fs/promises';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const schemaVersion = 1;
+const schemaVersion = 2;
 const tables = [
   { key: 'workspaces', name: 'workspaces' },
+  { key: 'presets', name: 'factory_presets', newestFirst: true },
   { key: 'flows', name: 'flows' },
   { key: 'jobs', name: 'schedules', newestFirst: true },
   { key: 'runs', name: 'runs', newestFirst: true },
@@ -13,7 +14,7 @@ const tables = [
 ];
 
 function emptyState() {
-  return { active: '', workspaces: {}, flows: [], jobs: [], runs: [], stepHistory: [] };
+  return { active: '', workspaces: {}, presets: [], flows: [], jobs: [], runs: [], stepHistory: [] };
 }
 
 function legacyState(file) {
@@ -68,6 +69,13 @@ export async function openSdlcDatabase(profile) {
         if (newestFirst) rows.reverse();
         for (const [id, entry] of rows) insert.run(id, JSON.stringify(entry));
       }
+      db.exec(`PRAGMA user_version = ${schemaVersion}`);
+    });
+    if (version() === 1) transaction(db, () => {
+      if (version() !== 1) return;
+      db.exec(`CREATE TABLE factory_presets (
+        sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL CHECK (json_valid(payload))
+      ) STRICT`);
       db.exec(`PRAGMA user_version = ${schemaVersion}`);
     });
     if (version() !== schemaVersion) throw new Error('Phiên bản cơ sở dữ liệu SDLC cần bản Orbit tương thích.');

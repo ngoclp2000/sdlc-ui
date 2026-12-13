@@ -75,13 +75,13 @@ export default function FactoryLine({ line, selected, select, move, position, it
               event.dataTransfer.effectAllowed = 'move';
             }}
             onDragOver={(event) => {
-              if (drag.current == null) return;
+              if (!move || drag.current == null) return;
               event.preventDefault();
               setOver(index);
             }}
             onDragEnd={() => { drag.current = null; setOver(null); }}
             onDrop={(event) => {
-              if (drag.current == null) return;
+              if (!move || drag.current == null) return;
               event.preventDefault();
               move(drag.current, index);
               drag.current = null;
