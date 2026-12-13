@@ -26,7 +26,7 @@ export function machineType(step, index) {
 }
 
 // A station occupies a fixed pixel grid. The rail and cargo span the whole row in CSS.
-export function drawStation(ctx, index, type, status, phase) {
+export function drawStation(ctx, index, type, status, phase, crew) {
   const active = status === 'running';
   const failed = status === 'failed' || status === 'interrupted';
   const tint = colors[type];
@@ -170,10 +170,17 @@ export function drawStation(ctx, index, type, status, phase) {
   }
   panel(9, 68, 15, 14, '#ad704a');
   rect('#fed28c', 15, 69, 3, 7);
-  drawEmployee(ctx, { x: 25, y: 85, route: [], agent: { index, status: active ? 'active' : failed ? 'error' :
-    status === 'passed' ? 'done' : 'idle', work: { working: active, zone: 'read' } } }, phase, false);
-  const y = active && phase % 4 === 2 ? 54 : 56;
-  panel(19, y, 13, 6, yellow);
-  rect('#ffdc82', 18, y + 5, 16, 2);
-  rect('#b57b3d', 25, y + 1, 2, 4);
+  // The machine belongs to the step. Only Claude's transcript can put people here.
+  if (!crew?.agents?.length) return;
+  const { agents, selectedAgent } = crew;
+  const capacity = Math.min(8, Math.floor((ctx.canvas.width - 4) / 26));
+  const priority = (agent) => agent.id === 'claude' ? 0 : agent.id === selectedAgent ? 1 :
+    agent.status === 'active' ? 2 : agent.status === 'error' ? 3 : 4;
+  const workers = agents.length <= capacity ? agents :
+    [...agents].sort((a, b) => priority(a) - priority(b)).slice(0, capacity).sort((a, b) => a.index - b.index);
+  workers.forEach((agent, slot) => {
+    const x = workers.length === 1 ? 25 : Math.round(56 + (slot - (workers.length - 1) / 2) * 26);
+    const frame = active ? phase + agent.index * 3 : 0;
+    drawEmployee(ctx, { x, y: 85, route: [], agent }, frame, agent.id === selectedAgent);
+  });
 }

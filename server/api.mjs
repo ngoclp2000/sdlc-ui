@@ -83,10 +83,18 @@ export function createSessionApi({
         }
         return reply(200, source ? { demoOnly, sessions, source, ...(interactions && { interactionSetup: interactions.setup() }) } : { demoOnly, sessions });
       }
-      const route = /^\/api\/sessions\/([a-f\d]{20})(?:\/(conversation|replay|summary))?$/.exec(url.pathname);
+      const route = /^\/api\/sessions\/([a-f\d]{20})(?:\/(conversation|replay|summary|station))?$/.exec(url.pathname);
       if (route && store) {
         const [, id, mode] = route;
-        if (mode === 'summary') {
+        if (mode === 'station') {
+          const start = Number(url.searchParams.get('start'));
+          const end = url.searchParams.has('end') ? Number(url.searchParams.get('end')) : null;
+          if (!Number.isSafeInteger(start) || start <= 0 || (end !== null && (!Number.isSafeInteger(end) || end < start))) {
+            return reply(400, { error: 'Khoảng thời gian của trạm không hợp lệ.' });
+          }
+          const snapshot = await store.station(id, start, end);
+          if (snapshot) return reply(200, snapshot);
+        } else if (mode === 'summary') {
           const recap = await store.recap(id);
           if (recap) return reply(200, recap);
         } else if (mode === 'replay') {

@@ -44,6 +44,7 @@ export function FlowStep({ step, index, steps, skills, patch, move, remove, open
       <details className="sdlc-hook" open={Boolean(step.role || step.agent) || undefined}>
         <summary>Agent và vai trò</summary>
         <label>Agent Claude Code<input list="orbit-sdlc-agents" value={step.agent || ''} maxLength={100} placeholder="Tên agent đã cài, ví dụ reviewer" onChange={(event) => patch('agent', event.target.value)} /></label>
+        <small>Agent chính là tùy chọn. Claude và skill tự quyết định khi nào cần gọi thêm subagent.</small>
         <label>Vai trò và chỉ dẫn<textarea rows={3} value={step.role || ''} maxLength={8000} placeholder="Chỉ dẫn được thêm trước prompt của trạm" onChange={(event) => patch('role', event.target.value)} /></label>
       </details>
       <label>Prompt<textarea rows={4} value={step.prompt} maxLength={30000} onChange={(event) => patch('prompt', event.target.value)} /></label>

@@ -1,3 +1,4 @@
+import { createSessionApi } from './api.mjs';
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -121,4 +122,48 @@ test('floating office finds recent child activity in an older session and limits
   assert.equal(pinnedSession.sessions, 1);
   assert.equal(pinnedSession.agents.length, 3);
   assert.ok(pinnedSession.agents.every((agent) => agent.sessionId === pinnedId));
+});
+
+test('Factory tracks only recorded agents and usage within the selected station of a resumed session', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'orbit-station-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const project = join(root, 'projects', '-test');
+  const file = join(project, sessionId + '.jsonl');
+  const folder = join(project, sessionId, 'subagents');
+  await mkdir(folder, { recursive: true });
+  const store = createSessionStore(root);
+  const api = createSessionApi({ store });
+  const launch = (name, offset) => assistant([tool(name, 'Agent', { name, prompt: name })], offset, 'tool_use');
+  const complete = (name, offset) => user([result(name, name)], offset, { toolUseResult: { status: 'completed', agentId: name } });
+  const call = (name, offset, tokens) => {
+    const row = assistant([tool(name, 'Read', { file_path: name + '.ts' })], offset, 'tool_use');
+    row.message.usage = { input_tokens: tokens, output_tokens: 1 };
+    return row;
+  };
+  await writeFile(file, lines(user('Start', -8000), launch('first', -7500), complete('first', -6000),
+    call('old', -5500, 200), user('Resume', -4900)));
+  await writeFile(join(folder, 'agent-first.jsonl'), lines(user('first', -7400), call('old', -7200, 20)));
+  const [{ id }] = await store.list();
+  const at = (params) => api(new URL('http://localhost/api/sessions/' + id + '/station?' + params), 'GET');
+  const current = 'start=' + (now - 5000);
+  assert.equal((await at('start=bad')).status, 400);
+  assert.equal((await at(current + '&end=1')).status, 400);
+  const resumed = (await at(current)).body;
+  assert.deepEqual(resumed.agents.map((agent) => agent.id), ['claude']);
+  assert.equal(resumed.agents[0].current, null);
+  await appendFile(file, lines(launch('second', -4500)));
+  assert.deepEqual((await at(current)).body.agents.map((agent) => agent.id), ['claude', 'second']);
+  await writeFile(join(folder, 'agent-abc.jsonl'), lines(user('second', -4100), call('current', -4000, 42)));
+  const live = (await at(current)).body;
+  assert.deepEqual(live.agents.map((agent) => agent.id), ['claude', 'abc']);
+  assert.equal(live.agents[1].current.detail, 'current.ts');
+  assert.equal(live.usage.total.input, 42);
+  await appendFile(file, lines(user([result('second', 'OK')], -3300, { toolUseResult: { status: 'completed', agentId: 'abc' } }),
+    user('Next station', -2000), launch('third', -1300)));
+  await writeFile(join(folder, 'agent-later.jsonl'), lines(user('third', -1100), call('later', -900, 900)));
+  const historical = (await at(current + '&end=' + (now - 3000))).body;
+  assert.deepEqual(historical.agents.map((agent) => agent.id), ['claude', 'abc']);
+  assert.equal(historical.agents[1].status, 'done');
+  assert.equal(historical.usage.total.input, 42);
+  assert.deepEqual((await at('start=' + (now - 2200))).body.agents.map((agent) => agent.id), ['claude', 'later']);
 });

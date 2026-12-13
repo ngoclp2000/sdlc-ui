@@ -109,19 +109,21 @@ function ArtifactDisplay({ file, open }) {
   </div>;
 }
 
-export default function SdlcWorkspace() {
+export default function SdlcWorkspace({ catalog, sample, openSession, limits }) {
+  const [restore] = useState(() => window.history.state?.factory);
+  const [initialRun] = useState(() => restore?.run || new URLSearchParams(window.location.search).get('run'));
   const [state, setState] = useState(empty);
   const [items, setItems] = useState(null);
-  const [chosen, setChosen] = useState('');
+  const [chosen, setChosen] = useState(restore?.item || '');
   const [screen, setScreen] = useState(() => new URLSearchParams(window.location.search).get('view') === 'factory' ? 'factory' : 'overview');
   const factory = screen === 'factory';
-  const [focus, setFocus] = useState(null);
+  const [focus, setFocus] = useState(restore ? { type: 'run', id: restore.run, item: restore.item } : null);
   const [listing, setListing] = useState(null);
   const [artifact, setArtifact] = useState(null);
   const [tab, setTab] = useState('docs');
   const [compareItem, setCompareItem] = useState('');
   const [rightTab, setRightTab] = useState('flow');
-  const [flow, setFlow] = useState(null);
+  const [flow, setFlow] = useState(restore?.flow || null);
   const [agents, setAgents] = useState([]);
   const [skills, setSkills] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -142,7 +144,7 @@ export default function SdlcWorkspace() {
   const dirty = !saved || (saved !== effectiveFlow && JSON.stringify(saved) !== JSON.stringify(effectiveFlow));
   const queue = state.overview.active.filter((row) => row.workspace === state.active);
   const reportTarget = useRef('');
-  const firstActive = queue[0]?.item;
+  const firstActive = queue.find((row) => row.id === initialRun)?.item || queue[0]?.item;
   const watching = factory && queue.length > 0;
 
   useEffect(() => {
@@ -363,7 +365,13 @@ export default function SdlcWorkspace() {
         await call(action, payload);
         await refreshState();
       }}
-      initialRun={focus?.type === 'run' ? focus.id : ''}
+      initialRun={focus?.type === 'run' ? focus.id : initialRun} restore={restore}
+      observer={{ catalog, sample, limits, open: (run, index, id, agent, end) => {
+        const url = new URL(window.location.href);
+        url.searchParams.set('view', 'factory');
+        window.history.replaceState({ factory: { run: run.id, item: run.item, index, flow, agent } }, '', url);
+        openSession(id, { agent, at: end, warning: !end });
+      } }}
       canRun={Boolean(availableItem)} hasDraft={Boolean(flow)} changeItem={changeItem} runs={runList} queue={queue} flow={effectiveFlow} flows={state.flows}
       {...{ setFlow, skills, busy, demo, history, save, run, stop, decide, dirty }}
       openRun={(row) => openActivity(row, 'run')}

@@ -708,7 +708,7 @@ h1 { color: #f4f5f7; font-weight: 600; line-height: 1.2; font-size: clamp(22px, 
 .office-shell .observer-toolbar { background: #29222a; }
 .office-shell .dashboard + .usage-panel { margin-top: 14px; }
 @media (min-width: 681px) {
-  .office-shell .session-back { display: none; }
+  .office-shell .session-back:not(.factory-return) { display: none; }
 }
 @media (max-width: 680px) {
   .office-shell .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

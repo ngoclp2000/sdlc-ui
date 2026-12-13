@@ -1,29 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, CircleAlert, GripVertical, Loader, LocateFixed, ShieldCheck } from 'lucide-react';
+import { useOfficeMotion } from './OfficeMotion.jsx';
 import { drawStation, machineType } from './factory-art.js';
 
 const number = (index) => String(index + 1).padStart(2, '0');
 
-function Machine({ index, type, status }) {
+function Machine({ index, type, status, agents, selectedAgent, animated }) {
   const canvas = useRef(null);
+  const crew = useRef(null);
+  crew.current = { agents, selectedAgent };
+  const repaint = useRef(null);
+  useEffect(() => { repaint.current?.(); }, [agents, selectedAgent]);
   useEffect(() => {
     const context = canvas.current.getContext('2d');
-    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let phase = 0;
-    function paint() { drawStation(context, index, type, status, phase++); }
+    function paint() { drawStation(context, index, type, status, phase, crew.current); }
+    repaint.current = paint;
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       if (height) context.canvas.width = Math.max(112, Math.round(96 * width / height));
       paint();
     });
     observer.observe(context.canvas);
-    const timer = status === 'running' && setInterval(() => { if (!document.hidden && !motion.matches) paint(); }, 160);
+    const timer = status === 'running' && animated && setInterval(() => {
+      if (!document.hidden) { phase++; paint(); }
+    }, 160);
     return () => { observer.disconnect(); if (timer) clearInterval(timer); };
-  }, [index, type, status]);
+  }, [index, type, status, animated]);
   return <canvas aria-hidden="true" width="112" height="96" ref={canvas} />;
 }
 
-export default function FactoryLine({ line, selected, select, move, position, item, title, follow, active }) {
+export default function FactoryLine({ line, selected, select, move, position, item, title, follow, active, session, following, selectedAgent }) {
+  const motion = useOfficeMotion();
   const viewport = useRef(null);
   const drag = useRef(null);
   const [over, setOver] = useState(null);
@@ -43,13 +51,18 @@ export default function FactoryLine({ line, selected, select, move, position, it
   }, [count]);
   useEffect(() => {
     const container = viewport.current;
-    const width = container.firstElementChild.offsetWidth / count;
-    const left = selected * width;
-    if (left < container.scrollLeft || left + width > container.scrollLeft + container.clientWidth) {
-      container.scrollTo({ left: left + width / 2 - container.clientWidth / 2, behavior: 'auto' });
+    function reveal() {
+      const width = container.firstElementChild.offsetWidth / count;
+      const left = selected * width;
+      if (left < container.scrollLeft || left + width > container.scrollLeft + container.clientWidth) {
+        container.scrollTo({ left: left + width / 2 - container.clientWidth / 2, behavior: motion.animated ? 'smooth' : 'instant' });
+      }
     }
+    const observer = new ResizeObserver(reveal);
+    observer.observe(container);
     setAnimated(true);
-  }, [selected, count]);
+    return () => observer.disconnect();
+  }, [selected, count, motion.animated]);
   const scroll = (direction) => viewport.current.scrollBy({ left: direction * viewport.current.clientWidth * .75 });
   return <section className="panel production" aria-label="Dây chuyền SDLC">
     <div className="factory-bar">
@@ -65,6 +78,7 @@ export default function FactoryLine({ line, selected, select, move, position, it
     <div className="factory-viewport" ref={viewport}>
       <div className="factory-line" style={{ '--count': count }}>
         {line.map(({ step, status, label }, index) => {
+          const agents = (selected === index ? session : position === index ? following : null)?.agents;
           const Icon = status === 'waiting' || (move && step.gate) ? ShieldCheck : move ? GripVertical : status === 'passed' ? Check : status === 'running' ? Loader :
             ['interrupted','failed'].includes(status) ? CircleAlert : null;
           return <button type="button" className="factory-station" key={step.id || index} aria-pressed={selected === index}
@@ -89,11 +103,12 @@ export default function FactoryLine({ line, selected, select, move, position, it
             }}
             onClick={() => select(index)}>
             <span className="factory-name" title={step.name}><b>{number(index)}</b><strong>{step.name || 'Chưa đặt tên'}</strong></span>
-            <Machine index={index} type={machineType(step, index)} status={status} />
-            <span className="station-status" title={label}>{Icon && <Icon size={14} />}<span>{label}</span></span>
+            <Machine index={index} type={machineType(step, index)} status={status} agents={agents}
+              selectedAgent={selected === index ? selectedAgent : null} animated={motion.animated} />
+            <span className="station-status" title={label}>{Icon && <Icon size={14} />}<span>{label}{agents && ' · ' + agents.length + ' agent'}</span></span>
           </button>;
         })}
-        <div className="factory-rail" data-active={active || undefined} aria-hidden="true">
+        <div className="factory-rail" data-active={active && motion.animated || undefined} aria-hidden="true">
           {position != null && item && <div className="factory-crate" data-animated={animated || undefined}
             style={{ transform: 'translateX(' + (position * 100) + '%)' }}><b>#{item.id}</b></div>}
         </div>

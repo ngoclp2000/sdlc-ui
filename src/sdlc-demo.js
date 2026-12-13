@@ -82,7 +82,7 @@ let data = {
         { ...factory.steps[0], status: 'passed', result: 'Đã xác định ba tiêu chí nghiệm thu cho luồng xuất bản.' },
         { ...factory.steps[1], status: 'passed', result: 'Đã lập kế hoạch xử lý quyền biên tập và lưu bản nháp.' },
         { ...factory.steps[2], status: 'passed', result: 'Đã chia thành 5 nhiệm vụ, gồm 2 nhiệm vụ kiểm thử.' },
-        { ...factory.steps[3], start: now - 54000, status: 'running' },
+        { ...factory.steps[3], sessionId: '8f2c9a41-demo', start: now - 54000, status: 'running' },
       ] },
     { id: 'retry-publish', workspace: 'demo', item: items[0].key, flow: initial, status: 'passed',
       createdAt: now - 1_200_000, end: now - 1_050_000, source: 'manual',

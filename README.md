@@ -142,6 +142,14 @@ Trong **Luồng SDLC → Factory**, chọn checkout và work item. **Thiết k�
 - **Theo dõi** hiển thị trạm hiện tại, thời lượng, tiến độ và hàng đợi trong checkout. Chọn trạm khác để đọc kết quả, lỗi, thông tin session và mở báo cáo nếu có. Bấm **Theo trạm đang chạy** để trở về trạm hiện tại. **Dừng** áp dụng cho lần đang xem.
 - Để xem lại cấu hình đúng thời điểm chạy, chọn một lần trong danh sách **Lần chạy** hoặc vào **Work items → Lần chạy → Xem trong Factory**. Lần chạy lại hiển thị rõ trạm dùng lại kết quả và prompt hoặc skill tạm thời đã dùng. Trạng thái trạm phản ánh việc chạy Claude và ghi báo cáo. Xem **Kết quả** để kiểm tra từng testcase.
 
+#### Theo dõi agent của từng trạm
+
+Từ bản 0.12.0, **Factory → Theo dõi** dùng ID session Claude Code đã ghi cho từng trạm. Mỗi trạm chỉ gọi CLI một lần theo cấu hình prompt, skill và agent chính. Skill và Claude quyết định có giao việc cho subagent nào, số lượng bao nhiêu và lúc nào chúng chạy song song. Orbit đọc transcript của session chính cùng các tệp trong `subagents` để cập nhật xưởng.
+
+- Chọn một nhân viên trong danh sách để xem công việc, file hoặc lệnh, token và context. Các số liệu dựa trên log trong khoảng thời gian của trạm. Thiếu dữ liệu thì chỉ số hiện dấu gạch. Khi đông, xưởng ưu tiên hiển thị Claude chính, người đang chọn và các agent đang hoạt động. Dùng ô tìm kiếm để lọc theo tên, ID, công việc hoặc file.
+- **Mở session** đưa bạn đến đúng agent trong văn phòng Claude. **Về Factory** quay lại lần chạy. Chọn trạm đã kết thúc để xem lại trạng thái lúc kết thúc hoặc bấm **Phát lại** để mở timeline session tại thời điểm đó. Khi nhiều trạm giữ chung session, mỗi trạm chỉ liệt kê agent có hoạt động trong thời gian của trạm.
+- Nếu chưa có log hoặc có nhiều transcript trùng ID, Orbit sẽ báo tình trạng và chờ có dữ liệu phù hợp. Với WSL hoặc cấu hình riêng, hãy chọn đúng thư mục Claude Code đã dùng cho lần chạy ở **Nguồn dữ liệu**.
+
 #### Quality Gate và duyệt thủ công
 
 Trong **Factory → Thiết kế**, bật **Quality Gate** ở trạm cần kiểm tra. Hoặc mở **Thư viện → Kiểm thử trước bàn giao → Tạo luồng** để dùng mẫu có nhánh phân tích lỗi. Luồng và lịch cũ giữ nguyên cấu hình. Nếu muốn áp dụng thay đổi cho lịch đã tạo, hãy tạo lại lịch từ luồng mới.

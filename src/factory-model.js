@@ -98,3 +98,15 @@ export function appendAgent(steps, preset) {
   }
   return [...steps, entry];
 }
+
+// Claude's UUID identifies the transcript. Orbit's route ID also includes the project.
+// Never guess from recency, the checkout name or a skill name.
+export function stationSession(catalog, run, record) {
+  if (!record?.sessionId || !catalog.ready) return {};
+  if (run.configDir && run.configDir !== catalog.source?.configDir) {
+    return { error: 'Trạm dùng thư mục Claude khác. Đổi nguồn dữ liệu về ' + run.configDir + ' để xem session.' };
+  }
+  const matches = catalog.sessions.filter((entry) => entry.sessionId.toLowerCase() === record.sessionId.toLowerCase());
+  if (matches.length > 1) return { error: 'Có nhiều transcript trùng ID. Orbit chưa xác định được session của trạm.' };
+  return { id: matches[0]?.id };
+}

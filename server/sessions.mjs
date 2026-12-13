@@ -6,7 +6,7 @@ import { activityWindow, agentObservations, attentionWindow, buildSession, excer
 import { conversationPage, firstConversationPrompt } from './conversation.mjs';
 import { buildReplay } from './replay.mjs';
 import { defaultClaudeSource } from './source.mjs';
-import { transcriptUsage, usageTimeline } from './usage.mjs';
+import { summarizeUsage, transcriptUsage, usageTimeline } from './usage.mjs';
 import { agentUsageWarnings, usageAttentionNotices, usageCrossings } from './usage-alerts.mjs';
 import { findTranscriptMatches, sessionRecap, transcriptErrors } from './workspace-insights.mjs';
 import { projectUsageReport, reportPeriod, usagePeriods } from './usage-report.mjs';
@@ -363,6 +363,28 @@ export function createSessionStore(configDir = defaultClaudeSource().configDir) 
         session, buckets: usagePeriods(usageTimeline(main, children), period),
       }));
       return projectUsageReport(rows, period);
+    },
+    async station(id, start, end) {
+      const session = await find(id);
+      if (!session) return null;
+      const source = await loadTranscript(session, await agentFiles(session));
+      // A resumed session may now include later stations. Keep earlier launch records
+      // to link tools with their results, but expose only activity within this step.
+      const throughEnd = (records) => end == null ? records : records.filter((row) => Date.parse(row.timestamp) <= end);
+      const main = throughEnd(source.main);
+      const children = source.children.map((child) => ({ ...child, records: throughEnd(child.records) }))
+        .filter((child) => child.records.length);
+      const now = end ?? Date.now();
+      const observed = buildSession({ createdAt: start }, main, children, now);
+      const agents = observed.agents.flatMap((agent, colorIndex) => {
+        if (agent.lastAt < start || (agent.id === 'claude' && !agent.events.length)) return [];
+        const events = agent.events.filter((event) => event.time >= start).slice(0, 1);
+        return [{ ...agent, colorIndex, startedAt: Math.max(start, agent.startedAt || start), events,
+          current: agent.current?.startedAt >= start ? agent.current : null,
+          description: agent.id === 'claude' ? '' : agent.description }];
+      });
+      const usage = summarizeUsage(usageTimeline(main, children).filter((entry) => entry.time >= start), now);
+      return { id, sessionId: session.sessionId, agents, usage };
     },
     async recap(id) {
       const session = await find(id);

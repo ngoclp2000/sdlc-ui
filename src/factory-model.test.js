@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeFlow } from '../server/sdlc-model.mjs';
 import { previewRoute, resequence, unreachable } from '../server/factory-routes.mjs';
-import { appendAgent, dailyPresets, makeStation, productionLine, specKitFlow } from './factory-model.js';
+import { appendAgent, dailyPresets, makeStation, productionLine, specKitFlow, stationSession } from './factory-model.js';
 
 test('Spec Kit uses only available checkout commands and generates distinct report files', () => {
   const flow = specKitFlow(['speckit.plan', 'speckit-tasks', 'other']);
@@ -66,4 +66,17 @@ test('daily templates are runnable and explicit links track their destination th
   const newSteps = appendAgent(steps, dailyPresets[0]);
   assert.equal(newSteps.at(-1).output, 'review-2.md');
   assert.equal(steps.length, 4);
+});
+
+test('Factory resolves the exact Claude UUID in the correct source and does not guess on conflicting IDs', () => {
+  const session = { sessionId: 'abcd', id: 'orbit-id' };
+  const catalog = { ready: true, source: { configDir: 'source' }, sessions: [{ id: 'recent', sessionId: 'other' }, session] };
+  const run = { configDir: 'source' };
+  const record = { sessionId: 'ABCD' };
+  assert.equal(stationSession(catalog, run, record).id, session.id);
+  assert.equal(stationSession(catalog, run, { sessionId: 'missing' }).id, undefined);
+  assert.equal(stationSession(catalog, run, null).id, undefined);
+  assert.ok(stationSession(catalog, { configDir: 'another' }, record).error);
+  catalog.sessions.push({ id: 'copy', sessionId: 'abcd' });
+  assert.ok(stationSession(catalog, run, record).error);
 });

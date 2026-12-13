@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { Activity, ArrowUpRight, BookMarked, Bot, Boxes, Clock3, Copy, Factory, FileText, Hammer, Layers, Network, Play, Plus, Save, Square, Timer, Workflow } from 'lucide-react';
 import { runLabels, variables, workItemParts } from '../server/sdlc-model.mjs';
 import { changeOrder, FlowStep } from './SdlcFlow.jsx';
+import FactorySession, { useStationSession } from './FactorySession.jsx';
 import FactoryLine from './FactoryLine.jsx';
 import FactoryCanvas from './FactoryCanvas.jsx';
 import FactoryLibrary from './FactoryLibrary.jsx';
@@ -31,21 +32,29 @@ function ViewSwitch({ graph, toggle }) {
   </div>;
 }
 
-function Monitor({ run, item, busy, stop, decide, report, history, library }) {
+function Monitor({ run, item, busy, stop, decide, report, history, library, observer, restore }) {
   const [graph, toggle] = useState(false);
-  const [pinned, pin] = useState(null);
   const { line, position, completed } = productionLine(run);
+  const [pinned, pin] = useState(restore?.run === run.id && restore.index !== position && line[restore.index] ? restore.index : null);
+  const [selection, selectAgent] = useState(restore?.run === run.id ? { index: restore.index, id: restore.agent } : null);
   const index = pinned ?? position;
   const { step, record, status, label } = line[index];
   useEffect(() => { if (run.status === 'waiting') pin(null); }, [run.status, position]);
   const active = run.status === 'running';
+  const session = useStationSession(observer, run, record);
+  const following = useStationSession(observer, run, active && index !== position ? line[position].record : null);
+  const selected = selection?.index === index ? selection.id : 'claude';
   return <>
     <div className="factory-view"><ViewSwitch graph={graph} toggle={toggle} />{library}</div>
     {graph ? <FactoryCanvas line={line} selected={index} title={run.flow.name} select={(i) => pin(i === position ? null : i)} /> :
     <FactoryLine line={line} selected={index} select={(i) => pin(i === position ? null : i)} active={active}
+      session={session} following={following} selectedAgent={selected}
       position={position} item={item} title={run.flow.name}
       follow={active && pinned != null ? () => pin(null) : null} />}
     {graph && active && pinned != null && <button type="button" className="factory-follow" onClick={() => pin(null)}>Theo trạm đang chạy</button>}
+    <FactorySession key={index} session={session} entry={record} station={step} limits={observer.limits}
+      selected={selected} select={(id) => selectAgent({ index, id })}
+      open={(id, agent, end) => observer.open(run, index, id, agent, end)} />
     <div className="factory-columns">
       <section className="panel factory-detail" aria-label="Chi tiết trạm">
         <div className="factory-bar">
@@ -151,7 +160,7 @@ function Designer({ flow, setFlow, skills, changeFlow, dirty, saved, history, bu
 }
 
 export default function SdlcFactory({ items, item, changeItem, runs, queue, flow, setFlow, flows, skills,
-  busy, demo, history, openRun, report, save, run, stop, decide, dirty, hasDraft, initialRun, canRun, presets, persist }) {
+  busy, demo, history, openRun, report, save, run, stop, decide, dirty, hasDraft, initialRun, canRun, presets, persist, observer, restore }) {
   const [selected, select] = useState(0);
   const [modal, openLibrary] = useState(null);
   const index = Math.min(selected, flow.steps.length - 1);
@@ -230,7 +239,7 @@ export default function SdlcFactory({ items, item, changeItem, runs, queue, flow
       </>}
     </div>
     {designing ? <Designer key={flow.id || 'new'} {...{ flow, setFlow, skills, changeFlow, dirty, saved, history, busy, selected, select, library, openLibrary }} /> :
-      <Monitor key={current.id} {...{ run: current, item, busy, stop, decide, report, library, history: openRun }} />}
+      <Monitor key={current.id} {...{ run: current, item, busy, stop, decide, report, library, history: openRun, observer, restore }} />}
     {!!queue.length && <div className="factory-queue"><Clock3 size={15} /> Trong xưởng
       {queue.map((row) => <button type="button" key={row.id} disabled={busy} aria-pressed={!designing && current.id === row.id}
         onClick={() => { selectItem(row.item); pick(row.id); setMode('monitor'); }}>

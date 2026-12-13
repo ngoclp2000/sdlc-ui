@@ -352,14 +352,14 @@ function App() {
   }, [chosen]);
   const demoFinished = demoStep === demoLength;
   useEffect(() => {
-    if (!demo || !demoPlaying || demoFinished || replaying || library) return;
+    if ((!demo && !(live.demoOnly && workspace === 'sdlc')) || !demoPlaying || demoFinished || replaying || library) return;
     const timer = setTimeout(() => {
       const time = Date.now();
       setSample((previous) => advanceDemo(previous, demoStep, time));
       setDemoStep(demoStep + 1);
     }, 5_200);
     return () => clearTimeout(timer);
-  }, [demo, demoPlaying, demoFinished, demoStep, replaying, library]);
+  }, [demo, demoPlaying, demoFinished, demoStep, replaying, library, live.demoOnly, workspace]);
   const toggleDemo = () => {
     if (demoFinished) {
       setSample(createDemo(sampleSize));
@@ -408,7 +408,7 @@ function App() {
     if (chosen === id && target.agent === agent && target.message === message && target.library === library && target.warning === warning &&
       target.workspace === workspace && target.at === at && target.recap === recap && target.request === request) return;
     const url = new URL(window.location.href);
-    for (const key of ['demo', 'session', 'agent', 'message', 'library', 'warning', 'workspace', 'at', 'recap', 'request', 'view', 'review']) url.searchParams.delete(key);
+    for (const key of ['demo', 'session', 'agent', 'message', 'library', 'warning', 'workspace', 'at', 'recap', 'request', 'view', 'review', 'run']) url.searchParams.delete(key);
     if (id === 'demo') url.searchParams.set('demo', '1');
     else if (id) url.searchParams.set('session', id);
     if (agent) url.searchParams.set('agent', agent);
@@ -419,7 +419,7 @@ function App() {
     if (at !== null) url.searchParams.set('at', at);
     if (recap) url.searchParams.set('recap', '1');
     if (request) url.searchParams.set('request', request);
-    window.history.pushState(null, '', url);
+    window.history.pushState(target.workspace === 'sdlc' && id ? { fromFactory: true } : null, '', url);
     applyRoute({ id, agent, message, library, warning, workspace, at, recap, request });
   };
   const changeSource = (next) => {
@@ -457,14 +457,14 @@ function App() {
     url.searchParams.delete('at');
     const message = target.agent && target.agent !== 'claude' ? null : target.message;
     if (!message) url.searchParams.delete('message');
-    window.history.replaceState(null, '', url);
+    window.history.replaceState(window.history.state, '', url);
     setTarget({ ...target, message, at: null });
   };
   const showWorkspace = (view) => choose('', { workspace: view });
   const closeRequest = () => {
     const url = new URL(window.location.href);
     url.searchParams.delete('request');
-    window.history.replaceState(null, '', url);
+    window.history.replaceState(window.history.state, '', url);
     setTarget({ ...target, request: null });
   };
   const closeRecap = () => {
@@ -472,7 +472,7 @@ function App() {
     if (!target.recap) return;
     const url = new URL(window.location.href);
     url.searchParams.delete('recap');
-    window.history.replaceState(null, '', url);
+    window.history.replaceState(window.history.state, '', url);
     setTarget({ ...target, recap: false });
   };
 
@@ -528,13 +528,16 @@ function App() {
             demo={demo || live.demoOnly} catalogReady={live.ready || Boolean(live.source)} />
         </> : overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
-          {workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace /></Suspense> : workspace ? <WorkspaceTools active={workspace} onChoose={showWorkspace} open={choose} catalog={live} demo={sample}
+          {workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live} sample={live.demoOnly ? { ...sample, usage: demoUsage } : null}
+              limits={warningSettings.limits} openSession={choose} /></Suspense> : workspace ? <WorkspaceTools active={workspace} onChoose={showWorkspace} open={choose} catalog={live} demo={sample}
             recording={demoRecording} settings={warningSettings} updates={updates} previewInbox={previewInbox} setPreviewInbox={setPreviewInbox} /> :
             <Overview catalog={live} demo={sample} demoUsage={demoUsage} warningSettings={warningSettings} open={choose} reload={() => setRefresh(refresh + 1)}
               preferences={preferences} togglePin={togglePin} openSource={() => setSource(true)}
               tools={<WorkspaceNav onChoose={showWorkspace} updates={updates} />} />}
         </> : <>
-        <button type="button" className="return-local session-back" onClick={() => choose('')}><ArrowLeft size={14} />Tổng quan workspace</button>
+        {window.history.state?.fromFactory ?
+          <button type="button" className="return-local session-back factory-return" onClick={() => window.history.back()}><ArrowLeft size={14} />Về Factory</button> :
+          <button type="button" className="return-local session-back" onClick={() => choose('')}><ArrowLeft size={14} />Tổng quan workspace</button>}
         <div className="page-heading session-heading">
           <div>
             <div className="run-code"><Radio size={14} /> {liveSession ? 'SESSION / ' + liveSession.sessionId.slice(0, 8).toUpperCase() : 'CLAUDE CODE'}</div>
