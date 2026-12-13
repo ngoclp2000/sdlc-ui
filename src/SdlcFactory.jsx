@@ -160,8 +160,8 @@ function Designer({ flow, setFlow, skills, changeFlow, dirty, saved, history, bu
 }
 
 export default function SdlcFactory({ items, item, changeItem, runs, queue, flow, setFlow, flows, skills,
-  busy, demo, history, openRun, report, save, run, stop, decide, dirty, hasDraft, initialRun, canRun, presets, persist, observer, restore }) {
-  const [selected, select] = useState(0);
+  busy, demo, history, openRun, report, save, run, stop, decide, dirty, hasDraft, initialRun, canRun, presets, persist, observer, restore, initialStation = 0 }) {
+  const [selected, select] = useState(initialStation);
   const [modal, openLibrary] = useState(null);
   const index = Math.min(selected, flow.steps.length - 1);
   const library = <button type="button" className="button secondary open-library" disabled={busy}

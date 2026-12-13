@@ -4,6 +4,16 @@ Orbit quan sát một session Claude Code trên máy cục bộ. Trong văn phò
 
 Nhãn trên đầu nhân viên hiển thị tác vụ và tệp hoặc lệnh liên quan. Từ 9 agent trở lên, nhãn chỉ hiện khi rê chuột, dùng bàn phím để lấy tiêu điểm hoặc chọn một nhân viên. Nhãn mở rộng có token, context, thời lượng từ lúc agent bắt đầu và thời gian của lần gọi tool hiện tại. Khi phát lại, các chỉ số dừng tại mốc đang xem.
 
+## Hướng dẫn tương tác
+
+Bấm **Hướng dẫn** trên thanh trên cùng hoặc nhấn **F1** trong cửa sổ chính.
+
+- **Hướng dẫn màn này** tô sáng các mục đang có trên màn hình. Thoát tour để thao tác trên dự án. Bản nháp và vị trí cuộn được giữ lại.
+- **Khám phá theo chủ đề** gồm 10 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Factory, Quality Gate và so sánh testcase. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
+- Dùng **←** và **→** để đổi bước, bấm vào thanh tiến trình để nhảy đến một bước, hoặc nhấn **Esc** để thoát. Mở lại **Hướng dẫn → Tiếp tục** để xem tiếp chủ đề gần nhất. Chọn trực tiếp tên chủ đề để xem từ đầu.
+
+Tiến độ tour lưu cục bộ trong hồ sơ ứng dụng hoặc trình duyệt, chỉ gồm mã chủ đề đã hoàn tất và vị trí đang xem. Trên web, mở `?tour=menu` để vào danh sách, `?tour=design` để học thiết kế luồng hoặc `?tour=factory` để xem cách theo dõi agent.
+
 ## Ứng dụng desktop
 
 Tải gói phù hợp từ [Orbit Releases](https://github.com/ngoclp2000/sdlc-ui/releases/latest) và mở trên máy.

@@ -49,12 +49,12 @@ function TestRow({ row, item, comparison, loadTraces, openTrace, demo }) {
   </details>;
 }
 
-export default function SdlcTestComparison({ item, reports, loadReport, loadTraces, openTrace, demo }) {
+export default function SdlcTestComparison({ item, reports, loadReport, loadTraces, openTrace, demo, initialComparison = null }) {
   const first = reports[0];
   const second = first && reports.find((report) => runKey(report) !== runKey(first));
   const [beforePath, setBefore] = useState(() => preferred(reports, second)?.path || '');
   const [afterPath, setAfter] = useState(() => preferred(reports, first)?.path || '');
-  const [comparison, setComparison] = useState(null);
+  const [comparison, setComparison] = useState(initialComparison);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [scope, setScope] = useState('changes');

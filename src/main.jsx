@@ -25,6 +25,7 @@ import SessionRecap from './SessionRecap.jsx';
 import WaitingRequest from './WaitingRequest.jsx';
 import { drawEmployee, employeeColors } from './pixel-person';
 import './style.css';
+import TourLauncher from './TourLauncher.jsx';
 
 const PixelOffice = lazy(() => import('./PixelOffice.jsx'));
 const Conversation = lazy(() => import('./Conversation.jsx'));
@@ -215,11 +216,11 @@ function ReplayAgentSummary({ agent }) {
   </div>;
 }
 
-function Timeline({ session, filter, setFilter, select, seek }) {
+function Timeline({ id = 'hoat-dong', session, filter, setFilter, select, seek }) {
   const events = filter === 'all' ? session.events : session.agents.find((agent) => agent.id === filter)?.events || [];
   const [expanded, setExpanded] = useState(false);
   const items = expanded ? events : events.slice(0, 5);
-  return <section className="panel timeline" id="hoat-dong" tabIndex={-1}>
+  return <section className="panel timeline" id={id} tabIndex={-1}>
     <div className="panel-heading timeline-heading">
       <span className="section-icon"><Activity size={17} /></span>
       <div><h2>Nhật ký hoạt động</h2><p>Sự kiện trong session được chọn</p></div>
@@ -487,7 +488,7 @@ function App() {
         <button className={'nav-item' + (overview && workspace !== 'sdlc' ? ' active' : '')} onClick={() => choose('')}>
           <LayoutDashboard size={17} /><span>Tổng quan</span>
         </button>
-        <button className={'nav-item' + (workspace === 'sdlc' ? ' active' : '')} onClick={() => showWorkspace('sdlc')}>
+        <button data-tour="sdlc" className={'nav-item' + (workspace === 'sdlc' ? ' active' : '')} onClick={() => showWorkspace('sdlc')}>
           <Workflow size={17} /><span>Luồng SDLC</span>
         </button>
         <button className={'nav-item' + (!overview && !library && section === 'session' ? ' active' : '')}
@@ -503,7 +504,7 @@ function App() {
         <button className={'nav-item' + (library ? ' active' : '')} onClick={() => choose(chosen, { library: true })}>
           <Wrench size={17} /><span>Skills &amp; Tools</span>
         </button>
-        <button className="nav-item" onClick={() => setSource(true)}><Terminal size={17} /><span>Nguồn dữ liệu</span></button>
+        <button data-tour="source" className="nav-item" onClick={() => setSource(true)}><Terminal size={17} /><span>Nguồn dữ liệu</span></button>
       </nav>
       <div className="sidebar-bottom">
         <span className="connector-icon"><Code2 size={16} /></span>
@@ -515,6 +516,7 @@ function App() {
       <header className="topbar">
         <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>{workspace === 'sdlc' ? 'Luồng SDLC' : library ? 'Skills & Tools' : overview ? 'Tổng quan' : 'Claude Code'}</strong></div>
         <div className="topbar-right">
+          <TourLauncher Inspector={Inspector} Timeline={Timeline} />
           {['available', 'downloaded'].includes(updates?.status) && <button className="button secondary update-indicator" type="button"
             onClick={() => showWorkspace('updates')}><i className="state-dot active" />Có bản Orbit mới</button>}
           <span className={'connection' + (demo || replaying ? ' demo' : '')}><i />{replaying ? 'Đang phát lại' : demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>

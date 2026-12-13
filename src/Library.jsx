@@ -20,9 +20,9 @@ const demoCatalog = {
   mcpServers: ['github'], warnings: [],
 };
 
-export default function Library({ source, sessions, activeSession, demo, catalogReady }) {
+export default function Library({ source, sessions, activeSession, demo, catalogReady, initialTab = 'skills' }) {
   const [sessionId, setSessionId] = useState(activeSession && activeSession !== 'demo' ? activeSession : '');
-  const [tab, setTab] = useState('skills');
+  const [tab, setTab] = useState(initialTab);
   const [query, setQuery] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');

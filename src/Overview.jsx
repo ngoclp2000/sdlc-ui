@@ -100,7 +100,7 @@ function AttentionPanel({ rows, open, toggle }) {
   </section>;
 }
 
-export default function Overview({ catalog, demo, demoUsage, warningSettings, open, reload, preferences, togglePin, openSource, tools }) {
+export default function Overview({ catalog, demo, demoUsage, warningSettings, open, reload, preferences, togglePin, openSource, tools, demoRequest }) {
   const [query, setQuery] = useState('');
   const [project, setProject] = useState('all');
   const [page, setPage] = useState(0);
@@ -112,7 +112,7 @@ export default function Overview({ catalog, demo, demoUsage, warningSettings, op
   const needle = searchable(query);
   const demoReply = demo.messages.findLast((message) => message.role === 'assistant');
   const demoDone = demo.agents.find((agent) => agent.status === 'done');
-  const question = catalog.demoOnly ? demoQuestion() : null;
+  const question = catalog.demoOnly ? (demoRequest ?? demoQuestion()) : null;
   const demoNotices = [
     demoReply && { kind: 'reply', time: demoReply.time, messageId: demoReply.id, agentName: 'Claude', detail: demoReply.text },
     demoDone && { kind: 'done', time: demoDone.lastAt, agentId: demoDone.id, agentName: demoDone.name, detail: demoDone.description },

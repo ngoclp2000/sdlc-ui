@@ -182,6 +182,13 @@ function demoTestCases({ item, report }) {
   return readPlaywrightCases({ suites: [{ title: 'Xuất bản', specs }] });
 }
 
+// Capture examples before the interactive demo can change its active checkout or runs.
+const files = artifacts(items[0].key);
+export const tourExample = {
+  ...state(), items, skills: demoSkills, files,
+  cases: files.reports.filter((file) => file.group).map(({ path }) => demoTestCases({ item: items[0].key, report: path })),
+};
+
 export async function demoSdlc(action, payload) {
   if (action === 'state') return state(payload);
   if (['savePreset', 'pinPreset', 'removePreset'].includes(action)) return editPreset(data, action, payload, makeId);

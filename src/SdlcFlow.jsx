@@ -41,7 +41,7 @@ export function FlowStep({ step, index, steps, skills, patch, move, remove, open
       </div>
       <datalist id="orbit-sdlc-skills">{skills.map((skill) => <option key={skill} value={skill} />)}</datalist>
       {embedded && routes}
-      <details className="sdlc-hook" open={Boolean(step.role || step.agent) || undefined}>
+      <details data-tour="role" className="sdlc-hook" open={Boolean(step.role || step.agent) || undefined}>
         <summary>Agent và vai trò</summary>
         <label>Agent Claude Code<input list="orbit-sdlc-agents" value={step.agent || ''} maxLength={100} placeholder="Tên agent đã cài, ví dụ reviewer" onChange={(event) => patch('agent', event.target.value)} /></label>
         <small>Agent chính là tùy chọn. Claude và skill tự quyết định khi nào cần gọi thêm subagent.</small>
@@ -51,7 +51,7 @@ export function FlowStep({ step, index, steps, skills, patch, move, remove, open
       <label>Lịch sử khi vào bước<select value={index === 0 ? 'new' : step.history} disabled={index === 0} onChange={(event) => patch('history', event.target.value)}>
         <option value="new">Mở session mới</option><option value="keep">Giữ session của bước trước</option>
       </select></label>
-      <details className="sdlc-hook"><summary><FileOutput size={14} /> Báo cáo và hành động sau bước</summary>
+      <details data-tour="output" className="sdlc-hook"><summary><FileOutput size={14} /> Báo cáo và hành động sau bước</summary>
         <label>Tên tệp đầu ra<input value={step.output} maxLength={120} placeholder="review.md" onChange={(event) => patch('output', event.target.value)} /></label>
         {step.output && <label>Mẫu nội dung<textarea rows={3} value={step.template} onChange={(event) => patch('template', event.target.value)} /></label>}
         {!embedded && routes}

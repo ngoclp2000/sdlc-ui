@@ -56,7 +56,7 @@ function CheckoutDialog({ entry, close, save, busy, request }) {
   </dialog>;
 }
 
-function WorkTree({ items, chosen, setChosen }) {
+export function WorkTree({ items, chosen, setChosen }) {
   const [query, setQuery] = useState('');
   const groups = useMemo(() => {
     const lookup = new Map();
@@ -339,7 +339,7 @@ export default function SdlcWorkspace({ catalog, sample, openSession, limits }) 
         }}>{state.workspaces.map((row) => <option key={row.id} value={row.id}>{row.name} · {row.specs}</option>)}</select>}
         {screen !== 'overview' && entry && <button type="button" className="icon-button" title="Làm mới work items" aria-label="Làm mới work items" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
         {!demo && screen !== 'overview' && entry && <button type="button" className="button secondary" disabled={busy} onClick={() => setSetup('edit')}><Settings2 size={15} /> Sửa đường dẫn</button>}
-        {!demo && <button type="button" className="button secondary" disabled={busy} onClick={() => setSetup('add')}><FolderOpen size={15} /> Chọn checkout</button>}
+        {!demo && <button data-tour="checkout" type="button" className="button secondary" disabled={busy} onClick={() => setSetup('add')}><FolderOpen size={15} /> Chọn checkout</button>}
       </div>
     </header>
     {error && <p className="sdlc-feedback" role="alert">{error}</p>}
