@@ -1,3 +1,4 @@
+import { normalizePreflight } from './preflight.mjs';
 import { normalizeGate } from './quality-gate.mjs';
 import { destination, outcomes } from './factory-routes.mjs';
 
@@ -53,7 +54,7 @@ export function retryPromotion(run, flow) {
   const override = run?.retry?.override;
   const executed = run?.steps[override?.index];
   const original = run?.flow.steps[override?.index];
-  if (!original || !['passed', 'failed'].includes(executed?.status) || executed.reused) return null;
+  if (!original || !['passed', 'failed'].includes(executed?.status) || executed.reused || executed.preflight?.blocked) return null;
   const steps = run.flow.steps;
   const fields = ['prompt', 'skill'].filter((key) => (original[key] ?? '') !== override[key]);
   const index = flow?.id && flow.id === run.flow.id && flow.workspace === run.workspace
@@ -83,6 +84,7 @@ export function normalizeFlow(flow) {
     }
     if (output && files.has(output.toLowerCase())) throw new Error('Tên đầu ra mỗi bước cần khác nhau. orbit-run.md dành cho nhật ký chung.');
     if (output) files.add(output.toLowerCase());
+    const preflight = normalizePreflight(step.preflight);
     const gate = normalizeGate(step.gate);
     if (gate?.report) {
       const name = gate.report.toLowerCase();
@@ -102,7 +104,7 @@ export function normalizeFlow(flow) {
     const { x, y } = step.position || {};
     const positioned = [x, y].every((n) => Number.isFinite(n) && Math.abs(n) <= 100000);
     return {
-      ...routes, ...(gate && { gate }), ...(agent && { agent }), ...(role && { role }),
+      ...routes, ...(preflight && { preflight }), ...(gate && { gate }), ...(agent && { agent }), ...(role && { role }),
       ...(positioned && { position: { x: Math.round(x), y: Math.round(y) } }),
       name: field(step.name, 100, true), ...input, output,
       template: field(step.template || '', 12000), handoff: field(step.handoff || '', 8000),
@@ -125,7 +127,7 @@ export function checkoutOverview(runs, jobs) {
   const keyOf = ({ workspace, item, flow }) => JSON.stringify([workspace, item, flow.id || flow.name]);
   const pending = new Set(runs.filter(({ status }) => ['running', 'queued', 'waiting'].includes(status)).map(keyOf));
   // The run history is newest first. A successful retry resolves the same flow's older failure.
-  for (const { id, workspace, item, flow, status, createdAt, start, end, steps } of runs) {
+  for (const { id, workspace, item, flow, status, createdAt, start, end, steps, preflight, error } of runs) {
     const row = { id, workspace, item, flowName: flow.name, status, at: end ?? start ?? createdAt,
       step: steps.find((step) => step.status === status)?.name };
     if (['running', 'queued', 'waiting'].includes(status)) {
@@ -143,6 +145,7 @@ export function checkoutOverview(runs, jobs) {
     decided.add(key);
     if (status !== 'passed') {
       const failedStep = steps.findIndex((step) => step.status === 'failed' || step.status === 'interrupted');
+      if (preflight?.blocked || steps.some((step) => step.preflight?.blocked)) row.reason = error;
       issues.push({ ...row, retryPending: pending.has(key),
         retryStep: failedStep >= 0 && flow.steps[failedStep] ? { index: failedStep, name: flow.steps[failedStep].name } : null });
     }

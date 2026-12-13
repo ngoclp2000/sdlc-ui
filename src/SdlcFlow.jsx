@@ -1,6 +1,7 @@
+import { PreflightButton, PreflightEditor, revealStep } from './Preflight.jsx';
 import { GateEditor } from './QualityGate.jsx';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronRight, FileOutput, Play, Plus, Save, Trash2, Workflow } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronRight, FileOutput, ListChecks, Play, Plus, Save, Trash2, Workflow } from 'lucide-react';
 import { defaultStep, variables } from '../server/sdlc-model.mjs';
 import { linkTo, resequence } from '../server/factory-routes.mjs';
 import SdlcStepHistory from './SdlcStepHistory.jsx';
@@ -26,7 +27,7 @@ export function FlowStep({ step, index, steps, skills, patch, move, remove, open
       <option value="stop">Dừng luồng</option><option value="next">Chạy bước sau</option>{targets}
     </select></label>
   </div>;
-  return <div className="sdlc-step">
+  return <div className="sdlc-step" data-flow-step={index}>
     {!embedded && <div className="sdlc-step-heading">
       <button className="sdlc-step-toggle" type="button" aria-expanded={open} onClick={toggle}>
         <span className="sdlc-step-index">{index + 1}</span><span><strong>{step.name || 'Bước chưa đặt tên'}</strong>
@@ -57,6 +58,7 @@ export function FlowStep({ step, index, steps, skills, patch, move, remove, open
         {!embedded && routes}
         <label>Việc cần làm tiếp<textarea rows={2} value={step.handoff} placeholder="Ví dụ đối chiếu các testcase còn thiếu" onChange={(event) => patch('handoff', event.target.value)} /></label>
       </details>
+      <PreflightEditor step={step} patch={patch} />
       <GateEditor gate={step.gate} change={(value) => patch('gate', value)} />
       {history && <SdlcStepHistory step={step} {...history} />}
       <div className="sdlc-step-actions">
@@ -68,8 +70,17 @@ export function FlowStep({ step, index, steps, skills, patch, move, remove, open
   </div>;
 }
 
-export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, busy, item, jobs, focusedJob, otherSchedules, save, run, schedule, removeSchedule, history }) {
+export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, busy, item, jobs, focusedJob, otherSchedules, save, run, schedule, inspectJob, removeSchedule, history }) {
   const [opened, setOpened] = useState(-1);
+  const edit = (index) => { setOpened(index); revealStep(index); };
+  useEffect(() => {
+    if (!item || !run || window.orbitSdlc) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('view') !== 'preflight') return;
+    url.searchParams.delete('view');
+    window.history.replaceState(window.history.state, '', url);
+    void run(edit, true);
+  }, [item]);
   const [at, setAt] = useState('');
   const [frequency, setFrequency] = useState('once');
   const target = useRef(null);
@@ -124,14 +135,15 @@ export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, bu
           <div>{variables.map((name) => <code key={name}>{'{{' + name + '}}'}</code>)}</div>
         </details>
         <div className="sdlc-primary-actions">
+          <PreflightButton disabled={busy || !item} open={() => run(edit, true)} />
           <button type="button" className="button secondary" disabled={busy} onClick={save}><Save size={14} /> Lưu luồng</button>
-          <button type="button" className="button primary" disabled={busy || !item} onClick={run}><Play size={14} /> Chạy luồng</button>
+          <button type="button" className="button primary" disabled={busy || !item} onClick={() => run(edit)}><Play size={14} /> Chạy luồng</button>
         </div>
       </> : <>
         <form className="sdlc-schedule-form" onSubmit={(event) => {
           event.preventDefault();
           const time = new Date(at).getTime();
-          if (Number.isFinite(time)) schedule({ at: time, frequency, zone });
+          if (Number.isFinite(time)) schedule({ at: time, frequency, zone }, (index) => { setTab('flow'); edit(index); });
         }}>
           <label>Ngày và giờ chạy<input type="datetime-local" required value={at} onChange={(event) => setAt(event.target.value)} /></label>
           <label>Lặp lại<select value={frequency} onChange={(event) => setFrequency(event.target.value)}>
@@ -147,6 +159,8 @@ export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, bu
             ref={job.id === focusedJob ? target : null} tabIndex={job.id === focusedJob ? -1 : undefined}>
             <CalendarClock size={15} /><span><strong>{job.flow.name}</strong><small>{job.item.replaceAll('/', ' / ')} · {job.frequency === 'daily' ? 'Hằng ngày' : 'Một lần'}</small>
               <small>{job.enabled ? localTime(job.nextAt, job.zone) + ' · ' + job.zone : 'Đã xếp hàng chạy'}</small></span>
+            <button type="button" aria-label={'Kiểm tra lịch ' + job.flow.name} title="Preflight lịch đã lưu" className="icon-button"
+              disabled={busy} onClick={() => inspectJob(job.id)}><ListChecks size={15} /></button>
             <button type="button" aria-label={'Xóa lịch ' + job.flow.name} className="icon-button" disabled={busy} onClick={() => removeSchedule(job.id)}><Trash2 size={14} /></button>
           </div>)}
           {otherSchedules > 0 && <p>{otherSchedules} lịch đang bật ở checkout khác.</p>}

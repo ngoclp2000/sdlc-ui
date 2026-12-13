@@ -1,3 +1,4 @@
+import { blockReason, checkResult, checksFor, occupancy, preflightReport } from '../server/preflight.mjs';
 import { decideGate, evaluateGate } from '../server/quality-gate.mjs';
 import { editPreset, visiblePresets } from '../server/factory-presets.mjs';
 import { routeAfter } from '../server/factory-routes.mjs';
@@ -118,6 +119,41 @@ function state(item) {
     overview: checkoutOverview(data.runs, data.jobs) });
 }
 
+const demoAgents = ['code-reviewer', 'qa-analyst'];
+function demoRetry(payload) {
+  const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload.runId);
+  if (!issue || issue.retryPending) throw new Error('Luồng đã có lần chạy mới.');
+  const original = data.runs.find(({ id }) => id === issue.id);
+  const index = issue.retryStep?.index;
+  const from = payload.mode === 'step' ? index : 0;
+  const override = retryOverride(original.flow.steps[index], index, payload.edit);
+  return { ...original, retry: { of: issue.id, mode: payload.mode, from, ...(override && { override }) } };
+}
+
+function demoCheck(task, schedule = false, from = task.retry?.from ?? 0, single = false) {
+  const checkout = data.workspaces.find((row) => row.id === task.workspace);
+  const steps = task.flow.steps.map((_, i) => stepForRun(task, i));
+  const paths = { spec: checkout.specs + '/' + task.item + '/spec.md', testcase: checkout.specs + '/' + task.item + '/testcase.md',
+    testData: checkout.testData + '/' + task.item + '.json', playwright: '.specify/tests/playwright.config.ts' };
+  const checks = [
+    occupancy(data.runs, task, schedule),
+    { key: 'folder', label: 'Thư mục work item', status: 'pass', detail: checkout.specs + '/' + task.item },
+    { key: 'reports', label: 'Thư mục báo cáo', status: 'pass', detail: 'report/ · Có quyền ghi' },
+    { key: 'cli', label: 'Claude Code CLI', status: 'pass', detail: 'Kết nối mô phỏng' },
+  ];
+  for (const rule of checksFor(steps, from, single)) {
+    if (rule.key === 'skill' || rule.key === 'agent') {
+      const found = (rule.key === 'skill' ? demoSkills : demoAgents).includes(rule.name);
+      checks.push(checkResult(rule, found, found ? 'Đã tìm thấy trong dự án mẫu.' : 'Không có trong danh mục mẫu.',
+        'Chọn tên có sẵn hoặc đổi mức kiểm tra của bước.'));
+    } else {
+      const found = !(rule.key === 'playwright' && task.workspace === 'demo-release');
+      checks.push(checkResult(rule, found, paths[rule.key], 'Bổ sung cấu hình Playwright của checkout.'));
+    }
+  }
+  return preflightReport(task, checkout.name, checks, Date.now(), from);
+}
+
 function simulate(record, previous = [], retry) {
   const run = { ...record, retry, status: 'running', createdAt: Date.now(), start: Date.now(), source: 'manual', steps: previous };
   data.runs.unshift(run);
@@ -134,7 +170,17 @@ function advance(run, index = run.steps.length) {
   run.status = 'running';
   const step = stepForRun(run, index);
   const current = { name: step.name, skill: step.skill, history: step.history, status: 'running', start: Date.now() };
+  const check = demoCheck(run, false, index, Boolean(run.preflight));
+  if (!run.preflight) run.preflight = check;
+  else current.preflight = check;
   run.steps.push(current);
+  if (check.blocked) {
+    run.error = blockReason(check);
+    run.status = 'failed';
+    run.end = Date.now();
+    Object.assign(current, { status: 'failed', result: run.error, preflight: check, end: run.end });
+    return;
+  }
   setTimeout(() => {
     if (run.status !== 'running') return;
     Object.assign(current, { status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.', end: Date.now() });
@@ -200,7 +246,13 @@ export async function demoSdlc(action, payload) {
     const entry = demoTestCases(payload).find(({ id }) => id === payload.caseId);
     return entry?.traces.map(({ attempt }, index) => ({ index, attempt, name: 'trace.zip' })) || [];
   }
-  if (action === 'agents') return ['code-reviewer', 'qa-analyst'];
+  if (action === 'agents') return demoAgents;
+  if (action === 'preflight') {
+    const task = payload.runId ? demoRetry(payload) : payload.jobId ? data.jobs.find((row) => row.id === payload.jobId) :
+      { workspace: data.active, item: payload.item, flow: normalizeFlow(payload.flow) };
+    if (!task) throw new Error('Không tìm thấy lịch đã chọn.');
+    return demoCheck(task, Boolean(payload.schedule || payload.jobId));
+  }
   if (action === 'skills') return demoSkills;
   if (action === 'retryOptions') {
     const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload);
@@ -242,16 +294,9 @@ export async function demoSdlc(action, payload) {
   if (action === 'stepHistory') return structuredClone(stepInputHistory(data, payload));
   if (action === 'restoreStep') return restoreStepInput(data, payload, makeId(), Date.now());
   if (action === 'retry') {
-    const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload.runId);
-    if (!issue || issue.retryPending) return { error: 'Luồng đã có lần chạy mới.' };
-    const original = data.runs.find(({ id }) => id === issue.id);
-    const { workspace, item, flow } = original;
-    const index = issue.retryStep?.index;
-    const from = payload.mode === 'step' ? index : 0;
-    const override = retryOverride(flow.steps[index], index, payload.edit);
+    const { workspace, item, flow, steps, retry } = demoRetry(payload);
     return simulate({ id: crypto.randomUUID(), workspace, item, flow },
-      original.steps.slice(0, from).map((step) => step.status === 'skipped' ? step : { ...step, reused: true }),
-      { of: issue.id, mode: payload.mode, from, ...(override && { override }) });
+      steps.slice(0, retry.from).map((step) => step.status === 'skipped' ? step : { ...step, reused: true }), retry);
   }
   if (action === 'run' || action === 'schedule') {
     const flow = data.flows.find((row) => row.id === payload.flowId);

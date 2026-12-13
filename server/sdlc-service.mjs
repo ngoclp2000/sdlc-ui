@@ -9,7 +9,9 @@ import { catalog } from './catalog.mjs';
 import { checkedPath, createRunFolder, getWorkItem, listArtifacts, normalizeWorkspace, readArtifact, scanWorkItems } from './sdlc-workspace.mjs';
 import { checkoutOverview, expand, nextDaily, normalizeFlow, normalizeSchedule, promoteRetryInput, retryOverride, stepForRun } from './sdlc-model.mjs';
 import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from './sdlc-history.mjs';
-import { runClaude } from './sdlc-runner.mjs';
+import { blockReason, conflictFor, occupancy, preflightReport } from './preflight.mjs';
+import { inspectTask } from './sdlc-preflight.mjs';
+import { probeClaude, runClaude } from './sdlc-runner.mjs';
 import { openSdlcDatabase } from './sdlc-database.mjs';
 import { readGateMetrics, testReport, testTraceFile, testTraces } from './sdlc-playwright.mjs';
 
@@ -34,7 +36,7 @@ async function agentNames(root) {
   return names;
 }
 
-export async function createSdlcService(profile, { config = () => '', runner = runClaude, clock = Date.now, notifyGate = () => {} } = {}) {
+export async function createSdlcService(profile, { config = () => '', runner = runClaude, probe = runner === runClaude ? probeClaude : null, clock = Date.now, notifyGate = () => {}, notifyBlocked = () => {} } = {}) {
   const database = await openSdlcDatabase(profile);
   let data = database.state;
   let queue = Promise.resolve();
@@ -78,10 +80,31 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     historyVersion: data.stepHistory[0]?.id || '',
   });
 
+  async function agents(entry, configDir) {
+    const lists = await Promise.all([agentNames(configDir), agentNames(path.join(entry.root, '.claude'))]);
+    return [...new Set(lists.flat())].sort();
+  }
+
+  function inspect(record, options = {}) {
+    return inspectTask(record, workspace(record.workspace), {
+      clock, agents, probe, from: record.continueAt ?? record.retry?.from ?? 0, ...options,
+    });
+  }
+
   function newRun(next, task, source, retry) {
     const id = randomUUID();
+    // Reserve the item inside the serialized write. A schedule can become due
+    // between the preview and confirmation, even while another checkout is open.
+    const conflict = conflictFor(next.runs, task);
+    let blocked;
+    if (conflict) {
+      const check = occupancy(next.runs, task);
+      if (source === 'manual') throw new Error(check.detail + ' ' + check.fix);
+      const preflight = preflightReport(task, workspace(task.workspace).name, [check], clock(), 0);
+      blocked = { status: 'failed', preflight, error: blockReason(preflight), end: clock() };
+    }
     next.runs.unshift({ id, workspace: task.workspace, item: task.item, flow: task.flow, configDir: task.configDir,
-      source, status: 'queued', createdAt: clock(),
+      source, status: 'queued', createdAt: clock(), ...blocked,
       ...(retry && { retry }), steps: retry ? task.steps.slice(0, retry.from).map((step) => step.status === 'skipped' ? step : { ...step, reused: true }) : [] });
     const done = next.runs.filter((run) => !['running', 'queued', 'waiting'].includes(run.status));
     if (done.length > 40) {
@@ -111,6 +134,26 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     let sessionId = previous?.sessionId || '';
     let failed = run.steps.some((entry) => entry.status === 'failed');
     const active = workspace(run.workspace);
+    async function verify(index, runPath, initial) {
+      const report = await inspect(run, {
+        from: index, single: !initial, runPath, signal, probe: initial ? probe : null,
+        occupancy: initial ? occupancy(data.runs.filter((row) => row.status === 'waiting'), run) : undefined,
+      });
+      signal.throwIfAborted();
+      if ((initial && !continuing) || report.blocked) await patchRun(run.id, (current) => {
+        if (initial && !continuing) current.preflight = report;
+        // Do not claim that step 1 failed when a later prerequisite blocked the entire run.
+        if (report.blocked && (index > 0 || report.checks.some((row) => row.status === 'block' && row.steps?.includes(index)))) {
+          const step = stepForRun(run, index);
+          current.steps[index] = { name: step.name, skill: step.skill, status: 'failed', end: clock(),
+            preflight: report, result: blockReason(report) };
+        }
+      });
+      if (report.blocked) throw new Error(blockReason(report));
+      return report;
+    }
+    const firstCheck = from < run.flow.steps.length ? await verify(from, continuing ? run.reportPath : undefined, true) : null;
+    signal.throwIfAborted();
     const item = await getWorkItem(active, run.item);
     const runPath = continuing ? run.reportPath : await createRunFolder(active, item, run.id);
     if (continuing && !await checkedPath(active.root, runPath)) throw new Error('Thư mục của lần chạy chờ duyệt đã bị di chuyển.');
@@ -139,6 +182,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     for (let index = from; index < run.flow.steps.length;) {
       signal.throwIfAborted();
       const step = stepForRun(run, index);
+      const inspection = index === from ? firstCheck : await verify(index, runPath, false);
       const keep = step.history === 'keep' && Boolean(sessionId);
       const forkFrom = !continuing && keep && index === from ? sessionId : '';
       const resume = keep && !forkFrom;
@@ -153,8 +197,10 @@ export async function createSdlcService(profile, { config = () => '', runner = r
         (priorGate ? '\nQuality Gate · ' + gateSummary(priorGate) : '') +
         (nextAction ? '\nViệc cần làm tiếp: ' + nextAction : '');
       await patchRun(run.id, (current) => {
-        current.steps[index] = { name: step.name, skill: step.skill, history: keep ? 'keep' : 'new', sessionId, status: 'running', start: clock() };
+        current.steps[index] = { name: step.name, skill: step.skill,
+          ...(index !== from || continuing ? { preflight: inspection } : {}), history: keep ? 'keep' : 'new', sessionId, status: 'running', start: clock() };
       });
+      signal.throwIfAborted();
       let result = '';
       let status = 'passed';
       let reportFile = '';
@@ -235,6 +281,13 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     return failed ? 'failed' : 'passed';
   }
 
+  function announceBlock(id) {
+    const run = data.runs.find((row) => row.id === id);
+    if (!run || run.source === 'manual' || run.status !== 'failed' ||
+        !(run.preflight?.blocked || run.steps.some((step) => step.preflight?.blocked))) return;
+    try { notifyBlocked(run); } catch (error) { console.error('Orbit Preflight:', error.message); }
+  }
+
   function pump() {
     if (closing || inFlight) return;
     const candidate = data.runs.findLast((run) => run.status === 'queued');
@@ -265,6 +318,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
             if (error) run.error = error;
             for (const step of run.steps) if (step.status === 'running') step.status = status;
           });
+          announceBlock(candidate.id);
         }
       }
     })().catch((error) => console.error('Orbit SDLC:', error.message)).finally(() => {
@@ -278,18 +332,23 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     ticking = true;
     try {
       const now = clock();
+      const collisions = [];
       if (data.jobs.some((job) => job.enabled && job.nextAt <= now)) await store((next) => {
         let count = 0;
         for (const job of next.jobs) {
           if (!job.enabled || job.nextAt > now) continue;
           const pending = next.runs.some((run) => run.source === job.id && ['queued', 'running', 'waiting'].includes(run.status));
-          if (!pending) job.lastRun = newRun(next, job, job.id);
+          if (!pending) {
+            job.lastRun = newRun(next, job, job.id);
+            if (next.runs[0].preflight?.blocked) collisions.push(job.lastRun);
+          }
           if (job.frequency === 'daily') job.nextAt = nextDaily(job, now);
           else { job.enabled = false; job.nextAt = null; }
           count++;
         }
         return count || undefined;
       });
+      collisions.forEach(announceBlock);
       pump();
     } finally { ticking = false; }
   }
@@ -316,8 +375,23 @@ export async function createSdlcService(profile, { config = () => '', runner = r
   timer.unref();
   refresh();
 
+  function retryTask(source, { runId, mode, edit } = {}) {
+    if (mode !== 'step' && mode !== 'full') throw new Error('Chọn cách chạy lại luồng.');
+    const original = source.runs.find(({ id }) => id === runId);
+    if (!original) throw new Error('Không tìm thấy lần chạy cần thử lại.');
+    const issue = checkoutOverview(source.runs, []).issues.find(({ id }) => id === runId);
+    if (!issue) throw new Error('Lần chạy này đã có kết quả mới hơn. Mở mục lỗi hiện tại để chạy lại.');
+    if (issue.retryPending) throw new Error('Luồng này đã có lần chạy đang chờ hoặc đang thực hiện.');
+    if (mode === 'step' && !issue.retryStep) throw new Error('Lỗi xảy ra ngoài một bước cụ thể. Chọn chạy lại cả luồng.');
+    const index = issue.retryStep?.index;
+    const override = retryOverride(original.flow.steps[index], index, edit);
+    return { workspace: original.workspace, item: original.item, flow: original.flow, configDir: original.configDir,
+      steps: original.steps, retry: { of: runId, mode, from: mode === 'step' ? index : 0, ...(override && { override }) } };
+  }
+
   async function task(payload) {
     const id = data.active;
+    if (payload?.workspace && payload.workspace !== id) throw new Error('Checkout đã thay đổi. Kiểm tra lại trước khi chạy.');
     const found = data.flows.find((flow) => flow.id === payload?.flowId && flow.workspace === id);
     if (!found) throw new Error('Lưu luồng trước khi chạy.');
     await getWorkItem(workspace(id), payload.item);
@@ -351,9 +425,20 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       if (![...listing.documents, ...listing.reports].some((entry) => entry.path === relative)) throw new Error('Đường dẫn tài liệu hoặc báo cáo không hợp lệ.');
       return checkedPath(selected.root, relative);
     },
-    async agents() {
-      const lists = await Promise.all([agentNames(config()), agentNames(path.join(workspace().root, '.claude'))]);
-      return [...new Set(lists.flat())].sort();
+    async agents() { return agents(workspace(), config()); },
+    async preflight(payload) {
+      let record;
+      if (payload?.runId) record = retryTask(data, payload);
+      else if (payload?.jobId) {
+        record = data.jobs.find((job) => job.id === payload.jobId);
+        if (!record) throw new Error('Không tìm thấy lịch đã chọn.');
+      } else {
+        const id = data.active;
+        if (payload?.workspace && payload.workspace !== id) throw new Error('Checkout đã thay đổi. Kiểm tra lại trước khi chạy.');
+        const flow = payload?.flow || data.flows.find((row) => row.id === payload?.flowId && row.workspace === id);
+        record = { workspace: id, item: payload?.item, flow: normalizeFlow(flow), configDir: config() };
+      }
+      return inspect(record, { occupancy: occupancy(data.runs, record, Boolean(payload.schedule || payload.jobId)) });
     },
     async skills() { return skillNames(workspace(), config()); },
     savePreset(input) { return store((next) => editPreset(next, 'savePreset', input, randomUUID)); },
@@ -409,21 +494,12 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       const skills = await skillNames(workspace(original.workspace), original.configDir ?? config()).catch(() => []);
       return { prompt, skill: skill || '', skills };
     },
-    async retry({ runId, mode, edit } = {}) {
-      if (mode !== 'step' && mode !== 'full') throw new Error('Chọn cách chạy lại luồng.');
-      const original = data.runs.find(({ id }) => id === runId);
-      if (!original) throw new Error('Không tìm thấy lần chạy cần thử lại.');
+    async retry(payload) {
+      const original = retryTask(data, payload);
       await getWorkItem(workspace(original.workspace), original.item);
       const id = await store((next) => {
-        const issue = checkoutOverview(next.runs, []).issues.find(({ id }) => id === runId);
-        if (!issue) throw new Error('Lần chạy này đã có kết quả mới hơn. Mở mục lỗi hiện tại để chạy lại.');
-        if (issue.retryPending) throw new Error('Luồng này đã có lần chạy đang chờ hoặc đang thực hiện.');
-        if (mode === 'step' && !issue.retryStep) throw new Error('Lỗi xảy ra ngoài một bước cụ thể. Chọn chạy lại cả luồng.');
-        const index = issue.retryStep?.index;
-        const override = retryOverride(original.flow.steps[index], index, edit);
-        return newRun(next, original, 'manual', {
-          of: runId, mode, from: mode === 'step' ? index : 0, ...(override && { override }),
-        });
+        const record = retryTask(next, payload);
+        return newRun(next, record, 'manual', record.retry);
       });
       pump();
       return { id };

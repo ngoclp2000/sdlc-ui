@@ -140,6 +140,31 @@ Mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự
 - **Báo cáo và hành động sau bước** ghi đầu ra theo mẫu trong `report/<lần-chạy>/`, chọn chạy bước tiếp hoặc dừng theo kết quả và đưa ghi chú bàn giao vào prompt của bước kế tiếp. Mục **Biến dùng trong prompt và báo cáo** liệt kê các biến có thể dùng, gồm `{{workItem}}`, `{{specPath}}`, `{{previousResult}}` và `{{result}}`. Orbit tạo `orbit-run.md` để tập hợp kết quả và session của từng bước.
 - **Lịch chạy** lưu bản luồng tại lúc đặt lịch. Hỗ trợ một lần hoặc hằng ngày theo múi giờ lúc tạo lịch. Orbit chạy lịch khi còn mở trong khay. Nếu mở lại sau khi đã đến hạn, Orbit xếp hàng một lần chạy bù. Lần chạy bị ngắt khi thoát hẳn có trạng thái riêng để dễ kiểm tra trước khi chạy lại.
 
+### Preflight Check
+
+Trong **Work items → Điều phối** hoặc **Factory → Thiết kế**, chọn **Preflight** để kiểm tra cả bản nháp trước khi lưu. Chọn nhãn trạng thái để lọc, bấm số bước để mở đúng cấu hình và chọn **Kiểm tra lại** sau khi sửa. Khi bấm chạy, chạy lại hoặc đặt lịch, Orbit mở bảng kiểm tra để bạn xác nhận. Đóng bảng sẽ giữ nguyên bản nháp. Bạn cũng có thể kiểm tra bản cấu hình riêng của từng lịch bằng biểu tượng danh sách bên cạnh lịch đó.
+
+Orbit kiểm tra thư mục work item, quyền tạo hoặc ghi báo cáo, luồng đang chạy trên cùng work item trong checkout và trạng thái đăng nhập bằng `claude auth status`. Lệnh này chạy trong môi trường của checkout, gồm cả WSL. Preflight không gửi prompt, tạo báo cáo hoặc chạy Playwright. Orbit không lưu đầu ra của lệnh xác thực vào kết quả. Nếu CLI không hỗ trợ truy vấn hoặc không trả về trạng thái rõ ràng, Orbit hiện cảnh báo. CLI thiếu hoặc xác nhận chưa đăng nhập sẽ chặn chạy. Kiểm tra quyền thư mục không đảm bảo ổ đĩa còn chỗ hay quyền không thay đổi sau đó.
+
+Mở **Preflight Check** trong từng bước để cấu hình spec, testcase, JSON test data, cấu hình Playwright, skill và agent chính. Claude và skill tự quyết định việc sinh subagent.
+
+| Mức | Khi thiếu điều kiện |
+| --- | --- |
+| Tự động | Cảnh báo về tài liệu. Kiểm tra skill và agent khi đã chỉ định, kiểm tra Playwright khi có nhắc đến hoặc Quality Gate yêu cầu báo cáo. |
+| Bắt buộc từ đầu | Chặn trước khi chạy đường thành công. Với nhánh chỉ chạy khi lỗi, kiểm tra bắt buộc khi đi vào trạm. |
+| Bắt buộc khi tới bước | Báo trước và kiểm tra lại ngay trước bước tương ứng. Dùng khi trạm trước tạo tệp đầu vào. |
+| Cảnh báo | Luôn kiểm tra điều kiện này, cho phép chạy tiếp. |
+| Bỏ qua | Bỏ kiểm tra tùy chọn này tại bước đã chọn. |
+
+Orbit tìm `playwright.config.*` trong thư mục gốc, `tests`, `.specify/tests` và thư mục cha của test data. Chỉ kiểm tra tệp cấu hình, không kiểm tra trình duyệt đã cài hay kết quả kiểm thử. Orbit đọc JSON tối đa 4 MiB để kiểm tra cú pháp. Với plugin, agent tích hợp hoặc đường dẫn riêng không có trong danh mục, chọn mức cảnh báo nếu cần.
+
+- Lần chạy lại dùng đúng checkout, cấu hình và chỉnh sửa tạm của lần thử. Khi chạy từ bước lỗi, Orbit bỏ qua đầu vào của các bước đã hoàn tất và kiểm tra những báo cáo cần dùng lại.
+- Khi tới lượt, sau khi duyệt Quality Gate và trước mỗi trạm, Orbit kiểm tra lại các điều kiện liên quan. Nếu bị chặn, Orbit dừng trước khi gửi prompt của bước đó. Các bước đã chạy vẫn giữ kết quả.
+- Luồng đang chạy hoặc xếp hàng trên cùng work item chặn lượt trùng. Luồng chờ duyệt chỉ gây cảnh báo. Nếu một lịch hằng ngày còn lượt trước đang chờ duyệt, Orbit giữ lượt đó và bỏ qua kỳ trùng.
+- Mỗi lịch giữ bản cấu hình lúc đặt. Lượt bị chặn xuất hiện trong **Tổng quan checkout**, có thông báo desktop nếu hệ điều hành cho phép và không tự thử lại ngay. Lịch hằng ngày vẫn chạy vào kỳ tiếp theo. Mở **Lần chạy → Preflight** để xem kết quả lưu trong SQLite.
+
+Bản web mẫu dùng `?workspace=sdlc&view=preflight` để xem ví dụ work item đang bận. Bản này dùng dữ liệu mô phỏng và không truy cập máy của bạn.
+
 ### SDLC Factory 2.0
 
 Trong **Luồng SDLC → Factory**, chọn checkout và work item. **Thiết kế** cho phép sửa luồng của checkout, nhân bản hoặc **Tạo từ Spec Kit** để bắt đầu bản nháp gồm Đặc tả, Lập kế hoạch, Chia việc, Triển khai, Kiểm thử và Bàn giao. Orbit ưu tiên lệnh `speckit.<tên>` hoặc `speckit-<tên>` có trong danh sách skill. Trạm không có lệnh phù hợp hiển thị **Chỉ prompt**. Kiểm thử và Bàn giao dùng prompt mặc định.

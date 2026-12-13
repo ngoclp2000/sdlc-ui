@@ -1,3 +1,4 @@
+import { PreflightButton, PreflightHistory, revealStep } from './Preflight.jsx';
 import { GateResult } from './QualityGate.jsx';
 import React, { useEffect, useState } from 'react';
 import { Activity, ArrowUpRight, BookMarked, Bot, Boxes, Clock3, Copy, Factory, FileText, Hammer, Layers, Network, Play, Plus, Save, Square, Timer, Workflow } from 'lucide-react';
@@ -87,6 +88,7 @@ function Monitor({ run, item, busy, stop, decide, report, history, library, obse
           <p><strong>{completed} / {line.length}</strong> trạm hoàn tất</p>
           <div className="factory-meter">{line.map((row, i) => <i key={i} data-status={row.status} />)}</div>
           <p>{run.retry ? 'Chạy lại' : run.source === 'manual' ? 'Thủ công' : 'Theo lịch'} · {stamp.format(run.createdAt)}</p>
+          <PreflightHistory report={record?.preflight || run.preflight} />
           {run.error && <pre role="alert">{run.error}</pre>}
           <div className="factory-actions">
             <button type="button" className="button secondary" disabled={busy} onClick={() => history(run)}>Lịch sử <ArrowUpRight size={14} /></button>
@@ -162,6 +164,7 @@ function Designer({ flow, setFlow, skills, changeFlow, dirty, saved, history, bu
 export default function SdlcFactory({ items, item, changeItem, runs, queue, flow, setFlow, flows, skills,
   busy, demo, history, openRun, report, save, run, stop, decide, dirty, hasDraft, initialRun, canRun, presets, persist, observer, restore, initialStation = 0 }) {
   const [selected, select] = useState(initialStation);
+  const edit = (index) => { select(index); revealStep(index); };
   const [modal, openLibrary] = useState(null);
   const index = Math.min(selected, flow.steps.length - 1);
   const library = <button type="button" className="button secondary open-library" disabled={busy}
@@ -223,9 +226,10 @@ export default function SdlcFactory({ items, item, changeItem, runs, queue, flow
           {flows.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
         </select></label>
         <div className="factory-actions">
+          <PreflightButton disabled={busy || !canRun} open={() => run(edit, true)} />
           <button className="button secondary" type="button" disabled={busy || !dirty} onClick={save}><Save size={14} /> Lưu luồng</button>
           <button className="button primary" type="button" disabled={busy || !canRun} onClick={async () => {
-            const id = await run();
+            const id = await run(edit);
             if (id) { pick(id); setMode('monitor'); }
           }}><Play size={14} /> {dirty ? 'Lưu và chạy' : demo ? 'Chạy thử' : 'Chạy luồng'}</button>
         </div>

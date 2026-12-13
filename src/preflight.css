@@ -1,0 +1,63 @@
+.sdlc .pf-open { color:var(--sdlc-accent); }
+.sdlc .sdlc-primary-actions, .factory-controls .factory-actions { flex-wrap:wrap; }
+.sdlc .pf-editor > summary small { margin-left:auto; color:var(--sdlc-muted); font-weight:400; }
+.sdlc .pf-editor > label { display:grid; grid-template-columns:minmax(80px,1fr) minmax(100px,1.2fr); align-items:center; gap:5px; }
+.sdlc .pf-editor p { color:var(--sdlc-muted); font-size:11px; line-height:1.55; }
+.sdlc .pf-editor select { font-size:11px; }
+.sdlc .pf-dialog { width:min(680px,94vw); max-width:none; max-height:calc(100dvh - 32px); border:1px solid #424554;
+  border-radius:16px; background:var(--sdlc-panel); color:var(--sdlc-ink); padding:0; }
+.pf-dialog[open] { display:flex; flex-direction:column; }
+html:has(.pf-dialog[open]) { overflow:hidden; }
+.pf-dialog header,.pf-verdict > div,.pf-filters,.pf-filters button,.pf-dialog footer > div,.pf-history > summary,.pf-steps button {
+  display:flex; align-items:center; gap:8px;
+}
+.pf-dialog header { padding:17px 21px; gap:12px; border-bottom:1px solid var(--sdlc-edge); }
+.pf-dialog header .sdlc-panel-icon { height:36px; width:36px; border-radius:10px; }
+.pf-dialog header h2 { font-size:17px; font-weight:650; }
+.pf-dialog header > button,.pf-verdict time { margin-left:auto; }
+.pf-dialog .pf-loading { padding:32px 22px; font-size:13px; }
+.pf-dialog .pf-loading[role=alert] { color:#ffb0b0; }
+.pf-dialog .pf-verdict { padding:18px 21px 10px; }
+.pf-verdict > div { color:var(--signal); font-size:16px; margin-bottom:5px; }
+.pf-verdict p { overflow-wrap:anywhere; }
+.pf-verdict time { font:11px var(--mono); color:var(--sdlc-muted); }
+.pf-dialog .pf-filters { padding:6px 21px 14px; gap:6px; flex-wrap:wrap; }
+.pf-filters button,.pf-steps button,.pf-steps span { background:var(--sdlc-chip); color:var(--sdlc-muted); padding:5px 8px; font-size:11px;
+  border:1px solid transparent; border-radius:6px; gap:4px; }
+.pf-filters button[aria-pressed=true],.pf-filters button:hover,.pf-steps button:hover { border-color:#686c83; color:white; background:#333542; }
+.pf-scroll { padding:0 21px; min-height:95px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; border-top:1px solid var(--sdlc-edge); }
+.pf-scroll:focus-visible { outline:1px solid var(--accent); outline-offset:-2px; }
+.sdlc [data-check=pass] { --signal:#b7e58b; }
+.sdlc [data-check=warn] { --signal:#f4c883; }
+.sdlc [data-check=later] { --signal:#a6c6ff; }
+.sdlc [data-check=block] { --signal:#ff9c9c; }
+.pf-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:start; gap:10px; padding:12px 0; font-size:13px; overflow-wrap:anywhere; }
+.pf-row + .pf-row { border-top:1px solid #323440; }
+.pf-row > svg,.pf-filters button svg { color:var(--signal); }
+.pf-row > svg { margin-top:2px; }
+.sdlc .pf-row p { color:var(--sdlc-muted); font-size:12px; line-height:1.5; margin-top:2px; }
+.sdlc .pf-row .pf-fix { color:#e3dfd9; margin-top:4px; }
+.pf-steps { display:flex; justify-content:end; flex-wrap:wrap; gap:4px; max-width:206px; }
+.pf-steps button,.pf-steps span { padding:3px 5px; font-size:10px; color:#cfceed; }
+.pf-dialog footer { padding:13px 21px 17px; border-top:1px solid var(--sdlc-edge); }
+.pf-dialog footer > div { flex-wrap:wrap; margin-top:12px; }
+.pf-dialog footer button:first-child { margin-right:auto; }
+.sdlc .pf-history { border:1px solid var(--sdlc-edge); padding:8px; border-radius:7px; margin:6px 0; }
+.sdlc .pf-history > summary { color:var(--sdlc-accent); font-size:11px; }
+.sdlc .pf-history .pf-row { grid-template-columns:auto minmax(0,1fr); font-size:11px; gap:5px; }
+.sdlc .pf-history .pf-row p { font-size:11px; }
+.pf-history .pf-steps { grid-column:2; justify-content:start; max-width:none; }
+@media (max-width:620px) {
+  .pf-dialog header,.pf-dialog .pf-verdict,.pf-dialog footer { padding:12px; }
+  .pf-dialog .pf-filters { padding:0 12px 10px; }
+  .pf-scroll { padding:0 12px; }
+  .pf-row { grid-template-columns:auto minmax(0,1fr); gap:6px; }
+  .pf-steps { grid-column:2; max-width:none; justify-content:start; }
+  .pf-dialog footer > div { gap:5px; }
+  .pf-dialog footer button.button { padding:6px 8px; }
+  .pf-dialog .pf-verdict > div { font-size:14px; }
+}
+@media (max-height:560px) {
+  .pf-dialog[open] { display:block; overflow:auto; }
+  .pf-scroll { overflow:visible; }
+}

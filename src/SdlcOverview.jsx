@@ -27,7 +27,7 @@ function OverviewRow({ row, checkout, showPath, scheduled, open, busy }) {
     {row.reason && <span className="gate-why">{row.reason}</span>}
     <span className="sdlc-overview-row-foot">
       <time dateTime={new Date(row.at).toISOString()}>{time.format(row.at)}{scheduled && row.zone && ' · ' + row.zone}</time>
-      {row.reason && <strong>Xem và duyệt</strong>}<ChevronRight size={15} />
+      {row.reason && <strong>{row.status === 'waiting' ? 'Xem và duyệt' : 'Xem lỗi'}</strong>}<ChevronRight size={15} />
     </span>
   </button>;
 }
@@ -114,7 +114,7 @@ export default function SdlcOverview({ workspaces, overview, open, retryOptions,
   const matches = (row) => {
     const checkout = checkouts.get(row.workspace);
     return checkout && (!scope || row.workspace === scope) &&
-      [row.item.replaceAll('/', ' '), row.flowName, row.step, checkout.name, checkout.root]
+      [row.item.replaceAll('/', ' '), row.flowName, row.step, row.reason, checkout.name, checkout.root]
         .some((value) => value?.toLocaleLowerCase('vi').includes(search));
   };
 

@@ -738,3 +738,246 @@ test('daily schedules skip overlapping reviews and keep their saved gate configu
   assert.equal((await finished(service)).status, 'waiting');
   assert.equal(service.state().runs.length, 2);
 });
+
+test('preflight inspects unsaved drafts without saving, running, creating report folders or returning file contents', async (t) => {
+  const { root, items, temporary, openService } = await fixture(t);
+  const configDir = path.join(temporary, 'user');
+  await mkdir(path.join(configDir, 'commands'), { recursive: true });
+  await mkdir(path.join(root, '.claude', 'agents'), { recursive: true });
+  await writeFile(path.join(configDir, 'commands', 'spec.review.md'), 'Private skill content');
+  await writeFile(path.join(root, '.claude', 'agents', 'test.md'), '---\nname: tester\n---\nPrivate prompt');
+  await writeFile(path.join(root, '.specify', 'tests', 'playwright.config.ts'), 'throw new Error("never execute")');
+  await rm(path.join(items, 'report'), { recursive: true });
+  let calls = 0;
+  const service = await openService({ config: () => configDir, runner: () => { calls++; } });
+  await service.configure(root);
+  const before = service.state();
+  const step = { ...defaultStep, skill: '/spec.review', agent: 'tester', prompt: 'Private argument',
+    preflight: { playwright: 'required', skill: 'required', agent: 'required', testData: 'required' } };
+  const inspect = () => service.preflight({ item: key, flow: { name: 'Draft', steps: [step] } });
+  const report = await inspect();
+  assert.ok(report.checks.every((row) => row.status === 'pass'));
+  assert.doesNotMatch(JSON.stringify(report), /Private|never execute|Luồng xuất bản|publish/);
+  await assert.rejects(readFile(path.join(items, 'report')), { code: 'ENOENT' });
+  await writeFile(path.join(root, '.claude', 'settings.json'), JSON.stringify({ skillOverrides: { 'spec.review': 'off' } }));
+  assert.equal((await inspect()).checks.find((row) => row.key === 'skill').status, 'block');
+  await writeFile(path.join(root, '.specify', 'tests/testdata', key + '.json'), '{"secret": "Private value"');
+  const invalid = await inspect();
+  assert.equal(invalid.blocked, true);
+  assert.match(invalid.checks.find((row) => row.key === 'testData').fix, /JSON/);
+  assert.doesNotMatch(JSON.stringify(invalid), /Private/);
+  assert.equal(calls, 0);
+  assert.deepEqual(service.state(), before);
+  for (const preflight of [{ spec: 'bypass' }, { cli: 'off' }, [], { spec: false }]) {
+    await assert.rejects(service.save({ name: 'Bad', steps: [{ ...step, preflight }] }), /Preflight/);
+  }
+});
+
+test('mandatory preflight cannot be bypassed by calling run directly, and records the blocking cause', async (t) => {
+  const { root, items, openService } = await fixture(t);
+  let calls = 0;
+  let connected = false;
+  const service = await openService({ runner: async ({ sessionId }) => { calls++; return { sessionId, text: 'OK' }; },
+    probe: async () => ({ key: 'cli', label: 'CLI', status: connected ? 'pass' : 'block', detail: 'Login' }) });
+  await service.configure(root);
+  const flow = await service.save({ name: 'Read', steps: [{ ...defaultStep, preflight: { spec: 'required', testcase: 'warn' } }] });
+  const payload = { flowId: flow.id, item: key };
+  await service.run(payload);
+  const first = await finished(service);
+  assert.equal(first.status, 'failed');
+  assert.equal(first.steps.length, 0);
+  assert.match(service.state().overview.issues[0].reason, /CLI/);
+  connected = true;
+  assert.equal((await service.preflight(payload)).blocked, false);
+  await writeFile(path.join(items, 'spec.md'), '  ');
+  await service.run(payload);
+  const second = await finished(service);
+  assert.equal(second.preflight.blocked, true);
+  assert.equal(second.reportPath, undefined);
+  assert.equal(calls, 0);
+  await writeFile(path.join(items, 'spec.md'), 'Fixed');
+  await rm(path.join(items, 'testcase.md'));
+  await service.retry({ runId: second.id, mode: 'step' });
+  const last = await finished(service);
+  assert.equal(last.status, 'passed');
+  assert.equal(last.preflight.checks.find(({ key }) => key === 'testcase').status, 'warn');
+  assert.equal(calls, 1);
+});
+
+test('entry requirements allow generated input, check again after a station and ignore unreachable steps', async (t) => {
+  const { root, items, openService } = await fixture(t);
+  const input = path.join(items, 'testcase.md');
+  await rm(input);
+  const calls = [];
+  let produce = true;
+  const service = await openService({ runner: async ({ prompt, sessionId }) => {
+    calls.push(prompt);
+    if (produce) await writeFile(input, 'generated');
+    return { sessionId, text: 'OK' };
+  } });
+  await service.configure(root);
+  const flow = await service.save({ name: 'Generate', steps: [
+    { ...defaultStep, preflight: { testcase: 'off' }, onSuccess: 'step:2' },
+    { ...defaultStep, output: '', skill: 'unused', preflight: { skill: 'required' } },
+    { ...defaultStep, output: '', preflight: { testcase: 'entry' } },
+  ] });
+  const task = { item: key, flowId: flow.id };
+  const report = await service.preflight(task);
+  assert.equal(report.blocked, false);
+  assert.equal(report.checks.find((r) => r.key === 'testcase').status, 'later');
+  assert.ok(!report.checks.some((r) => r.key === 'skill'));
+  await service.run(task);
+  assert.equal((await finished(service)).status, 'passed');
+  assert.equal(calls.length, 2);
+  produce = false;
+  await rm(input);
+  await service.run(task);
+  const failed = await finished(service);
+  assert.equal(failed.steps[2].preflight.blocked, true);
+  assert.equal(calls.length, 3);
+  assert.equal(service.state().overview.issues[0].retryStep.index, 2);
+  await writeFile(input, 'fixed');
+  await service.retry({ runId: failed.id, mode: 'step' });
+  assert.equal((await finished(service)).status, 'passed');
+  assert.equal(calls.length, 4);
+});
+
+test('a conditional recovery station blocks on entry only and retry uses the temporary skill in the original checkout', async (t) => {
+  const { root, temporary, openService } = await fixture(t);
+  const calls = [];
+  const service = await openService({ runner: async ({ skill, workspace, sessionId }) => {
+    calls.push([skill, workspace.name]);
+    if (calls.length === 1) throw new Error('fail');
+    return { sessionId, text: 'ok' };
+  } });
+  await service.configure(root);
+  const flow = await service.save({ name: 'Route', steps: [
+    { ...defaultStep, onSuccess: 'stop', onFailure: 'next' },
+    { ...defaultStep, output: '', skill: 'missing', preflight: { skill: 'required' } },
+  ] });
+  const task = { item: key, flowId: flow.id };
+  assert.equal((await service.preflight(task)).checks.find((row) => row.key === 'skill').status, 'later');
+  await service.run(task);
+  const run = await finished(service);
+  assert.equal(run.steps[1].preflight.blocked, true);
+  assert.equal(calls.length, 1);
+  const next = await service.save({ name: 'One', steps: [{ ...defaultStep, skill: 'missing', preflight: { skill: 'required' } }] });
+  await service.run({ ...task, flowId: next.id });
+  const blocked = await finished(service);
+  await mkdir(path.join(root, '.claude', 'commands'), { recursive: true });
+  await writeFile(path.join(root, '.claude', 'commands', 'fixed.md'), '# Retry');
+  await service.configure(temporary);
+  const retry = { runId: blocked.id, mode: 'step', edit: { skill: '/fixed' } };
+  assert.equal((await service.preflight(retry)).blocked, false);
+  assert.equal((await service.preflight({ ...retry, edit: undefined })).blocked, true);
+  await service.retry(retry);
+  await service.select(blocked.workspace);
+  const done = await finished(service);
+  assert.equal(done.status, 'passed');
+  assert.deepEqual(calls.at(-1), ['fixed', 'checkout']);
+  assert.equal(done.flow.steps[0].skill, 'missing');
+});
+
+test('daily jobs keep preflight rules in SQLite and recheck on each occurrence', async (t) => {
+  const { root, items, openService } = await fixture(t);
+  let now = Date.now(), calls = 0;
+  const alerts = [];
+  const options = { clock: () => now, notifyBlocked: (run) => alerts.push(run.id),
+    runner: async ({ sessionId }) => { calls++; return { sessionId, text: 'OK' }; } };
+  let service = await openService(options);
+  await service.configure(root);
+  const flow = await service.save({ name: 'Nightly', steps: [{ ...defaultStep, preflight: { spec: 'required' } }] });
+  const job = await service.schedule({ item: key, flowId: flow.id, schedule: { frequency: 'daily', zone: 'UTC', at: now + 1000 } });
+  await service.save({ ...flow, steps: [{ ...flow.steps[0], preflight: { spec: 'off' } }] });
+  await service.close();
+  await rm(path.join(items, 'spec.md'));
+  service = await openService(options);
+  assert.equal((await service.preflight({ jobId: job.id })).blocked, true);
+  assert.equal((await service.preflight({ item: key, flowId: flow.id })).blocked, false);
+  now += 2000;
+  await service.tick();
+  const failed = await finished(service);
+  assert.equal(failed.source, job.id);
+  assert.deepEqual(alerts, [failed.id]);
+  assert.equal(failed.preflight.blocked, true);
+  assert.equal(calls, 0);
+  await writeFile(path.join(items, 'spec.md'), 'Restored');
+  now = service.state().jobs[0].nextAt;
+  await service.tick();
+  assert.equal((await finished(service)).status, 'passed');
+  assert.equal(calls, 1);
+  assert.equal(service.state().overview.issues.length, 0);
+});
+
+test('approval rechecks inputs, collisions are serialized, report path must be a directory', async (t) => {
+  const { root, items, openService } = await fixture(t);
+  let calls = 0;
+  const service = await openService({ runner: async ({ sessionId }) => { calls++; return { sessionId, text: 'Ready' }; } });
+  await service.configure(root);
+  const flow = await service.save({ name: 'Human', steps: [
+    { ...defaultStep, gate: manualGate }, { ...defaultStep, output: '', preflight: { spec: 'required' } },
+  ] });
+  const task = { item: key, flowId: flow.id };
+  const outcomes = await Promise.allSettled([service.run(task), service.run(task)]);
+  assert.equal(outcomes.filter((row) => row.status === 'fulfilled').length, 1);
+  const run = await finished(service);
+  assert.equal(run.status, 'waiting');
+  await rm(path.join(items, 'spec.md'));
+  await service.decide({ runId: run.id, reviewId: run.steps[0].gate.reviewId, approved: true, note: '' });
+  const failed = await finished(service);
+  assert.equal(failed.steps[1].preflight.blocked, true);
+  assert.equal(calls, 1);
+  await rm(path.join(items, 'report'), { recursive: true });
+  await writeFile(path.join(items, 'report'), 'wrong');
+  assert.equal((await service.preflight(task)).checks.find((row) => row.key === 'reports').status, 'block');
+  assert.equal((await service.preflight({ runId: run.id, mode: 'step' })).checks.find((row) => row.key === 'reuse').status, 'block');
+});
+
+test('only one scheduled occurrence reserves an item, even across flows, with one alert for the blocked job', async (t) => {
+  const { root, openService } = await fixture(t);
+  const alerts = [], calls = [];
+  let now = Date.now();
+  const service = await openService({ clock: () => now, notifyBlocked: (run) => alerts.push(run.id),
+    runner: async ({ sessionId }) => { calls.push(sessionId); return { sessionId, text: 'Done' }; } });
+  await service.configure(root);
+  for (const name of ['One', 'Two']) {
+    const flow = await service.save({ name, steps: [defaultStep] });
+    await service.schedule({ item: key, flowId: flow.id, schedule: { frequency: 'once', zone: 'UTC', at: now + 1500 } });
+  }
+  now += 2000;
+  await service.tick();
+  await service.tick();
+  for (let i = 0; i < 100 && service.state().overview.active.length; i++) await delay(20);
+  const { runs, jobs } = service.state();
+  assert.equal(runs.length, 2);
+  assert.equal(calls.length, 1);
+  assert.equal(runs.find((run) => run.status === 'passed').steps.length, 1);
+  const blocked = runs.find((run) => run.status === 'failed');
+  assert.equal(blocked.preflight.checks[0].key, 'occupancy');
+  assert.deepEqual(alerts, [blocked.id]);
+  assert.ok(jobs.every((job) => !job.enabled && job.lastRun));
+});
+
+test('preflight honors custom roots and rejects linked test data without returning the target contents', async (t) => {
+  const { root, temporary, openService } = await fixture(t);
+  const service = await openService({ runner: () => assert.fail("Preview must not run Claude") });
+  await mkdir(path.join(root, 'specs', key), { recursive: true });
+  const custom = path.join(root, 'inputs', key + '.json');
+  await mkdir(path.dirname(custom), { recursive: true });
+  await service.configure(root, { specs: 'specs', testData: 'inputs' });
+  await writeFile(custom, '{"token":"private"}');
+  const flow = { name: 'Custom', steps: [{ ...defaultStep, preflight: { testData: 'required', spec: 'off', testcase: 'off' } }] };
+  const probe = () => service.preflight({ item: key, flow });
+  const report = await probe();
+  assert.equal(report.checks.find((row) => row.key === 'testData').detail, 'inputs/' + key + '.json');
+  assert.ok(!report.blocked);
+  assert.doesNotMatch(JSON.stringify(report), /private/);
+  if (process.platform === 'win32') return;
+  await rm(custom);
+  const outside = path.join(temporary, 'private.json');
+  await writeFile(outside, '{"secret":"private"}');
+  await symlink(outside, custom);
+  const blocked = await probe();
+  assert.ok(blocked.blocked);
+  assert.doesNotMatch(JSON.stringify(blocked), /private/);
+});

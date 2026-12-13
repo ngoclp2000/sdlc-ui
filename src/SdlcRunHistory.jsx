@@ -1,3 +1,4 @@
+import { PreflightHistory } from './Preflight.jsx';
 import { GateResult } from './QualityGate.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Factory, FileText, GitCompareArrows, Save, Square } from 'lucide-react';
@@ -176,10 +177,12 @@ export default function SdlcRunHistory({ runs, focusedRun, report, stop, decide,
             <Factory size={14} /> Xem trong Factory</button>
           {run.retry && <RetryComparison run={run} original={byId.get(run.retry.of)} report={report}
             flow={flows.find(({ id, workspace }) => id === run.flow.id && workspace === run.workspace)} draft={draft} busy={busy} save={save} />}
+          <PreflightHistory report={run.preflight} />
           {run.error && <pre>{run.error}</pre>}
           {run.steps.map((step, number) => <div key={number} className="sdlc-run-step">
             <div><strong>{number + 1}. {step.name}</strong><Status entry={step} /></div>
             {step.status !== 'skipped' && <small>{step.skill ? '/' + step.skill + ' · ' : ''}{step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}{step.sessionId && ' · ' + step.sessionId}</small>}
+            {step.preflight && !(run.preflight?.blocked && run.preflight.from === number) && <PreflightHistory report={step.preflight} />}
             {step.gate && <GateResult index={number} {...{ run, busy, decide, report }} />}
             {step.result && <details open={run.id === focusedRun && step.status === 'failed'}><summary>Kết quả của bước</summary><pre>{step.result}</pre></details>}
             {step.nextAction && <p>Việc tiếp theo · {step.nextAction}</p>}

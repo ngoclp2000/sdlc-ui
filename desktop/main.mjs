@@ -111,7 +111,7 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
       if (error) throw new Error(error);
       return { ok: true };
     }
-    if (['state', 'select', 'items', 'artifacts', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
+    if (['state', 'select', 'items', 'artifacts', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'preflight', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
       'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop', 'decide'].includes(action)) {
       return sdlc[action](payload);
     }
@@ -328,12 +328,13 @@ function closeNotifications() {
   deliveredNotifications.clear();
 }
 
-function showGateNotification(run) {
+function showRunNotification(run) {
   if (!Notification.isSupported()) return;
   const step = run.steps.at(-1);
+  const blocked = run.status === 'failed';
   const notification = new Notification({
-    title: 'Orbit · #' + run.item.split('/').at(-1) + ' chờ duyệt',
-    body: step.name + ' · ' + (step.gate.reasons[0] || 'Xem kết quả trước khi tiếp tục.'),
+    title: 'Orbit · #' + run.item.split('/').at(-1) + (blocked ? ' bị chặn trước khi chạy' : ' chờ duyệt'),
+    body: blocked ? run.flow.name + ' · ' + run.error : step.name + ' · ' + (step.gate.reasons[0] || 'Xem kết quả trước khi tiếp tục.'),
     icon: join(app.getAppPath(), 'build', 'icon.png'),
   });
   deliveredNotifications.add(notification);
@@ -344,7 +345,7 @@ function showGateNotification(run) {
     forget();
     const url = new URL(entryUrl);
     url.searchParams.set('workspace', 'sdlc');
-    url.searchParams.set('review', run.id);
+    url.searchParams.set(blocked ? 'blocked' : 'review', run.id);
     revealWindow(url.href);
   });
   notification.show();
@@ -408,7 +409,7 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
     });
     const sourceSettings = await createSourceSettings(profile, undefined, interactions);
     let sdlcError;
-    const sdlc = await createSdlcService(profile, { notifyGate: showGateNotification, config: () => sourceSettings.current.configDir }).catch((error) => {
+    const sdlc = await createSdlcService(profile, { notifyGate: showRunNotification, notifyBlocked: showRunNotification, config: () => sourceSettings.current.configDir }).catch((error) => {
       sdlcError = error.message;
       console.error('Orbit SDLC:', error.message);
       return null;
