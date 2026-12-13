@@ -1,3 +1,4 @@
+import { GateResult } from './QualityGate.jsx';
 import React, { useEffect, useState } from 'react';
 import { Activity, ArrowUpRight, BookMarked, Bot, Boxes, Clock3, Copy, Factory, FileText, Hammer, Layers, Network, Play, Plus, Save, Square, Timer, Workflow } from 'lucide-react';
 import { runLabels, variables, workItemParts } from '../server/sdlc-model.mjs';
@@ -30,12 +31,13 @@ function ViewSwitch({ graph, toggle }) {
   </div>;
 }
 
-function Monitor({ run, item, busy, stop, report, history, library }) {
+function Monitor({ run, item, busy, stop, decide, report, history, library }) {
   const [graph, toggle] = useState(false);
   const [pinned, pin] = useState(null);
   const { line, position, completed } = productionLine(run);
   const index = pinned ?? position;
   const { step, record, status, label } = line[index];
+  useEffect(() => { if (run.status === 'waiting') pin(null); }, [run.status, position]);
   const active = run.status === 'running';
   return <>
     <div className="factory-view"><ViewSwitch graph={graph} toggle={toggle} />{library}</div>
@@ -56,6 +58,7 @@ function Monitor({ run, item, busy, stop, report, history, library }) {
             <span>{!index || (record?.history || step.history) !== 'keep' ? 'Session mới' : 'Giữ lịch sử'}</span>
             {step.output && <span><FileText size={13} />{step.output}</span>}
           </div>
+          {record?.gate && <GateResult key={index} {...{ run, index, busy, decide, report }} />}
           {step.agent && <p>Agent · {step.agent}</p>}
           {step.role && <details><summary>Vai trò và chỉ dẫn</summary><pre>{step.role}</pre></details>}
           {record?.result ? <>
@@ -148,7 +151,7 @@ function Designer({ flow, setFlow, skills, changeFlow, dirty, saved, history, bu
 }
 
 export default function SdlcFactory({ items, item, changeItem, runs, queue, flow, setFlow, flows, skills,
-  busy, demo, history, openRun, report, save, run, stop, dirty, hasDraft, initialRun, canRun, presets, persist }) {
+  busy, demo, history, openRun, report, save, run, stop, decide, dirty, hasDraft, initialRun, canRun, presets, persist }) {
   const [selected, select] = useState(0);
   const [modal, openLibrary] = useState(null);
   const index = Math.min(selected, flow.steps.length - 1);
@@ -156,7 +159,7 @@ export default function SdlcFactory({ items, item, changeItem, runs, queue, flow
     onClick={() => { design(); openLibrary('browse'); }}><BookMarked size={15} /> Thư viện</button>;
   const [mode, setMode] = useState(null);
   const [picked, pick] = useState(initialRun);
-  const current = runs.find((row) => row.id === picked) || runs.find((row) => row.status === 'running') || runs[0];
+  const current = runs.find((row) => row.id === picked) || runs.find((row) => row.status === 'waiting') || runs.find((row) => row.status === 'running') || runs[0];
   const designing = mode === 'design' || !current;
   const saved = flows.find((row) => row.id === flow.id);
   const changeFlow = (draft) => {
@@ -227,7 +230,7 @@ export default function SdlcFactory({ items, item, changeItem, runs, queue, flow
       </>}
     </div>
     {designing ? <Designer key={flow.id || 'new'} {...{ flow, setFlow, skills, changeFlow, dirty, saved, history, busy, selected, select, library, openLibrary }} /> :
-      <Monitor key={current.id} {...{ run: current, item, busy, stop, report, library, history: openRun }} />}
+      <Monitor key={current.id} {...{ run: current, item, busy, stop, decide, report, library, history: openRun }} />}
     {!!queue.length && <div className="factory-queue"><Clock3 size={15} /> Trong xưởng
       {queue.map((row) => <button type="button" key={row.id} disabled={busy} aria-pressed={!designing && current.id === row.id}
         onClick={() => { selectItem(row.item); pick(row.id); setMode('monitor'); }}>

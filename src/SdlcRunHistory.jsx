@@ -1,3 +1,4 @@
+import { GateResult } from './QualityGate.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Factory, FileText, GitCompareArrows, Save, Square } from 'lucide-react';
 import { matchingStepIndex, retryPromotion, runLabels, stepForRun } from '../server/sdlc-model.mjs';
@@ -5,7 +6,7 @@ import { matchingStepIndex, retryPromotion, runLabels, stepForRun } from '../ser
 const time = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short' });
 const formatTime = (value) => time.format(value);
 const formatSkill = (value) => value ? '/' + value : 'Chỉ prompt';
-const inProgress = (run) => ['queued', 'running'].includes(run.status);
+const inProgress = (run) => ['queued', 'running', 'waiting'].includes(run.status);
 
 function Status({ entry }) {
   return <span className="sdlc-run-status" data-status={entry?.status}>
@@ -140,7 +141,7 @@ function editLabel(run) {
   return original.prompt !== override.prompt ? 'Đã sửa prompt' : 'Đã đổi skill';
 }
 
-export default function SdlcRunHistory({ runs, focusedRun, report, stop, flows, draft, busy, save, watch }) {
+export default function SdlcRunHistory({ runs, focusedRun, report, stop, decide, flows, draft, busy, save, watch }) {
   const target = useRef(null);
   const [retriesOnly, setRetriesOnly] = useState(false);
   const retries = runs.filter((run) => run.retry);
@@ -149,6 +150,8 @@ export default function SdlcRunHistory({ runs, focusedRun, report, stop, flows, 
   const found = Boolean(focusedRun && visible.some(({ id }) => id === focusedRun));
   useEffect(() => {
     target.current?.focus({ preventScroll: true });
+    const pending = target.current?.parentElement.querySelector('.gate-result[data-status="waiting"]');
+    if (pending) { pending.scrollIntoView({ block: 'center' }); return; }
     target.current?.scrollIntoView({ block: 'nearest' });
   }, [focusedRun, found]);
   if (!runs.length) return <p className="sdlc-empty">Chưa có lần chạy cho work item này.</p>;
@@ -177,6 +180,7 @@ export default function SdlcRunHistory({ runs, focusedRun, report, stop, flows, 
           {run.steps.map((step, number) => <div key={number} className="sdlc-run-step">
             <div><strong>{number + 1}. {step.name}</strong><Status entry={step} /></div>
             {step.status !== 'skipped' && <small>{step.skill ? '/' + step.skill + ' · ' : ''}{step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}{step.sessionId && ' · ' + step.sessionId}</small>}
+            {step.gate && <GateResult index={number} {...{ run, busy, decide, report }} />}
             {step.result && <details open={run.id === focusedRun && step.status === 'failed'}><summary>Kết quả của bước</summary><pre>{step.result}</pre></details>}
             {step.nextAction && <p>Việc tiếp theo · {step.nextAction}</p>}
             {step.reportFile && <ReportButton path={step.reportFile} report={report}>Xem báo cáo</ReportButton>}

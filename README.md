@@ -142,6 +142,16 @@ Trong **Luồng SDLC → Factory**, chọn checkout và work item. **Thiết k�
 - **Theo dõi** hiển thị trạm hiện tại, thời lượng, tiến độ và hàng đợi trong checkout. Chọn trạm khác để đọc kết quả, lỗi, thông tin session và mở báo cáo nếu có. Bấm **Theo trạm đang chạy** để trở về trạm hiện tại. **Dừng** áp dụng cho lần đang xem.
 - Để xem lại cấu hình đúng thời điểm chạy, chọn một lần trong danh sách **Lần chạy** hoặc vào **Work items → Lần chạy → Xem trong Factory**. Lần chạy lại hiển thị rõ trạm dùng lại kết quả và prompt hoặc skill tạm thời đã dùng. Trạng thái trạm phản ánh việc chạy Claude và ghi báo cáo. Xem **Kết quả** để kiểm tra từng testcase.
 
+#### Quality Gate và duyệt thủ công
+
+Trong **Factory → Thiết kế**, bật **Quality Gate** ở trạm cần kiểm tra. Hoặc mở **Thư viện → Kiểm thử trước bàn giao → Tạo luồng** để dùng mẫu có nhánh phân tích lỗi. Luồng và lịch cũ giữ nguyên cấu hình. Nếu muốn áp dụng thay đổi cho lịch đã tạo, hãy tạo lại lịch từ luồng mới.
+
+- **Kiểm tra Playwright** yêu cầu Claude dùng JSON reporter, ghi vào `{{reportDir}}/results.json` của lần chạy. Có thể đổi tên tệp cho từng trạm. Dùng tên riêng, khác tệp đầu ra do Orbit ghi. Orbit kiểm tra tệp sau khi Claude kết thúc. Lỗi CLI, tệp có sẵn trước trạm, thiếu báo cáo, JSON không hợp lệ, báo cáo trên 32 MB hoặc không có ca nào chạy đều đi theo nhánh lỗi.
+- Mặc định cần ít nhất **95% đạt** và **0 ca lỗi**. Tỷ lệ bằng số ca `expected` chia tổng số ca, gồm cả ca flaky và bỏ qua trong mẫu số. Có thể đặt thêm giới hạn flaky và bỏ qua. Các điều kiện phải đồng thời thỏa mãn.
+- **Duyệt thủ công** có ba chế độ. Chọn tự động, chờ khi kiểm thử dưới ngưỡng, hoặc luôn chờ sau khi trạm thực hiện thành công. Tắt Playwright và chọn **Luôn chờ duyệt** để duyệt spec, kế hoạch hay mã nguồn. Ngân sách token tính riêng cho trạm, gồm input, output và cache. Vượt mức hoặc thiếu số liệu khi đã đặt ngân sách sẽ yêu cầu duyệt sau trạm. Đây không phải giới hạn chi tiêu theo thời gian thực.
+- Bấm thông báo desktop hoặc mở **Tổng quan checkout → Chờ bạn duyệt**. Kiểm tra kết quả, thêm ghi chú rồi **Duyệt** để đi nhánh thành công hoặc **Từ chối** để đi nhánh lỗi. **Dừng** kết thúc lần chạy mà không chạy nhánh nào. Quyết định được lưu trong SQLite, chuyển cho trạm tiếp theo và ghi vào `orbit-run.md` khi kết thúc. Tệp đầu ra riêng của trạm được ghi trước khi duyệt nên `{{status}}` có thể là `waiting`.
+- Trong lúc chờ, hàng đợi tiếp tục xử lý công việc khác. Orbit giữ lần chạy qua lần khởi động sau và bỏ qua kỳ lịch trùng nếu lần trước của cùng lịch vẫn chờ. Trạm tiếp theo dùng cấu hình tại lúc xếp hàng và tùy chọn lịch sử session đã chọn.
+
 #### Thư viện agent và bộ skill
 
 Trong **Factory → Thiết kế**, chọn trạm và bấm **Lưu agent**, hoặc bấm **Lưu bộ skill** để giữ toàn bộ dây chuyền. Mẫu mặc định thuộc checkout hiện tại. Chọn **Mọi checkout trên máy** để dùng chung trên máy. Orbit tự bổ sung bảng `factory_presets` vào SQLite từ bản 0.10.0. Mẫu lưu cấu hình và tên tham chiếu, không sao chép tệp cài đặt skill hay agent.

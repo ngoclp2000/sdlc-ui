@@ -1,9 +1,10 @@
+import { decideGate, evaluateGate } from '../server/quality-gate.mjs';
 import { editPreset, visiblePresets } from '../server/factory-presets.mjs';
 import { routeAfter } from '../server/factory-routes.mjs';
 import { checkoutOverview, defaultStep, normalizeFlow, promoteRetryInput, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
 import { readPlaywrightCases } from '../server/sdlc-test-results.mjs';
 import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from '../server/sdlc-history.mjs';
-import { specKitFlow } from './factory-model.js';
+import { qualityFlow, specKitFlow } from './factory-model.js';
 
 export const initialFlow = {
   name: 'Review spec và testcase',
@@ -45,13 +46,17 @@ const testGroups = ['2026-12-04T17-02-55', '2026-12-04T16-50-51'];
 const now = Date.now();
 const testedPrompt = 'Đối chiếu lại {{testcasePath}} theo tiêu chí AC-02 và giữ bản nháp khi mất quyền.';
 const savedReview = { ...initial, steps: initial.steps.map((step, index) => index === 1 ? { ...step, prompt: testedPrompt } : step) };
+const reviewFlow = { ...qualityFlow, id: 'demo-qa', workspace: 'demo',
+  steps: qualityFlow.steps.map((row, i) => ({ ...row, id: 'demo-qa-' + i })) };
+const metrics = { passed: 2, failed: 2, skipped: 1, flaky: 0, total: 5 };
+const reportFile = '.specify/specs/' + items[2].key + '/report/' + testGroups[0] + '/results.json';
 let data = {
   presets: [],
   active: 'demo', workspaces: [
     { id: 'demo', name: 'MISA.TaskGov.AI', root: 'D:\\SourceCode\\MISA.TaskGov.AI', ...readers },
     { id: 'demo-release', name: 'MISA.TaskGov.AI.Release', root: 'D:\\SourceCode\\MISA.TaskGov.AI.Release', ...readers },
   ],
-  flows: [savedReview, factory, checks, build],
+  flows: [savedReview, factory, reviewFlow, checks, build],
   stepHistory: [{
     id: 'demo-prompt-saved', workspace: 'demo', flowId: initial.id, stepId: initial.steps[1].id, field: 'prompt',
     before: initial.steps[1].prompt, after: testedPrompt, at: now - 900_000,
@@ -64,6 +69,12 @@ let data = {
       nextAt: now + 10_800_000, frequency: 'daily', zone: 'Asia/Ho_Chi_Minh' },
   ],
   runs: [
+    { id: 'demo-gate', workspace: 'demo', item: items[2].key, flow: reviewFlow, status: 'waiting',
+      createdAt: now - 180000, start: now - 180000, source: 'manual', steps: [
+        { name: 'Kiểm thử', status: 'waiting', start: now - 180000, end: now - 35000,
+          result: 'TC-02 chưa chuyển sang Đang duyệt. TC-04 bị mất nội dung khi gửi lại. Cần kiểm tra trước khi bàn giao.',
+          gate: evaluateGate(reviewFlow.steps[0].gate, { metrics, tokens: 12840, reportFile }, 'demo-review-qa') },
+      ] },
     { id: 'queued-review', workspace: 'demo', item: items[1].key, flow: initial, status: 'queued',
       createdAt: now - 120_000, source: 'manual', steps: [] },
     { id: 'current-review', workspace: 'demo', item: items[0].key, flow: factory, status: 'running',
@@ -110,22 +121,32 @@ function state(item) {
 function simulate(record, previous = [], retry) {
   const run = { ...record, retry, status: 'running', createdAt: Date.now(), start: Date.now(), source: 'manual', steps: previous };
   data.runs.unshift(run);
-  function advance() {
-    const step = stepForRun(run, run.steps.length);
-    const current = { ...step, status: 'running', start: Date.now() };
-    run.steps.push(current);
-    setTimeout(() => {
-      if (run.status !== 'running') return;
-      Object.assign(current, { status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.', end: Date.now() });
-      const { target, skipped } = routeAfter(run.flow.steps, run.steps.length - 1, current.status);
-      run.steps.push(...skipped);
-      if (target !== null) return advance();
-      run.end = Date.now();
-      run.status = 'passed';
-    }, 2100);
-  }
-  advance();
+  advance(run);
   return { id: run.id };
+}
+
+function advance(run, index = run.steps.length) {
+  if (index == null || index >= run.flow.steps.length) {
+    run.end = Date.now();
+    run.status = run.steps.some((row) => row.status === 'failed') ? 'failed' : 'passed';
+    return;
+  }
+  run.status = 'running';
+  const step = stepForRun(run, index);
+  const current = { name: step.name, skill: step.skill, history: step.history, status: 'running', start: Date.now() };
+  run.steps.push(current);
+  setTimeout(() => {
+    if (run.status !== 'running') return;
+    Object.assign(current, { status: 'passed', result: 'Kết quả mẫu của bước ' + step.name + '.', end: Date.now() });
+    if (step.gate) {
+      current.gate = evaluateGate(step.gate, { metrics: step.gate.report ? metrics : undefined, tokens: 12840 }, makeId());
+      current.status = current.gate.status;
+      if (current.status === 'waiting') { run.status = 'waiting'; return; }
+    }
+    const { target, skipped } = routeAfter(run.flow.steps, run.steps.length - 1, current.status);
+    run.steps.push(...skipped);
+    advance(run, target);
+  }, 2100);
 }
 
 function artifacts(key) {
@@ -184,7 +205,10 @@ export async function demoSdlc(action, payload) {
   if (action === 'read') {
     const listing = artifacts(payload.item);
     const file = [...listing.documents, ...listing.reports].find((row) => row.path === payload.path);
-    const results = file.name === 'results.json' ? { metrics: { passed: 21, failed: 1, flaky: 0, skipped: 2 },
+    const results = file.path === reportFile ? { metrics, failures: [
+      { name: 'TC-02 · Gửi duyệt khi đủ quyền', detail: 'Mong đợi “Đang duyệt”, nhận được “Bản nháp”.' },
+      { name: 'TC-04 · Giữ nội dung khi gửi lỗi', detail: 'Trường nội dung bị xóa sau khi gửi lại.' },
+    ] } : file.name === 'results.json' ? { metrics: { passed: 21, failed: 1, flaky: 0, skipped: 2 },
       failures: [{ name: 'Xuất bản › Gửi khi tài khoản mất quyền', detail: 'Mong đợi thông báo từ chối quyền.' }] } : null;
     return { ...file, text: specs[file.name] || JSON.stringify(results?.metrics || { workItem: payload.item.split('/').at(-1), dataset: 'publish-fixture' }, null, 2), results };
   }
@@ -231,11 +255,17 @@ export async function demoSdlc(action, payload) {
     return { id: record.id };
   }
   if (action === 'removeSchedule') data.jobs = data.jobs.filter((entry) => entry.id !== payload);
+  if (action === 'decide') {
+    const run = data.runs.find((row) => row.id === payload.runId && row.workspace === data.active);
+    decideGate(run, payload, Date.now());
+    advance(run, run.continueAt);
+    return true;
+  }
   if (action === 'stop') {
     const run = data.runs.find((entry) => entry.id === payload);
     run.status = 'stopped';
     run.end = Date.now();
-    for (const step of run.steps) if (step.status === 'running') step.status = 'stopped';
+    for (const step of run.steps) if (['running', 'waiting'].includes(step.status)) step.status = 'stopped';
   }
   return state();
 }

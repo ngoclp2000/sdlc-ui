@@ -112,7 +112,7 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
       return { ok: true };
     }
     if (['state', 'select', 'items', 'artifacts', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
-      'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop'].includes(action)) {
+      'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop', 'decide'].includes(action)) {
       return sdlc[action](payload);
     }
     throw new Error('Thao tác Luồng SDLC không hợp lệ.');
@@ -328,6 +328,28 @@ function closeNotifications() {
   deliveredNotifications.clear();
 }
 
+function showGateNotification(run) {
+  if (!Notification.isSupported()) return;
+  const step = run.steps.at(-1);
+  const notification = new Notification({
+    title: 'Orbit · #' + run.item.split('/').at(-1) + ' chờ duyệt',
+    body: step.name + ' · ' + (step.gate.reasons[0] || 'Xem kết quả trước khi tiếp tục.'),
+    icon: join(app.getAppPath(), 'build', 'icon.png'),
+  });
+  deliveredNotifications.add(notification);
+  const forget = () => deliveredNotifications.delete(notification);
+  notification.once('close', forget);
+  notification.once('failed', forget);
+  notification.once('click', () => {
+    forget();
+    const url = new URL(entryUrl);
+    url.searchParams.set('workspace', 'sdlc');
+    url.searchParams.set('review', run.id);
+    revealWindow(url.href);
+  });
+  notification.show();
+}
+
 function showUsageNotification(alert, sources) {
   if (!Notification.isSupported()) return;
   const notification = new Notification({
@@ -386,7 +408,7 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
     });
     const sourceSettings = await createSourceSettings(profile, undefined, interactions);
     let sdlcError;
-    const sdlc = await createSdlcService(profile, { config: () => sourceSettings.current.configDir }).catch((error) => {
+    const sdlc = await createSdlcService(profile, { notifyGate: showGateNotification, config: () => sourceSettings.current.configDir }).catch((error) => {
       sdlcError = error.message;
       console.error('Orbit SDLC:', error.message);
       return null;

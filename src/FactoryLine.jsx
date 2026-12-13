@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, CircleAlert, GripVertical, Loader, LocateFixed } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, CircleAlert, GripVertical, Loader, LocateFixed, ShieldCheck } from 'lucide-react';
 import { drawStation, machineType } from './factory-art.js';
 
 const number = (index) => String(index + 1).padStart(2, '0');
@@ -65,7 +65,7 @@ export default function FactoryLine({ line, selected, select, move, position, it
     <div className="factory-viewport" ref={viewport}>
       <div className="factory-line" style={{ '--count': count }}>
         {line.map(({ step, status, label }, index) => {
-          const Icon = move ? GripVertical : status === 'passed' ? Check : status === 'running' ? Loader :
+          const Icon = status === 'waiting' || (move && step.gate) ? ShieldCheck : move ? GripVertical : status === 'passed' ? Check : status === 'running' ? Loader :
             ['interrupted','failed'].includes(status) ? CircleAlert : null;
           return <button type="button" className="factory-station" key={step.id || index} aria-pressed={selected === index}
             data-status={status} data-over={over === index || undefined} draggable={Boolean(move)}

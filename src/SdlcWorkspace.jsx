@@ -230,6 +230,17 @@ export default function SdlcWorkspace() {
   }
   const openActivity = (row, type) => request(() => openCheckout(row.workspace === state.active ? 'state' : 'select',
     row.workspace === state.active ? row.item : row.workspace, { item: row.item, id: row.id, type }));
+  useEffect(() => {
+    if (!ready) return;
+    const url = new URL(window.location.href);
+    const review = url.searchParams.get('review');
+    if (!review) return;
+    url.searchParams.delete('review');
+    window.history.replaceState(window.history.state, '', url);
+    const row = state.overview.active.find((entry) => entry.id === review && entry.status === 'waiting');
+    if (row) void openActivity(row, 'run');
+    else setMessage('Lần chạy này không còn chờ duyệt.');
+  }, [ready]);
   const changeItem = (id) => {
     if (chosen === id) return selectTab('docs');
     setChosen(id);
@@ -299,6 +310,11 @@ export default function SdlcWorkspace() {
     }
     return id;
   });
+  const decide = (input) => request(async () => {
+    await call('decide', input);
+    await refreshState();
+    setMessage(input.approved ? 'Đã duyệt trạm.' : 'Đã từ chối trạm. Orbit sẽ theo nhánh lỗi.');
+  });
   const stop = (id) => request(async () => setState(await call('stop', id)));
   const switchScreen = (next) => {
     setMessage('');
@@ -349,7 +365,7 @@ export default function SdlcWorkspace() {
       }}
       initialRun={focus?.type === 'run' ? focus.id : ''}
       canRun={Boolean(availableItem)} hasDraft={Boolean(flow)} changeItem={changeItem} runs={runList} queue={queue} flow={effectiveFlow} flows={state.flows}
-      {...{ setFlow, skills, busy, demo, history, save, run, stop, dirty }}
+      {...{ setFlow, skills, busy, demo, history, save, run, stop, decide, dirty }}
       openRun={(row) => openActivity(row, 'run')}
       report={(path) => {
         reportTarget.current = path;
@@ -383,7 +399,7 @@ export default function SdlcWorkspace() {
                 window.scrollTo(0, 0);
               }}
               save={(runId, field, expected) => request(() => saveStepInput('promoteRetry', { runId, field, expected }, field, 'Đã lưu'))}
-              stop={stop}
+              stop={stop} decide={decide}
               report={(path) => request(async () => {
                 const rows = await call('artifacts', chosen);
                 setListing(rows); setArtifact(await call('read', { item: chosen, path })); setCompareItem(''); setTab('results');

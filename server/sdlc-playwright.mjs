@@ -1,3 +1,4 @@
+import { gateMetrics } from './quality-gate.mjs';
 import { open, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { checkedPath, listArtifacts } from './sdlc-workspace.mjs';
@@ -11,6 +12,16 @@ async function readReport(workspace, key, report) {
   if (!entry) throw new Error('Không tìm thấy báo cáo JSON của work item này.');
   const filename = await checkedPath(workspace.root, entry.path);
   if (!filename) throw new Error('Báo cáo đã di chuyển hoặc bị xóa.');
+  return readJson(filename, false);
+}
+
+export async function readGateMetrics(workspace, report) {
+  const filename = await checkedPath(workspace.root, report);
+  if (!filename || !(await stat(filename)).isFile()) throw new Error('Không tìm thấy báo cáo mới ' + path.basename(report) + ' của trạm.');
+  return readJson(filename, true);
+}
+
+async function readJson(filename, gate) {
   const handle = await open(filename, 'r');
   try {
     const size = (await handle.stat()).size;
@@ -25,7 +36,8 @@ async function readReport(workspace, key, report) {
     let json;
     try { json = JSON.parse(buffer.subarray(0, offset).toString('utf8').replace(/^\uFEFF/, '')); }
     catch { throw new Error('Báo cáo JSON chưa ghi xong hoặc có nội dung không hợp lệ.'); }
-    return readPlaywrightCases(json);
+    const cases = readPlaywrightCases(json);
+    return gate ? gateMetrics(cases, json) : cases;
   } finally { await handle.close(); }
 }
 

@@ -50,7 +50,7 @@ export async function runClaude({ workspace, configDir, prompt, skill, agent, se
       const error = typeof result?.result === 'string' ? result.result : '';
       if (code !== 0 || !result || result.is_error || (Array.isArray(result.permission_denials) && result.permission_denials.length)) {
         reject(new Error((error || errors.trim() || output.trim() || 'Claude Code kết thúc với mã ' + code).slice(0, 100_000)));
-      } else resolve({ text: error.slice(0, 150_000), sessionId: uuid.test(result.session_id || '') ? result.session_id : sessionId });
+      } else resolve({ text: error.slice(0, 150_000), usage: result.usage, sessionId: uuid.test(result.session_id || '') ? result.session_id : sessionId });
     });
     child.stdin.end(skill ? '/' + skill + ' ' + prompt : prompt);
   });

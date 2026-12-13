@@ -1,3 +1,4 @@
+import { defaultGate, evaluateGate, gateMetrics, normalizeGate } from './quality-gate.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -587,4 +588,153 @@ test('agent suggestions read project and personal Claude agent names without ret
   const service = await openService({ config: () => config });
   await service.configure(root);
   assert.deepEqual(await service.agents(), ['qa-helper', 'test-reviewer']);
+});
+
+const gateReport = (...statuses) => JSON.stringify({
+  suites: [{ title: 'Regression', specs: [{ title: 'Publish', tests: statuses.map((status) => ({ status, results: [] })) }] }],
+});
+const reportLocation = (root, prompt) => path.join(root, prompt.match(/báo cáo thật tại (.+\.json)\. /)[1]);
+const manualGate = { approval: 'always', report: '' };
+
+test('quality gates use exact rates, independent caps, strict evidence and safe file names', async (t) => {
+  const metrics = { passed: 19, total: 20, failed: 0, skipped: 1, flaky: 0 };
+  const assess = (options, tokens) => evaluateGate({ ...defaultGate, ...options }, { metrics, tokens }, 'id');
+  assert.equal(assess({}, 0).status, 'passed');
+  assert.equal(assess({ minRate: 96 }).status, 'failed');
+  assert.equal(assess({ maxSkipped: 0, approval: 'failed' }).status, 'waiting');
+  assert.equal(assess({ maxTokens: 250 }, 250).status, 'passed');
+  assert.equal(assess({ maxTokens: 250 }).status, 'waiting');
+  assert.equal(assess({ maxTokens: 250 }, 251).status, 'waiting');
+  assert.equal(assess({ approval: 'failed' }).status, 'passed');
+  assert.equal(normalizeGate({ ...defaultGate, maxFailed: '' }).maxFailed, null);
+  for (const change of [{ report: '../report.json' }, { report: 'secret.json' }, { minRate: 101 },
+    { minRate: '' }, { maxFailed: -1 }, { maxTokens: 1.5 }, { report: '' }]) {
+    assert.throws(() => normalizeGate({ ...defaultGate, ...change }));
+  }
+  for (const status of ['skipped', 'interrupted', 'unknown']) assert.throws(() => gateMetrics([{ status }], {}));
+  assert.throws(() => gateMetrics([{ status: 'passed' }], { stats: { expected: 2 } }));
+  assert.throws(() => gateMetrics([{ status: 'passed' }], { errors: ['crash'] }));
+  const { root, openService } = await fixture(t);
+  const service = await openService();
+  await service.configure(root);
+  await assert.rejects(service.save({ name: 'Collision', steps: [{ ...defaultStep, gate: defaultGate, output: 'Results.json' }] }), /JSON/);
+});
+
+test('a waiting gate releases the queue, persists across restart and resumes its original session once', async (t) => {
+  const { root, openService } = await fixture(t);
+  const calls = [], alerts = [];
+  const options = { notifyGate: (run) => alerts.push(run.id), runner: async (req) => {
+    calls.push(req);
+    if (req.prompt.includes('báo cáo thật tại')) await writeFile(reportLocation(root, req.prompt), gateReport('expected', 'unexpected', 'flaky'));
+    return { sessionId: req.sessionId, text: '{"ok":true}', usage: { input_tokens: 20, output_tokens: 4, cache_read_input_tokens: 10, cache_creation_input_tokens: 2 } };
+  } };
+  let service = await openService(options);
+  await service.configure(root);
+  const first = await service.save({ name: 'Gate', steps: [
+    { ...defaultStep, output: 'raw.json', template: '{{result}}', handoff: 'Outcome {{status}}',
+      gate: { ...defaultGate, approval: 'failed', maxFlaky: 0 } },
+    { ...defaultStep, history: 'keep', prompt: 'Continue {{previousResult}}', gate: manualGate },
+  ] });
+  const { id } = await service.run({ item: key, flowId: first.id });
+  const pending = await finished(service);
+  assert.equal(pending.status, 'waiting');
+  const gate = pending.steps[0].gate;
+  assert.equal(gate.tokens, 36);
+  assert.equal(gate.reasons.length, 3);
+  assert.deepEqual(gate.metrics, { total: 3, passed: 1, failed: 1, skipped: 0, flaky: 1 });
+  assert.equal(service.state().overview.active[0].reason, gate.reasons[0]);
+  assert.deepEqual(JSON.parse(await readFile(path.join(root, pending.steps[0].reportFile))), { ok: true });
+  const other = await service.save({ name: 'Other', steps: [defaultStep] });
+  const second = await service.run({ item: key, flowId: other.id });
+  assert.equal((await finished(service, (run) => run.id === second.id)).status, 'passed');
+  await service.close();
+  service = await openService(options);
+  assert.deepEqual(alerts, [id]);
+  const approve = { runId: id, reviewId: gate.reviewId, approved: true, note: 'Reviewed' };
+  await assert.rejects(service.decide({ ...approve, note: 'x'.repeat(1001) }));
+  const decisions = await Promise.allSettled([service.decide(approve), service.decide(approve)]);
+  assert.deepEqual(decisions.map((row) => row.status), ['fulfilled', 'rejected']);
+  const find = () => service.state().runs.find((run) => run.id === id);
+  for (let n = 0; n < 150 && find().status !== 'waiting'; n++) await delay(20);
+  assert.equal(find().status, 'waiting');
+  assert.equal(find().reportPath, pending.reportPath);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].resume, true);
+  assert.equal(calls[2].sessionId, calls[0].sessionId);
+  assert.match(calls[2].prompt, /Continue {"ok":true}/);
+  assert.match(calls[2].prompt, /Reviewed/);
+  assert.match(calls[2].prompt, /Outcome passed/);
+  assert.deepEqual(alerts, [id, id]);
+  await assert.rejects(service.decide(approve), /không còn/);
+  await service.decide({ ...approve, reviewId: find().steps[1].gate.reviewId });
+  for (let n = 0; n < 150 && find().status !== 'passed'; n++) await delay(20);
+  assert.equal(find().status, 'passed');
+  assert.equal(calls.length, 3);
+  assert.match(await readFile(path.join(root, pending.reportPath, 'orbit-run.md'), 'utf8'), /Reviewed/);
+});
+
+test('budget review rejection routes to recovery, while stopping a pending review runs nothing else', async (t) => {
+  const { root, openService } = await fixture(t);
+  const service = await openService({ runner: async ({ sessionId }) => ({ sessionId, text: 'ok', usage: { input_tokens: 5, output_tokens: 9 } }) });
+  await service.configure(root);
+  const flow = await service.save({ name: 'Review', steps: [
+    { ...defaultStep, gate: { approval: 'none', report: '', maxTokens: 10 }, onFailure: 'step:2' },
+    { ...defaultStep, output: 'unused.md' }, { ...defaultStep, output: 'recovery.md' },
+  ] });
+  const launch = async () => {
+    await service.run({ item: key, flowId: flow.id });
+    const run = await finished(service);
+    assert.equal(run.status, 'waiting');
+    assert.match(run.steps[0].gate.reasons[0], /10 token/);
+    return { runId: run.id, reviewId: run.steps[0].gate.reviewId, approved: false, note: 'Budget' };
+  };
+  await service.decide(await launch());
+  const failed = await finished(service);
+  assert.equal(failed.status, 'failed');
+  assert.deepEqual(failed.steps.map((s) => s.status), ['failed', 'skipped', 'passed']);
+  const again = await launch();
+  await service.stop(again.runId);
+  await assert.rejects(service.decide(again), /không còn/);
+  assert.equal(service.state().runs[0].steps[0].status, 'stopped');
+});
+
+test('automatic gates require a fresh valid JSON from this station and route on actual test outcomes', async (t) => {
+  const { root, openService } = await fixture(t);
+  let evidence;
+  const service = await openService({ runner: async ({ prompt, sessionId }) => {
+    if (evidence && prompt.includes('báo cáo thật tại')) await writeFile(reportLocation(root, prompt), evidence);
+    return { sessionId, text: 'Everything passed' };
+  } });
+  await service.configure(root);
+  const flow = await service.save({ name: 'QA', steps: [{ ...defaultStep, gate: defaultGate }, { ...defaultStep, output: 'handoff.md' }] });
+  for (const source of [null, '{', '{"suites":[]}', gateReport('unexpected'), gateReport('expected')]) {
+    evidence = source;
+    await service.run({ item: key, flowId: flow.id });
+    const run = await finished(service);
+    assert.equal(run.status, source === gateReport('expected') ? 'passed' : 'failed');
+    assert.equal(run.steps.length, run.status === 'passed' ? 2 : 1);
+    if (source !== gateReport('expected') && source !== gateReport('unexpected')) assert.equal(run.steps[0].gate.invalid, true);
+  }
+});
+
+test('daily schedules skip overlapping reviews and keep their saved gate configuration', async (t) => {
+  const { root, openService } = await fixture(t);
+  let now = Date.parse('2026-12-12T02:00:00Z');
+  const service = await openService({ clock: () => now, runner: async ({ sessionId }) => ({ sessionId, text: 'Ready' }) });
+  await service.configure(root);
+  const flow = await service.save({ name: 'Daily', steps: [{ ...defaultStep, gate: manualGate }] });
+  await service.schedule({ item: key, flowId: flow.id, schedule: { frequency: 'daily', at: now + 60000, zone: 'UTC', hour: 2, minute: 1 } });
+  await service.save({ ...flow, steps: [defaultStep] });
+  now += 60001;
+  await service.tick();
+  const pending = await finished(service);
+  assert.equal(pending.status, 'waiting');
+  now += 86400000;
+  await service.tick();
+  assert.equal(service.state().runs.length, 1);
+  await service.stop(pending.id);
+  now += 86400000;
+  await service.tick();
+  assert.equal((await finished(service)).status, 'waiting');
+  assert.equal(service.state().runs.length, 2);
 });

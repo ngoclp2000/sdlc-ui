@@ -1,3 +1,4 @@
+import { countTokens, decideGate, evaluateGate, gateSummary } from './quality-gate.mjs';
 import { editPreset, visiblePresets } from './factory-presets.mjs';
 import { routeAfter } from './factory-routes.mjs';
 import { constants } from 'node:fs';
@@ -10,7 +11,7 @@ import { checkoutOverview, expand, nextDaily, normalizeFlow, normalizeSchedule, 
 import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from './sdlc-history.mjs';
 import { runClaude } from './sdlc-runner.mjs';
 import { openSdlcDatabase } from './sdlc-database.mjs';
-import { testReport, testTraceFile, testTraces } from './sdlc-playwright.mjs';
+import { readGateMetrics, testReport, testTraceFile, testTraces } from './sdlc-playwright.mjs';
 
 const workspaceId = (item) => createHash('sha256').update(JSON.stringify([item.root, item.specs, item.testData])).digest('hex').slice(0, 16);
 
@@ -33,7 +34,7 @@ async function agentNames(root) {
   return names;
 }
 
-export async function createSdlcService(profile, { config = () => '', runner = runClaude, clock = Date.now } = {}) {
+export async function createSdlcService(profile, { config = () => '', runner = runClaude, clock = Date.now, notifyGate = () => {} } = {}) {
   const database = await openSdlcDatabase(profile);
   let data = database.state;
   let queue = Promise.resolve();
@@ -82,7 +83,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     next.runs.unshift({ id, workspace: task.workspace, item: task.item, flow: task.flow, configDir: task.configDir,
       source, status: 'queued', createdAt: clock(),
       ...(retry && { retry }), steps: retry ? task.steps.slice(0, retry.from).map((step) => step.status === 'skipped' ? step : { ...step, reused: true }) : [] });
-    const done = next.runs.filter((run) => !['running', 'queued'].includes(run.status));
+    const done = next.runs.filter((run) => !['running', 'queued', 'waiting'].includes(run.status));
     if (done.length > 40) {
       const older = new Set(done.slice(40).map(({ id }) => id));
       const referenced = new Set(next.runs.filter(({ id }) => !older.has(id)).map(({ retry }) => retry?.of));
@@ -101,19 +102,29 @@ export async function createSdlcService(profile, { config = () => '', runner = r
   }
 
   async function execute(run, signal) {
-    const from = run.retry?.from ?? 0;
+    const continuing = Number.isInteger(run.continueAt);
+    const from = run.continueAt ?? run.retry?.from ?? 0;
     const previous = run.steps.findLast((step) => step.status !== 'skipped');
     let previousResult = previous?.result || '';
     let nextAction = previous?.nextAction || '';
+    let priorGate = previous?.gate;
     let sessionId = previous?.sessionId || '';
-    let failed = false;
+    let failed = run.steps.some((entry) => entry.status === 'failed');
     const active = workspace(run.workspace);
     const item = await getWorkItem(active, run.item);
-    const runPath = await createRunFolder(active, item, run.id);
+    const runPath = continuing ? run.reportPath : await createRunFolder(active, item, run.id);
+    if (continuing && !await checkedPath(active.root, runPath)) throw new Error('Thư mục của lần chạy chờ duyệt đã bị di chuyển.');
     await patchRun(run.id, (current) => { current.reportPath = runPath; });
-    for (const [index, step] of run.steps.entries()) {
+    if (!continuing) for (const [index, step] of run.steps.entries()) {
       signal.throwIfAborted();
-      if (!step.reused || !step.reportFile) continue;
+      if (!step.reused) continue;
+      if (step.gate?.reportFile) {
+        const source = await checkedPath(active.root, step.gate.reportFile);
+        const copy = source ? runPath + '/' + run.flow.steps[index].gate.report : '';
+        if (source) await copyFile(source, await checkedPath(active.root, copy, true), constants.COPYFILE_EXCL);
+        await patchRun(run.id, (current) => { current.steps[index].gate.reportFile = copy; });
+      }
+      if (!step.reportFile) continue;
       const report = await checkedPath(active.root, step.reportFile);
       const target = report ? runPath + '/' + run.flow.steps[index].output : '';
       if (report) await copyFile(report, await checkedPath(active.root, target, true), constants.COPYFILE_EXCL);
@@ -129,22 +140,30 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       signal.throwIfAborted();
       const step = stepForRun(run, index);
       const keep = step.history === 'keep' && Boolean(sessionId);
-      const forkFrom = keep && index === from ? sessionId : '';
+      const forkFrom = !continuing && keep && index === from ? sessionId : '';
       const resume = keep && !forkFrom;
       if (!resume) sessionId = randomUUID();
       const context = { ...values, step: step.name, previousResult, nextAction };
+      const report = step.gate?.report ? runPath + '/' + step.gate.report : '';
       const prompt = (step.role ? expand(step.role, context) + '\n\n' : '') + expand(step.prompt, context) + '\n\n' +
         'Work item #' + item.id + ' (' + [item.module, item.release].filter(Boolean).join(' / ') + ').\n' +
         'Spec: ' + values.specPath + '\nTestcase: ' + values.testcasePath + '\nTest data: ' + values.testDataPath +
-        '\nThư mục báo cáo của lần chạy: ' + runPath + (nextAction ? '\nViệc cần làm tiếp: ' + nextAction : '');
+        '\nThư mục báo cáo của lần chạy: ' + runPath +
+        (report ? '\nQuality Gate · Chạy Playwright với JSON reporter và lưu báo cáo thật tại ' + report + '. Không sao chép báo cáo cũ.' : '') +
+        (priorGate ? '\nQuality Gate · ' + gateSummary(priorGate) : '') +
+        (nextAction ? '\nViệc cần làm tiếp: ' + nextAction : '');
       await patchRun(run.id, (current) => {
         current.steps[index] = { name: step.name, skill: step.skill, history: keep ? 'keep' : 'new', sessionId, status: 'running', start: clock() };
       });
       let result = '';
       let status = 'passed';
       let reportFile = '';
+      let gate;
+      let tokens = null;
       try {
+        if (report && await checkedPath(active.root, report)) throw new Error('Tệp ' + step.gate.report + ' đã tồn tại trước khi trạm bắt đầu. Cần tệp mới.');
         const response = await runner({ workspace: active, configDir: run.configDir, prompt, skill: step.skill, agent: step.agent, sessionId, resume, forkFrom, signal });
+        tokens = countTokens(response.usage);
         result = response.text;
         sessionId = response.sessionId;
       } catch (error) {
@@ -153,28 +172,50 @@ export async function createSdlcService(profile, { config = () => '', runner = r
         status = 'failed';
       }
       signal.throwIfAborted();
-      const after = () => ({ ...context, status, result, nextAction: expand(step.handoff, { ...context, status, result }) });
+      if (step.gate && status === 'passed') {
+        let metrics, error;
+        if (report) {
+          try { metrics = await readGateMetrics(active, report); }
+          catch (problem) { error = problem.message; }
+        }
+        gate = evaluateGate(step.gate, { metrics, tokens, reportFile: metrics ? report : '', error }, randomUUID());
+        status = gate.status;
+      }
+      const handoff = (outcome) => expand(step.handoff, { ...context, status: outcome, result });
       if (step.output) {
         try {
           const relative = runPath + '/' + step.output;
           const output = await checkedPath(active.root, relative, true);
-          const body = expand(step.template || '{{result}}', after());
+          const body = expand(step.template || '{{result}}', { ...context, status, result, nextAction: handoff(status) });
           if (step.output.toLowerCase().endsWith('.json')) JSON.parse(body);
           await writeFile(output, body + (body.endsWith('\n') ? '' : '\n'), { flag: 'wx', mode: 0o600 });
           reportFile = relative;
         } catch (error) {
           status = 'failed';
+          if (gate) {
+            gate.status = 'failed';
+            gate.reasons.push('Không ghi được báo cáo của trạm.');
+            delete gate.reviewId;
+          }
           result += '\nKhông ghi được báo cáo ' + step.output + '. ' + error.message;
         }
       }
-      nextAction = after().nextAction;
+      priorGate = gate;
+      nextAction = status === 'waiting' ? '' : handoff(status);
+      if (status === 'waiting' && step.handoff) {
+        gate.handoff = { passed: handoff('passed').slice(0, 8000), failed: handoff('failed').slice(0, 8000) };
+      }
       previousResult = result.slice(0, 12_000);
-      const { target, skipped } = routeAfter(run.flow.steps, index, status);
+      signal.throwIfAborted();
+      const waiting = status === 'waiting';
+      const { target, skipped } = waiting ? { skipped: [] } : routeAfter(run.flow.steps, index, status);
       await patchRun(run.id, (current) => {
-        Object.assign(current.steps[index], { status, sessionId, result: result.slice(0, 12_000),
+        Object.assign(current.steps[index], { status, sessionId, ...(gate && { gate }), result: result.slice(0, 12_000),
           reportFile, nextAction: nextAction.slice(0, 8_000), end: clock() });
         current.steps.push(...skipped);
+        if (waiting) current.status = 'waiting';
       });
+      if (waiting) return 'waiting';
       failed ||= status === 'failed';
       if (target === null) break;
       index = target;
@@ -184,11 +225,12 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     const lines = final.steps.map((step, index) => step.status === 'skipped' ?
       '## ' + (index + 1) + '. ' + step.name + '\n\nKhông chạy theo nhánh đã chọn.' : [
       '## ' + (index + 1) + '. ' + step.name, 'Trạng thái ' + (step.reused ? 'Dùng lại kết quả' : step.status === 'passed' ? 'Hoàn tất' : 'Có lỗi'),
+      step.gate && 'Quality Gate · ' + gateSummary(step.gate),
       'Session `' + step.sessionId + '`', step.reportFile && 'Tệp `' + path.basename(step.reportFile) + '`',
       step.nextAction && 'Việc tiếp theo\n\n' + step.nextAction, step.result,
     ].filter(Boolean).join('\n\n')).join('\n\n');
     const summary = await checkedPath(active.root, runPath + '/orbit-run.md', true);
-    const retryNote = run.retry ? 'Chạy lại từ lần `' + run.retry.of + '`, bắt đầu ở bước ' + (from + 1) + '.\n\n' : '';
+    const retryNote = run.retry ? 'Chạy lại từ lần `' + run.retry.of + '`, bắt đầu ở bước ' + (run.retry.from + 1) + '.\n\n' : '';
     await writeFile(summary, '# ' + run.flow.name + ' · #' + item.id + '\n\n' + retryNote + lines + '\n', { flag: 'wx', mode: 0o600 });
     return failed ? 'failed' : 'passed';
   }
@@ -204,19 +246,26 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       let status = 'failed';
       let error = '';
       try {
-        await patchRun(candidate.id, (run) => { run.status = 'running'; run.start = clock(); });
+        await patchRun(candidate.id, (run) => { run.status = 'running'; run.start ??= clock(); });
         signal.throwIfAborted();
         status = await execute(candidate, signal);
       } catch (problem) {
         status = signal.aborted ? 'stopped' : 'failed';
         error = signal.aborted ? '' : problem.message.slice(0, 12_000);
       } finally {
-        await patchRun(candidate.id, (run) => {
-          run.status = status;
-          run.end = clock();
-          if (error) run.error = error;
-          for (const step of run.steps) if (step.status === 'running') step.status = status;
-        });
+        if (status === 'waiting') {
+          const pending = data.runs.find((run) => run.id === candidate.id && run.status === 'waiting');
+          if (pending) {
+            try { notifyGate(pending); } catch (error) { console.error('Orbit Quality Gate:', error.message); }
+          }
+        } else {
+          await patchRun(candidate.id, (run) => {
+            run.status = status;
+            run.end = clock();
+            if (error) run.error = error;
+            for (const step of run.steps) if (step.status === 'running') step.status = status;
+          });
+        }
       }
     })().catch((error) => console.error('Orbit SDLC:', error.message)).finally(() => {
       inFlight = undefined; controller = undefined; currentRun = undefined;
@@ -233,7 +282,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
         let count = 0;
         for (const job of next.jobs) {
           if (!job.enabled || job.nextAt > now) continue;
-          const pending = next.runs.some((run) => run.source === job.id && ['queued', 'running'].includes(run.status));
+          const pending = next.runs.some((run) => run.source === job.id && ['queued', 'running', 'waiting'].includes(run.status));
           if (!pending) job.lastRun = newRun(next, job, job.id);
           if (job.frequency === 'daily') job.nextAt = nextDaily(job, now);
           else { job.enabled = false; job.nextAt = null; }
@@ -254,7 +303,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       for (const run of unfinished) {
         run.status = 'interrupted';
         run.end = clock();
-        for (const step of run.steps) if (step.status === 'running') step.status = 'interrupted';
+        for (const step of run.steps) if (['running', 'waiting'].includes(step.status)) step.status = 'interrupted';
       }
       return true;
     });
@@ -390,9 +439,24 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       await store((next) => { next.jobs = next.jobs.filter((job) => job.id !== id || job.workspace !== next.active); return true; });
       return state();
     },
+    async decide(input) {
+      await store((next) => {
+        const run = next.runs.find((entry) => entry.id === input?.runId && entry.workspace === next.active);
+        decideGate(run, input, clock());
+        return true;
+      });
+      pump();
+      return true;
+    },
     async stop(id) {
       if (currentRun === id) controller?.abort();
-      else await patchRun(id, (run) => { if (run.status === 'queued') { run.status = 'stopped'; run.end = clock(); } });
+      await patchRun(id, (run) => {
+        if (['queued', 'waiting'].includes(run.status)) {
+          if (run.status === 'waiting') run.steps.at(-1).status = 'stopped';
+          run.status = 'stopped';
+          run.end = clock();
+        }
+      });
       return state();
     },
     tick,

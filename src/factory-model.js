@@ -1,3 +1,4 @@
+import { defaultGate } from '../server/quality-gate.mjs';
 import { defaultStep, runLabels, stepForRun } from '../server/sdlc-model.mjs';
 
 export const stations = {
@@ -30,7 +31,7 @@ export function specKitFlow(skills) {
   return { name: 'Spec Kit · SDLC', steps };
 }
 
-export const inProgress = (run) => ['queued', 'running'].includes(run?.status);
+export const inProgress = (run) => ['queued', 'running', 'waiting'].includes(run?.status);
 
 export function productionLine(run) {
   const live = inProgress(run);
@@ -40,7 +41,7 @@ export function productionLine(run) {
     const label = record?.reused ? 'Dùng lại' : runLabels[status] || (live ? 'Đang chờ' : 'Không chạy');
     return { step: stepForRun(run, index), record, status, label };
   });
-  const current = line.findIndex(({ status }) => status === 'running');
+  const current = line.findIndex(({ status }) => status === 'running' || status === 'waiting');
   const failed = line.findIndex(({ status }) => ['failed', 'interrupted'].includes(status));
   const frontier = live ? run.steps.length : run.steps.length - 1;
   let position = Math.max(0, Math.min(line.length - 1, frontier));
@@ -77,6 +78,16 @@ dailyPresets.push({
       prompt: 'Phân tích lỗi của trạm kiểm thử từ kết quả dưới đây. Nêu cách tái hiện và bước xử lý, không sửa tệp.\n{{previousResult}}' },
   ],
 });
+
+export const qualityFlow = {
+  kind: 'bundle', name: 'Kiểm thử trước bàn giao', description: 'Chạy Playwright và chờ duyệt khi dưới ngưỡng. Từ chối để phân tích lỗi.',
+  steps: [
+    { ...makeStation('test', []), gate: { ...defaultGate, approval: 'failed' }, onFailure: 'step:2', position: { x: 0, y: 80 } },
+    { ...dailyPresets[2].steps[0], onSuccess: 'stop', position: { x: 300, y: 0 } },
+    { ...dailyPresets[3].steps[3], position: { x: 300, y: 165 } },
+  ],
+};
+dailyPresets.push(qualityFlow);
 
 export function appendAgent(steps, preset) {
   const [step] = preset.steps;

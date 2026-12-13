@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Background, Controls, Handle, MarkerType, Position, ReactFlow } from '@xyflow/react';
-import { Bot, Braces, ChartColumn, ClipboardCheck, FileText, FlaskConical, LayoutGrid, ListTree, Network } from 'lucide-react';
+import { Bot, Braces, ChartColumn, ClipboardCheck, FileText, FlaskConical, LayoutGrid, ListTree, Network, ShieldCheck } from 'lucide-react';
 import { destination, linkTo, outcomes, previewRoute, unreachable } from '../server/factory-routes.mjs';
 import { machineType } from './factory-art.js';
 import '@xyflow/react/dist/style.css';
@@ -14,7 +14,7 @@ const place = (i) => ({ x: (reverse(i) ? 2 - i % 3 : i % 3) * 300, y: Math.floor
 function Station({ data }) {
   const { row: { step, status, label }, index, chosen } = data;
   const type = machineType(step, index);
-  const Icon = step.agent || step.role ? Bot : icons[type];
+  const Icon = step.gate ? ShieldCheck : step.agent || step.role ? Bot : icons[type];
   const input = reverse(index) ? Position.Right : Position.Left;
   const output = reverse(index) ? Position.Left : Position.Right;
   return <div className="canvas-node" data-status={status} data-chosen={chosen} style={{ '--hue': hues[type] }}>
@@ -22,7 +22,7 @@ function Station({ data }) {
     <div className="node-top"><span><Icon size={18} /></span><b>{String(index + 1).padStart(2, '0')}</b>
       <strong title={step.name}>{step.name || 'Trạm mới'}</strong></div>
     <div className="node-agent">{step.agent || (step.skill ? '/' + step.skill : 'Chỉ prompt')}</div>
-    <div className="node-status">{status ? label : !index ? 'Bắt đầu' : step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}</div>
+    <div className="node-status">{step.gate && !status ? 'Quality Gate' : status ? label : !index ? 'Bắt đầu' : step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}</div>
     {outcomes.map((key, i) => <Handle key={key} type="source" id={key} position={output}
       aria-label={ports[key][0] + ' tại trạm ' + (index + 1)} title={ports[key][0] + ' · Kéo đến trạm tiếp theo'}
       style={{ top: i ? '74%' : '36%', background: ports[key][1] }} />)}

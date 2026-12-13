@@ -1,3 +1,4 @@
+import { GateEditor } from './QualityGate.jsx';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, CalendarClock, ChevronDown, ChevronRight, FileOutput, Play, Plus, Save, Trash2, Workflow } from 'lucide-react';
 import { defaultStep, variables } from '../server/sdlc-model.mjs';
@@ -55,6 +56,7 @@ export function FlowStep({ step, index, steps, skills, patch, move, remove, open
         {!embedded && routes}
         <label>Việc cần làm tiếp<textarea rows={2} value={step.handoff} placeholder="Ví dụ đối chiếu các testcase còn thiếu" onChange={(event) => patch('handoff', event.target.value)} /></label>
       </details>
+      <GateEditor gate={step.gate} change={(value) => patch('gate', value)} />
       {history && <SdlcStepHistory step={step} {...history} />}
       <div className="sdlc-step-actions">
         <button type="button" className="icon-button" aria-label="Di chuyển bước lên" disabled={index === 0} onClick={() => move(-1)}><ArrowUp size={14} /></button>

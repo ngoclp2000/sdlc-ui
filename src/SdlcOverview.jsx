@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { Activity, CalendarClock, ChevronRight, CircleAlert, Folder, RotateCcw, Search } from 'lucide-react';
+import { Activity, CalendarClock, ChevronRight, CircleAlert, Folder, RotateCcw, Search, ShieldCheck } from 'lucide-react';
 import { runLabels, workItemParts } from '../server/sdlc-model.mjs';
 
 const columns = [
@@ -24,9 +24,10 @@ function OverviewRow({ row, checkout, showPath, scheduled, open, busy }) {
     <span className="sdlc-overview-location" title={checkout.root}><Folder size={13} />
       <span>{[showPath ? checkout.root : checkout.name, module, release].filter(Boolean).join(' / ')}</span></span>
     {row.step && <span className="sdlc-overview-step" title={row.step}>{row.step}</span>}
+    {row.reason && <span className="gate-why">{row.reason}</span>}
     <span className="sdlc-overview-row-foot">
       <time dateTime={new Date(row.at).toISOString()}>{time.format(row.at)}{scheduled && row.zone && ' · ' + row.zone}</time>
-      <ChevronRight size={15} />
+      {row.reason && <strong>Xem và duyệt</strong>}<ChevronRight size={15} />
     </span>
   </button>;
 }
@@ -117,6 +118,7 @@ export default function SdlcOverview({ workspaces, overview, open, retryOptions,
         .some((value) => value?.toLocaleLowerCase('vi').includes(search));
   };
 
+  const waiting = overview.active.filter((row) => row.status === 'waiting' && matches(row));
   return <section className="sdlc-overview" aria-label="Tổng quan checkout">
     <div className="sdlc-overview-toolbar">
       <div><h2>Tình trạng work item</h2><p>{workspaces.length} checkout đang theo dõi</p></div>
@@ -131,9 +133,11 @@ export default function SdlcOverview({ workspaces, overview, open, retryOptions,
         </select>}
       </div>
     </div>
+    {!!waiting.length && <OverviewColumn column={{ key: 'waiting', label: 'Chờ bạn duyệt', icon: ShieldCheck }}
+      rows={waiting} {...{ checkouts, duplicate, open, busy }} />}
     <div className="sdlc-overview-grid">
       {columns.map((column) => <OverviewColumn key={column.key} column={column}
-        rows={overview[column.key].filter(matches)} filtered={Boolean(search || scope)} checkouts={checkouts} duplicate={duplicate}
+        rows={overview[column.key].filter((row) => row.status !== 'waiting' && matches(row))} filtered={Boolean(search || scope)} checkouts={checkouts} duplicate={duplicate}
         open={open} retryOptions={retryOptions} retry={retry} busy={busy} />)}
     </div>
   </section>;

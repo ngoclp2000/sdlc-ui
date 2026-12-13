@@ -1,3 +1,4 @@
+import { normalizeGate } from './quality-gate.mjs';
 import { destination, outcomes } from './factory-routes.mjs';
 
 export const defaultStep = {
@@ -82,6 +83,12 @@ export function normalizeFlow(flow) {
     }
     if (output && files.has(output.toLowerCase())) throw new Error('Tên đầu ra mỗi bước cần khác nhau. orbit-run.md dành cho nhật ký chung.');
     if (output) files.add(output.toLowerCase());
+    const gate = normalizeGate(step.gate);
+    if (gate?.report) {
+      const name = gate.report.toLowerCase();
+      if (files.has(name)) throw new Error('Mỗi Quality Gate cần tệp JSON riêng, khác tên tệp đầu ra của Orbit.');
+      files.add(name);
+    }
     const agent = field(step.agent ?? '', 100);
     const role = field(step.role ?? '', 8000);
     if (agent && !/^[a-zA-Z0-9_][a-zA-Z0-9_.:-]*$/.test(agent)) throw new Error('Tên agent Claude Code không hợp lệ.');
@@ -95,7 +102,7 @@ export function normalizeFlow(flow) {
     const { x, y } = step.position || {};
     const positioned = [x, y].every((n) => Number.isFinite(n) && Math.abs(n) <= 100000);
     return {
-      ...routes, ...(agent && { agent }), ...(role && { role }),
+      ...routes, ...(gate && { gate }), ...(agent && { agent }), ...(role && { role }),
       ...(positioned && { position: { x: Math.round(x), y: Math.round(y) } }),
       name: field(step.name, 100, true), ...input, output,
       template: field(step.template || '', 12000), handoff: field(step.handoff || '', 8000),
@@ -104,7 +111,7 @@ export function normalizeFlow(flow) {
   }) };
 }
 
-export const runLabels = { skipped: 'Không chạy', queued: 'Đang xếp hàng', running: 'Đang chạy', passed: 'Hoàn tất', failed: 'Có lỗi', stopped: 'Đã dừng', interrupted: 'Bị gián đoạn' };
+export const runLabels = { waiting: 'Chờ duyệt', skipped: 'Không chạy', queued: 'Đang xếp hàng', running: 'Đang chạy', passed: 'Hoàn tất', failed: 'Có lỗi', stopped: 'Đã dừng', interrupted: 'Bị gián đoạn' };
 
 export function workItemParts(key) {
   const [module, release, id] = key.split('/');
@@ -116,12 +123,17 @@ export function checkoutOverview(runs, jobs) {
   const issues = [];
   const decided = new Set();
   const keyOf = ({ workspace, item, flow }) => JSON.stringify([workspace, item, flow.id || flow.name]);
-  const pending = new Set(runs.filter(({ status }) => status === 'running' || status === 'queued').map(keyOf));
+  const pending = new Set(runs.filter(({ status }) => ['running', 'queued', 'waiting'].includes(status)).map(keyOf));
   // The run history is newest first. A successful retry resolves the same flow's older failure.
   for (const { id, workspace, item, flow, status, createdAt, start, end, steps } of runs) {
     const row = { id, workspace, item, flowName: flow.name, status, at: end ?? start ?? createdAt,
       step: steps.find((step) => step.status === status)?.name };
-    if (status === 'running' || status === 'queued') {
+    if (['running', 'queued', 'waiting'].includes(status)) {
+      if (status === 'waiting') {
+        const gate = steps.at(-1)?.gate;
+        row.reason = gate?.reasons[0] || 'Cần bạn xác nhận trước khi đi tiếp.';
+        row.at = steps.at(-1)?.end ?? row.at;
+      }
       active.push(row);
       continue;
     }
@@ -138,7 +150,7 @@ export function checkoutOverview(runs, jobs) {
   const upcoming = jobs.filter((job) => job.enabled && Number.isFinite(job.nextAt))
     .map(({ id, workspace, item, flow, nextAt, zone, frequency }) =>
       ({ id, workspace, item, flowName: flow.name, at: nextAt, zone, frequency }));
-  active.sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || a.at - b.at);
+  active.sort((a, b) => Number(b.status === 'waiting') - Number(a.status === 'waiting') || Number(b.status === 'running') - Number(a.status === 'running') || a.at - b.at);
   issues.sort((a, b) => b.at - a.at);
   upcoming.sort((a, b) => a.at - b.at);
   return { active, issues, upcoming };
