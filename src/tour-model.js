@@ -113,9 +113,18 @@ export const tours = [
     step('memory', '.pm-source', 'Lần về kết quả gốc', 'Trong Cockpit hoặc Factory, chọn Lưu vào Memory ở một trạm. Rút gọn nội dung và bỏ dữ liệu nhạy cảm. Bấm liên kết này để xem lại lần chạy nếu còn lịch sử.'),
     step('memory', '.pm-links', 'Gắn kiến thức vào trạm', 'Mở Factory → Thiết kế, chọn trạm và mở Project Memory. Chọn tối đa 5 ghi chú rồi lưu luồng. Đọc Preflight trước khi chạy. Lưu trữ ghi chú sẽ chặn các trạm cần ghi chú đó.'),
   ] },
+  { id: 'automation', name: 'Workflow Automation', steps: [
+    step('automation', '.wa-toolbar .primary', 'Tạo quy tắc', 'Chọn sự kiện, phạm vi và luồng đã lưu. Dùng chế độ duyệt trước trong lần đầu. Quy tắc mới luôn tạm dừng.'),
+    step('automation', '.wa-route', 'Đọc điều kiện kích hoạt', 'Orbit theo dõi checkout trên máy. Khi bật, tệp sẵn có chỉ dùng làm mốc. Sự kiện từ Factory dùng kết quả cuối sau Auto Fix.'),
+    step('automation', '.wa-limits', 'Giới hạn số lần chạy', 'Thời gian nghỉ tính riêng cho từng work item. Giới hạn mỗi giờ áp dụng cho cả quy tắc. Orbit chặn vòng lặp và mục đang bận.'),
+    step('automation', '.wa-try', 'Thử trước khi bật', 'Chọn work item để kiểm tra luồng đã ghim. Kiểm tra thử không gửi prompt cho Claude.'),
+    step('automation', '.wa-attention', 'Duyệt yêu cầu', 'Mở Chờ duyệt, xem sự kiện và Preflight. Orbit chỉ xếp hàng sau khi bạn xác nhận.'),
+    step('automation', '.wa-toolbar .sdlc-tabs', 'Tra cứu nhật ký', 'Mở Nhật ký để xem lý do bỏ qua hoặc đi tới lần chạy nguồn và lần chạy tự động trong Cockpit.'),
+  ] },
 ];
 
 export const localSteps = [
+  ...tours.find((tour) => tour.id === 'automation').steps,
   ...tours.find((tour) => tour.id === 'memory').steps,
   step('local', '.pm-picker', 'Chọn kiến thức cho trạm', 'Ghim phiên bản, xem nội dung và kiểm tra phạm vi trước khi lưu. Có thể cập nhật từng ghi chú nếu có bản mới.'),
   step('local', '.pm-capture', 'Lưu kinh nghiệm từ kết quả', 'Rút gọn kết quả, kiểm tra dữ liệu nhạy cảm, chọn phạm vi rồi mới lưu.'),

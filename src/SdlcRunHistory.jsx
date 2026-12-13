@@ -168,7 +168,7 @@ export default function SdlcRunHistory({ runs, focusedRun, report, stop, decide,
         <summary ref={run.id === focusedRun ? target : null}><ChevronRight size={14} />
           <span className="sdlc-run-title"><strong>{run.flow.name}</strong>
             <small>{formatTime(run.createdAt)} · {run.retry ? (run.retry.mode === 'step' ? 'Chạy lại từ bước ' + (run.retry.from + 1) : 'Chạy lại cả luồng') :
-              run.source === 'manual' ? 'Chạy thủ công' : 'Theo lịch'}</small>
+              run.automation ? 'Automation · ' + run.automation.name : run.source === 'manual' ? 'Chạy thủ công' : 'Theo lịch'}</small>
             {edit && <small className="sdlc-run-edit">{edit} · Bước {run.retry.override.index + 1}</small>}
           </span><Status entry={run} />
         </summary>

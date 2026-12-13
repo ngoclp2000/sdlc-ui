@@ -1,9 +1,10 @@
+import WorkflowAutomation from './WorkflowAutomation.jsx';
 import ProjectMemory, { MemoryProvider } from './ProjectMemory.jsx';
 import ReleaseCenter from './ReleaseCenter.jsx';
 import { PreflightDialog } from './Preflight.jsx';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, BookMarked, BookOpen, Braces, ChevronRight, ClipboardList, Factory, FileText, Folder, FolderOpen,
-  Layers3, LayoutDashboard, LayoutGrid, Rocket, RefreshCw, Search, Settings2, X } from 'lucide-react';
+  Layers3, LayoutDashboard, LayoutGrid, Rocket, RefreshCw, Search, Settings2, X, Zap } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { defaultStep, matchingStepIndex, workItemParts } from '../server/sdlc-model.mjs';
@@ -123,9 +124,14 @@ export default function SdlcWorkspace({ catalog, sample, openSession, limits }) 
   const [chosen, setChosen] = useState(restore?.item || '');
   const [screen, setScreen] = useState(() => {
     const view = new URLSearchParams(window.location.search).get('view');
-    return ['cockpit', 'factory', 'release', 'memory'].includes(view) ? view : demo && view === 'preflight' ? 'checkout' : 'overview';
+    return ['cockpit', 'factory', 'release', 'memory', 'automation'].includes(view) ? view : demo && view === 'preflight' ? 'checkout' : 'overview';
   });
   const releaseMemory = useRef({});
+  const automation = screen === 'automation';
+  const [eventFocus, focusEvent] = useState(null);
+  const attention = (state.automationSummary || []).filter((r) => r.pending || r.errors);
+  const latestItem = automation && state.automationSummary?.find((r) => r.workspace === state.active)?.latestItem;
+  const pending = attention.find((r) => r.workspace === state.active)?.pending;
   const memory = screen === 'memory';
   const [designMemory, setDesignMemory] = useState(false);
   const release = screen === 'release';
@@ -188,6 +194,11 @@ export default function SdlcWorkspace({ catalog, sample, openSession, limits }) 
       setChosen((previous) => view.current.focus?.item === previous || rows.some(({ key }) => key === previous) ? previous :
         ((factory || cockpit) && rows.find(({ key }) => key === firstActive)?.key) || rows[0]?.key || '');
     }).catch((failure) => { if (current) setError(failure.message); });
+    return () => { current = false; };
+  }, [state.active, screen, refresh, latestItem]);
+  useEffect(() => {
+    if (!state.active || screen === 'overview' || automation) return;
+    let current = true;
     void call('agents').then((rows) => { if (current) setAgents(rows); }).catch(() => { if (current) setAgents([]); });
     void call('skills').then((rows) => { if (current) setSkills(rows); }).catch(() => { if (current) setSkills([]); });
     return () => { current = false; };
@@ -244,14 +255,30 @@ export default function SdlcWorkspace({ catalog, sample, openSession, limits }) 
       setArtifact(null);
       setTab(target?.type === 'run' ? 'runs' : 'docs');
       setRightTab(target?.type === 'schedule' ? 'schedule' : 'flow');
-      setScreen(target?.type === 'cockpit' ? 'cockpit' : (factory || cockpit || release || memory) && !target ? screen : 'checkout');
+      setScreen(target?.type === 'cockpit' ? 'cockpit' : (factory || cockpit || release || memory || automation) && !target ? screen : 'checkout');
     } finally { switching.current = false; }
   }
   const openActivity = (row, type) => request(() => openCheckout(row.workspace === state.active ? 'state' : 'select',
     row.workspace === state.active ? row.item : row.workspace, { item: row.item, id: row.id, type }));
+  function showAutomation(id, event = 'pending') {
+    if (id !== state.active && flow && dirty && !window.confirm('Bỏ thay đổi chưa lưu và chuyển checkout?')) return;
+    void request(async () => {
+      if (id !== state.active) await openCheckout('select', id);
+      focusEvent(event);
+      setScreen('automation');
+    });
+  }
   useEffect(() => {
     if (!ready) return;
     const url = new URL(window.location.href);
+    const target = url.searchParams.get('automation');
+    if (target) {
+      const event = url.searchParams.get('event');
+      url.searchParams.delete('automation'); url.searchParams.delete('event');
+      window.history.replaceState(window.history.state, '', url);
+      showAutomation(target, event);
+      return;
+    }
     const review = url.searchParams.get('review');
     const blocked = url.searchParams.get('blocked');
     if (!review && !blocked) return;
@@ -382,7 +409,8 @@ export default function SdlcWorkspace({ catalog, sample, openSession, limits }) 
   const switchScreen = (next) => {
     setMessage('');
     setError('');
-    setDesignMemory(next === 'factory' && memory);
+    focusEvent(null);
+    setDesignMemory(next === 'factory' && (memory || automation));
     setScreen(next);
   };
 
@@ -440,7 +468,7 @@ export default function SdlcWorkspace({ catalog, sample, openSession, limits }) 
     <datalist id="orbit-sdlc-agents">{agents.map((agent) => <option key={agent} value={agent} />)}</datalist>
     <header className="sdlc-header">
       <div><div className="sdlc-context"><Layers3 size={14} /> {screen !== 'overview' && entry ? entry.name : 'Workspace'} <ChevronRight size={13} /> Luồng SDLC</div>
-        <h1>{memory ? 'Project Memory' : release ? 'Release Command Center' : cockpit ? 'Work Item Cockpit' : factory ? 'SDLC Factory 2.0' : 'Luồng SDLC'}</h1>{!cockpit && <p>{memory ? 'Lưu kiến thức của checkout và chọn phiên bản dùng trong từng trạm Factory.' : release ? 'Kiểm tra điều kiện bàn giao và chạy luồng theo phiên bản trong checkout.' : factory ? 'Thiết kế dây chuyền cho dự án và theo dõi từng work item qua các trạm.' :
+        <h1>{automation ? 'Workflow Automation' : memory ? 'Project Memory' : release ? 'Release Command Center' : cockpit ? 'Work Item Cockpit' : factory ? 'SDLC Factory 2.0' : 'Luồng SDLC'}</h1>{!cockpit && <p>{automation ? 'Kích hoạt luồng Factory theo sự kiện và theo dõi từng lượt xử lý.' : memory ? 'Lưu kiến thức của checkout và chọn phiên bản dùng trong từng trạm Factory.' : release ? 'Kiểm tra điều kiện bàn giao và chạy luồng theo phiên bản trong checkout.' : factory ? 'Thiết kế dây chuyền cho dự án và theo dõi từng work item qua các trạm.' :
           'Tra cứu tài liệu, kiểm thử và lần chạy Claude Code theo work item.'}</p>}</div>
       <div className="sdlc-header-controls">
         {demo && <span className="sdlc-demo">Dữ liệu mẫu</span>}
@@ -468,7 +496,12 @@ export default function SdlcWorkspace({ catalog, sample, openSession, limits }) 
         <button type="button" aria-pressed={factory} disabled={busy} onClick={() => switchScreen('factory')}><Factory size={15} /> Factory</button>
         <button type="button" aria-pressed={release} disabled={busy} onClick={() => switchScreen('release')}><Rocket size={15} /> Release</button>
         <button type="button" aria-pressed={memory} disabled={busy} onClick={() => switchScreen('memory')}><BookMarked size={15} /> Memory</button>
+        <button type="button" aria-pressed={automation} disabled={busy} onClick={() => switchScreen('automation')}><Zap size={15} /> Automation{pending ? ' · ' + pending : ''}</button>
       </div>
+      {screen === 'overview' && attention.length > 0 && <div className="wa-review-banner"><Zap size={16}/> Automation cần chú ý
+        {attention.map((r) => <button key={r.workspace} className="button secondary" disabled={busy} onClick={() => showAutomation(r.workspace, r.pending ? 'pending' : null)}>
+          {state.workspaces.find((w) => w.id === r.workspace)?.name} · {r.pending} chờ duyệt{r.errors ? ' · ' + r.errors + ' lỗi quét' : ''}<ChevronRight size={14}/></button>)}
+      </div>}
       <div hidden={screen !== 'overview'}><SdlcOverview workspaces={state.workspaces} overview={state.overview}
         open={(row, type) => {
           if (row.workspace !== state.active && flow && dirty && !window.confirm('Bỏ thay đổi chưa lưu và chuyển checkout?')) return;
@@ -476,6 +509,9 @@ export default function SdlcWorkspace({ catalog, sample, openSession, limits }) 
         }} busy={busy} retryOptions={(id) => call('retryOptions', id)} retry={retry} /></div>
     </> : <section className="panel sdlc-start"><FolderOpen size={28} /><h2>{ready ? 'Chọn thư mục checkout' : 'Đang mở hồ sơ SDLC…'}</h2>
       {ready && <p>Chọn thư mục gốc chứa .specify để đọc spec, testcase và báo cáo đang có trên máy.</p>}</section>}
+    {entry && automation && items && <WorkflowAutomation key={state.active + (eventFocus || '')} {...{ state, items, review, demo, refresh }}
+      focus={eventFocus} api={call} factory={() => switchScreen('factory')}
+      open={(item,id) => openActivity({ workspace: state.active, item, id }, 'cockpit')} />}
     {entry && memory && items && <ProjectMemory state={state} items={items} design={() => switchScreen('factory')}
       openSource={(source) => request(() => openCheckout('state', source.item,
         { item: source.item, id: source.runId, index: source.index, type: 'cockpit' }))} />}

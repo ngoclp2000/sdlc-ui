@@ -37,18 +37,20 @@ async function readJson(filename, mode) {
     let json;
     try { json = JSON.parse(buffer.subarray(0, offset).toString('utf8').replace(/^\uFEFF/, '')); }
     catch { throw new Error('Báo cáo JSON chưa ghi xong hoặc có nội dung không hợp lệ.'); }
-    if (mode === 'summary') {
+    if (mode === 'summary' || mode === 'automation') {
+      const fingerprint = mode === 'automation' ?
+        { digest: createHash('sha256').update(buffer.subarray(0, offset)).digest('hex') } : {};
       if (json?.errors?.length) throw new Error('Playwright báo lỗi khi chạy. Mở báo cáo để xem chi tiết.');
       const cases = Array.isArray(json?.suites) ? readPlaywrightCases(json) : [];
       const metrics = reportCounts(json);
       if (cases.length) {
         const result = summarizeCases(cases);
         const inconsistent = Object.entries(metrics || {}).some(([key, n]) => n != null && n !== result.metrics[key]);
-        return { ...result, detailed: true, inconsistent };
+        return { ...fingerprint, ...result, detailed: true, inconsistent };
       }
       if (!metrics) throw new Error('Tệp không có dữ liệu kiểm thử.');
       const counts = Object.values(metrics);
-      return { metrics, total: counts.every(Number.isInteger) ? counts.reduce((a, b) => a + b, 0) : null, detailed: false };
+      return { ...fingerprint, metrics, total: counts.every(Number.isInteger) ? counts.reduce((a, b) => a + b, 0) : null, detailed: false };
     }
     if (mode === 'evidence') {
       const tests = [];
@@ -59,6 +61,12 @@ async function readJson(filename, mode) {
     const cases = readPlaywrightCases(json);
     return mode === 'gate' ? gateMetrics(cases, json) : cases;
   } finally { await handle.close(); }
+}
+
+// Called after the scanner has resolved the newest checkout-local result.
+// The hash covers exactly the bytes parsed, including for summary-only files.
+export function automationReport(filename) {
+  return readJson(filename, 'automation');
 }
 
 export async function testSummary(workspace, { item, report } = {}) {

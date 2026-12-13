@@ -1,3 +1,4 @@
+import { ruleDefaults } from './automation-model.mjs';
 import { defaultGate, evaluateGate, gateMetrics, normalizeGate } from './quality-gate.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -529,7 +530,7 @@ test('rolls back a failed import and retries from the repaired JSON on the next 
   await writeFile(json, JSON.stringify(fixed));
   const database = await openSdlcDatabase(profile);
   try {
-    assert.deepEqual(database.state, { ...fixed, flows: [], jobs: [], runs: [], presets: [] });
+    assert.deepEqual(database.state, { ...fixed, flows: [], jobs: [], runs: [], presets: [], automations: [], automationEvents: [] });
   } finally { database.close(); }
 });
 
@@ -1486,4 +1487,290 @@ test('Project Memory follows reachable routes and defers failure-only checks unt
   const run = await finished(service);
   assert.equal(count, 1);
   assert.ok(run.steps[2].preflight.blocked);
+});
+
+async function automationFixture(t, { runner, step = defaultStep } = {}) {
+  const files = await fixture(t);
+  let now = Date.now() + 60000;
+  const prompts = [], notices = [];
+  const open = () => files.openService({ clock: () => now, notifyAutomation: (rows) => notices.push(...rows),
+    runner: async (request) => {
+      prompts.push(request.prompt);
+      if (runner) await runner(request, files.root);
+      return { text: 'Done', sessionId: request.sessionId, usage: { input_tokens: 5, output_tokens: 3 } };
+    } });
+  let service = await open();
+  const { active: workspace } = await service.configure(files.root);
+  const flow = await service.save({ name: 'Review', steps: [step] });
+  const board = () => service.automationBoard({ workspace });
+  const ref = (id) => ({ workspace, id, revision: board().rules.find((rule) => rule.id === id).revision });
+  const toggle = (id, action) => service.setAutomation({ ...ref(id), action });
+  const save = (patch) => service.saveAutomation({ ...ruleDefaults, name: 'Review rule', flowId: flow.id, workspace, ...patch });
+  const enable = async (patch) => {
+    const { id } = await save(patch);
+    await toggle(id, 'enable');
+    return id;
+  };
+  const scan = () => service.scanAutomation({ workspace });
+  const settle = async () => { await scan(); now += 6000; await scan(); };
+  const add = async (item) => mkdir(path.join(files.root, '.specify', 'specs', item), { recursive: true });
+  const decide = (event, approved = true) => service.decideAutomation({ workspace, eventId: event.id, approved });
+  return { ...files, workspace, flow, board, ref, toggle, save, enable, scan, settle, add, decide, prompts, notices,
+    get service() { return service; }, advance(ms) { now += ms; },
+    async restart() { await service.close(); service = await open(); } };
+}
+
+test('Automation validates rule scope, source, limits and stale edits, and never runs a dry preview', async (t) => {
+  const f = await automationFixture(t);
+  for (const patch of [{ name: ' ' }, { trigger: 'constructor' }, { mode: 'immediate' }, { trigger: 'completed' },
+    { trigger: 'tests', minFailed: 0 }, { trigger: 'completed', sourceId: f.flow.id }, { hourly: 26 }, { cooldown: -1 },
+    { cooldown: 1.5 }, { workspace: 'unknown' }, { flowId: 'gone' }]) await assert.rejects(f.save(patch));
+  const { id } = await f.save({ release: 'RC5' });
+  assert.equal(f.board().rules[0].enabled, false);
+  await assert.rejects(f.save({}), /đã có/);
+  const draft = f.ref(id);
+  await assert.rejects(f.service.preflight({ automation: { ...draft, item: 'Other/RC3/999' } }), /phạm vi/);
+  const report = await f.service.preflight({ automation: { ...draft, item: key } });
+  assert.equal(report.checks[0].status, 'pass');
+  assert.equal(f.service.state().runs.length, 0);
+  assert.equal(f.prompts.length, 0);
+  await f.toggle(id, 'enable');
+  await assert.rejects(f.save(draft), /đã thay đổi/);
+  await assert.rejects(f.service.setAutomation({ ...draft, action: 'delete' }), /đã thay đổi/);
+});
+
+test('Automation observes only new in-scope items, persists approval in SQLite and dispatches a pinned flow once', async (t) => {
+  const f = await automationFixture(t);
+  await f.enable({ module: 'QLTruyenThong', release: 'RC5' });
+  await f.settle();
+  assert.equal(f.board().events.length, 0);
+  await f.service.save({ ...f.flow, steps: [{ ...f.flow.steps[0], prompt: 'new prompt' }] });
+  assert.ok(f.board().rules[0].changed);
+  const next = 'QLTruyenThong/RC5/7';
+  await Promise.all(['Other/RC5/7', 'QLTruyenThong/RC4/7', next].map(f.add));
+  await f.scan();
+  await f.scan();
+  assert.equal(f.board().rules[0].settling, 1);
+  assert.equal(f.notices.length, 0);
+  await f.restart();
+  await f.settle();
+  const [event] = f.board().events;
+  assert.equal(event.item, next);
+  assert.equal(f.service.state().automationSummary[0].pending, 1);
+  assert.equal(f.notices.length, 1);
+  await f.restart();
+  await f.settle();
+  assert.equal(f.notices.length, 1);
+  const results = await Promise.allSettled([f.decide(event), f.decide(event)]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  const run = await finished(f.service);
+  assert.equal(run.source, 'automation');
+  assert.equal(run.automation.eventId, event.id);
+  assert.equal(run.status, 'passed');
+  assert.equal(f.prompts.length, 1);
+  assert.match(f.prompts[0], /Đọc spec/);
+  assert.equal(f.board().events[0].status, 'passed');
+  assert.equal(f.board().events[0].runId, run.id);
+  await f.restart();
+  await f.settle();
+  assert.equal(f.board().events.length, 1);
+  assert.equal(f.prompts.length, 1);
+});
+
+test('Automation hashes spec contents, rejects obsolete approvals and resets the baseline after pause', async (t) => {
+  const f = await automationFixture(t);
+  const write = (text) => writeFile(path.join(f.items, 'spec.md'), text);
+  const id = await f.enable({ trigger: 'spec' });
+  await write('# Luồng xuất bản');
+  await f.settle();
+  assert.equal(f.board().events.length, 0);
+  await write('# V2');
+  await f.settle();
+  const [old] = f.board().events;
+  await write('# Version 3');
+  await assert.rejects(f.decide(old), /đã cũ/);
+  await f.settle();
+  assert.deepEqual(f.board().events.map((e) => e.status), ['pending', 'expired']);
+  await f.decide(f.board().events[0], false);
+  await write('# 4');
+  await f.settle();
+  const [latest] = f.board().events;
+  await f.toggle(id, 'pause');
+  await assert.rejects(f.decide(latest), /hết hiệu lực/);
+  await write('# Edited while paused');
+  await f.toggle(id, 'enable');
+  await f.settle();
+  assert.deepEqual(f.board().events.map((e) => e.status), ['expired', 'rejected', 'expired']);
+  await f.toggle(id, 'delete');
+  assert.equal(f.board().rules.length, 0);
+  assert.equal(f.prompts.length, 0);
+});
+
+test('Automation applies rolling start quotas and cooldown across restarts without replaying skipped events', async (t) => {
+  const f = await automationFixture(t);
+  await f.enable({ trigger: 'spec', hourly: 1, cooldown: 10, mode: 'auto' });
+  const change = async (text) => { await writeFile(path.join(f.items, 'spec.md'), text); await f.settle(); };
+  await change('First');
+  const run = await finished(f.service);
+  assert.equal(run.status, 'passed');
+  await f.restart();
+  await change('Second');
+  assert.match(f.board().events[0].reason, /thời gian nghỉ/);
+  f.advance(11 * 60000);
+  await change('Third version');
+  assert.match(f.board().events[0].reason, /60 phút/);
+  f.advance(3600000);
+  await f.settle();
+  assert.equal(f.prompts.length, 1);
+  await change('Fourth');
+  await finished(f.service, (r) => r.id !== run.id);
+  assert.equal(f.prompts.length, 2);
+});
+
+test('Automation runs Preflight on unattended jobs and blocks missing required inputs before Claude', async (t) => {
+  const f = await automationFixture(t, { step: { ...defaultStep, preflight: { spec: 'required' } } });
+  await f.enable({ mode: 'auto' });
+  await f.add('Other/9');
+  await f.settle();
+  const run = await finished(f.service);
+  assert.equal(run.status, 'failed');
+  assert.ok(run.preflight.blocked);
+  assert.match(f.board().events[0].reason, /Preflight/);
+  assert.equal(f.prompts.length, 0);
+});
+
+test('Automation ignores incomplete external reports and expires unresolved failures on recovery', async (t) => {
+  const f = await automationFixture(t);
+  const report = path.join(f.items, 'report', '2026-12-04T17-02-55', 'results.json');
+  await f.enable({ trigger: 'tests', minFailed: 2 });
+  assert.match(f.board().rules[0].error, /không khớp/);
+  await writeFile(report, '{');
+  await f.settle();
+  assert.equal(f.board().events.length, 0);
+  await writeFile(report, makeCases({ A: 'unexpected' }));
+  await f.settle();
+  assert.equal(f.board().rules[0].error, '');
+  assert.equal(f.board().events.length, 0);
+  await writeFile(report, makeCases({ A: 'unexpected', B: 'unexpected' }));
+  await f.settle();
+  assert.match(f.board().events[0].detail, /2 ca lỗi/);
+  await writeFile(report, makeCases({ A: 'expected', B: 'expected' }));
+  await assert.rejects(f.decide(f.board().events[0]), /đã cũ/);
+  await f.settle();
+  assert.deepEqual(f.board().events.map((e) => e.status), ['expired']);
+});
+
+test('Automation waits for final Auto Fix evidence, never double-counts Orbit reports, expires old Gate failures', async (t) => {
+  const results = ['unexpected', 'expected', 'unexpected', 'unexpected', 'expected'];
+  const f = await automationFixture(t, { runner: async ({ prompt }, root) => {
+    const file = prompt.match(/báo cáo thật tại (.+?\.json)\./);
+    if (file) await writeFile(path.join(root, file[1]), makeCases({ A: results.shift() }));
+  } });
+  const source = await f.service.save({ name: 'QA', steps: [
+    { ...defaultStep, gate: { ...defaultGate, autoFix: { ...fixConfig, rounds: 1 } } },
+  ] });
+  await f.enable({ trigger: 'tests' });
+  const run = async () => {
+    const { id } = await f.service.run({ item: key, flowId: source.id });
+    const ended = await finished(f.service, (r) => r.id === id);
+    await f.settle();
+    return ended;
+  };
+  assert.equal((await run()).status, 'passed');
+  assert.equal(f.board().events.length, 0);
+  const failed = await run();
+  assert.equal(failed.status, 'failed');
+  assert.equal(f.board().events[0].sourceRun, failed.id);
+  assert.equal(f.notices.length, 1);
+  assert.equal((await run()).status, 'passed');
+  assert.deepEqual(f.board().events.map((e) => e.status), ['expired']);
+});
+
+test('Automation chains successful flows and cuts cycles even without cooldown', async (t) => {
+  const f = await automationFixture(t);
+  const other = await f.service.save({ name: 'Build', steps: [defaultStep] });
+  const both = { trigger: 'completed', mode: 'auto', cooldown: 0 };
+  await f.enable({ ...both, sourceId: other.id });
+  await f.enable({ ...both, name: 'Reverse', sourceId: f.flow.id, flowId: other.id });
+  const { id } = await f.service.run({ item: key, flowId: other.id });
+  const run = await finished(f.service, (r) => r.id !== id);
+  assert.deepEqual(run.automation.lineage, [other.id, f.flow.id]);
+  assert.deepEqual(f.board().events.map((e) => e.status), ['skipped', 'passed']);
+  assert.match(f.board().events[0].reason, /vòng lặp/);
+  assert.equal(f.prompts.length, 2);
+});
+
+test('Automation isolates checkout scans and approvals even with identical work item IDs', async (t) => {
+  const f = await automationFixture(t);
+  await f.enable({});
+  const second = path.join(f.temporary, 'second');
+  const root = path.join(second, '.specify', 'specs');
+  await mkdir(path.join(root, key), { recursive: true });
+  const { active: workspace } = await f.service.configure(second);
+  const flow = await f.service.save({ name: 'Review', steps: [defaultStep] });
+  await assert.rejects(f.service.saveAutomation({ ...ruleDefaults, workspace, name: 'Other', flowId: f.flow.id }), /checkout/);
+  const { id } = await f.save({ workspace, flowId: flow.id });
+  const checkoutBoard = () => f.service.automationBoard({ workspace });
+  await f.service.setAutomation({ workspace, id, action: 'enable', revision: checkoutBoard().rules[0].revision });
+  await f.add('M/42');
+  await mkdir(path.join(root, 'M/42'), { recursive: true });
+  await f.service.scanAutomation({ workspace });
+  f.advance(6000);
+  await f.service.scanAutomation({ workspace });
+  const [event] = checkoutBoard().events;
+  assert.equal(event.item, 'M/42');
+  await f.service.select(f.workspace);
+  assert.equal(f.board().events.length, 0);
+  await assert.rejects(f.decide(event), /hết hiệu lực/);
+  await f.settle();
+  assert.deepEqual(f.service.state().automationSummary.map((r) => r.pending), [1,1]);
+  assert.notEqual(f.board().events[0].id, event.id);
+});
+
+test('Automation refuses stale queued evidence before running a prompt and logs the conflict', async (t) => {
+  const started = Promise.withResolvers();
+  const lock = Promise.withResolvers();
+  const f = await automationFixture(t, { runner: async () => { started.resolve(); await lock.promise; } });
+  t.after(() => lock.resolve());
+  const item = 'Other/456';
+  await f.add(item);
+  await f.enable({ trigger: 'spec', mode: 'auto', module: 'QLTruyenThong' });
+  const spec = path.join(f.items, 'spec.md');
+  try {
+    await f.service.run({ item, flowId: f.flow.id });
+    await started.promise;
+    await writeFile(spec, 'candidate');
+    await f.settle();
+    assert.equal(f.board().events[0].status, 'queued');
+    await writeFile(spec, 'no longer the candidate');
+  } finally { lock.resolve(); }
+  const run = await finished(f.service, (r) => r.item === key);
+  assert.equal(run.status, 'failed');
+  assert.ok(run.preflight.blocked);
+  assert.match(run.preflight.checks[0].detail, /đã cũ/);
+  assert.equal(f.prompts.length, 1);
+});
+
+test('Automation honors manual gates and withdraws pending handoffs if the same source fails later', async (t) => {
+  const f = await automationFixture(t);
+  const source = await f.service.save({ name: 'Publish', steps: [{ ...defaultStep, gate: manualGate }] });
+  await f.enable({ trigger: 'completed', sourceId: source.id });
+  const launch = async () => {
+    const { id } = await f.service.run({ item: key, flowId: source.id });
+    const run = await finished(f.service, (r) => r.id === id);
+    assert.equal(run.status, 'waiting');
+    return { runId: id, reviewId: run.steps[0].gate.reviewId, note: '' };
+  };
+  const first = await launch();
+  assert.equal(f.board().events.length, 0);
+  await f.service.decide({ ...first, approved: true });
+  assert.equal((await finished(f.service)).status, 'passed');
+  const event = f.board().events[0];
+  assert.equal(event.status, 'pending');
+  const second = await launch();
+  await assert.rejects(f.decide(event), /đang bận/);
+  await f.service.decide({ ...second, approved: false });
+  assert.equal((await finished(f.service)).status, 'failed');
+  assert.equal(f.board().events[0].status, 'expired');
+  assert.equal(f.prompts.length, 2);
 });

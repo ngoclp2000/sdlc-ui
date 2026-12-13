@@ -122,7 +122,8 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
       await writeFile(result.filePath, payload, 'utf8');
       return { saved: true };
     }
-    if (['state', 'memories', 'saveMemory', 'archiveMemory', 'release', 'previewBatch', 'runBatch', 'select', 'items', 'artifacts', 'testSummary', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'preflight', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
+    if (['state', 'automationBoard', 'saveAutomation', 'setAutomation', 'decideAutomation', 'scanAutomation',
+      'memories', 'saveMemory', 'archiveMemory', 'release', 'previewBatch', 'runBatch', 'select', 'items', 'artifacts', 'testSummary', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'preflight', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
       'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop', 'decide'].includes(action)) {
       return sdlc[action](payload);
     }
@@ -339,6 +340,30 @@ function closeNotifications() {
   deliveredNotifications.clear();
 }
 
+function showAutomationNotification(events) {
+  if (!Notification.isSupported()) return;
+  const event = events[0];
+  const notification = new Notification({
+    title: 'Orbit · Automation chờ duyệt',
+    body: events.length > 1 ? events.length + ' yêu cầu mới · ' + event.name : event.name + ' · ' + event.item,
+    icon: join(app.getAppPath(), 'build', 'icon.png'),
+  });
+  deliveredNotifications.add(notification);
+  const forget = () => deliveredNotifications.delete(notification);
+  notification.once('close', forget);
+  notification.once('failed', forget);
+  notification.once('click', () => {
+    forget();
+    const url = new URL(entryUrl);
+    url.searchParams.set('workspace', 'sdlc');
+    url.searchParams.set('view', 'automation');
+    url.searchParams.set('automation', event.workspace);
+    url.searchParams.set('event', event.id);
+    revealWindow(url.href);
+  });
+  notification.show();
+}
+
 function showRunNotification(run) {
   if (!Notification.isSupported()) return;
   const step = run.steps.at(-1);
@@ -420,7 +445,7 @@ if (!app.requestSingleInstanceLock({ loginLaunch })) {
     });
     const sourceSettings = await createSourceSettings(profile, undefined, interactions);
     let sdlcError;
-    const sdlc = await createSdlcService(profile, { notifyGate: showRunNotification, notifyBlocked: showRunNotification, config: () => sourceSettings.current.configDir }).catch((error) => {
+    const sdlc = await createSdlcService(profile, { notifyAutomation: showAutomationNotification, notifyGate: showRunNotification, notifyBlocked: showRunNotification, config: () => sourceSettings.current.configDir }).catch((error) => {
       sdlcError = error.message;
       console.error('Orbit SDLC:', error.message);
       return null;

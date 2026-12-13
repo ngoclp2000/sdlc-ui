@@ -74,7 +74,7 @@ function Monitor({ run, item, busy, stop, decide, report, history, library, obse
         <div className="station-body">
           <p><strong>{completed} / {line.length}</strong> trạm hoàn tất</p>
           <div className="factory-meter">{line.map((row, i) => <i key={i} data-status={row.status} />)}</div>
-          <p>{run.retry ? 'Chạy lại' : run.source === 'manual' ? 'Thủ công' : 'Theo lịch'} · {stamp.format(run.createdAt)}</p>
+          <p>{run.retry ? 'Chạy lại' : run.automation ? 'Automation · ' + run.automation.name : run.source === 'manual' ? 'Thủ công' : 'Theo lịch'} · {stamp.format(run.createdAt)}</p>
           <PreflightHistory report={record?.preflight || run.preflight} />
           {run.error && <pre role="alert">{run.error}</pre>}
           <div className="factory-actions">

@@ -1,3 +1,5 @@
+import { automationBoard, automationSummary, detect, dispatch, finishTriggers, invalidate, normalizeRule,
+  ruleDefaults, syncEvents, triggers } from '../server/automation-model.mjs';
 import { changeMemory, resolveMemory } from '../server/project-memory.mjs';
 import { releaseRuns, busyItem } from '../server/release-model.mjs';
 import { fixReview, needsFix, phases, fixDelta } from '../server/auto-fix.mjs';
@@ -80,7 +82,7 @@ const exampleNotes = [
 }));
 savedReview.steps[1].memory = [{ id: 'publish', revision: 1 }];
 let data = {
-  memories: exampleNotes, memoryVersion: 0,
+  memories: exampleNotes, memoryVersion: 0, automations: [], automationEvents: [], automationVersion: 0,
   presets: [],
   active: 'demo', workspaces: [
     { id: 'demo', name: 'MISA.TaskGov.AI', root: 'D:\\SourceCode\\MISA.TaskGov.AI', ...readers },
@@ -139,7 +141,9 @@ let data = {
 const checkoutItems = () => data.active === 'demo-release' ? [items[3], items[0], items[2]] : items;
 
 function state(item) {
-  return structuredClone({ memoryVersion: data.memoryVersion, releaseRuns: releaseRuns(data.runs, data.active), presets: visiblePresets(data), active: data.active, workspaces: data.workspaces,
+  syncEvents(data);
+  const automationSummaryRows = automationSummary({ ...data, workspaces: Object.fromEntries(data.workspaces.map((w) => [w.id, w])) });
+  return structuredClone({ automationSummary: automationSummaryRows, automationVersion: data.automationVersion, memoryVersion: data.memoryVersion, releaseRuns: releaseRuns(data.runs, data.active), presets: visiblePresets(data), active: data.active, workspaces: data.workspaces,
     flows: data.flows.filter((row) => row.workspace === data.active),
     jobs: data.jobs.filter((row) => row.workspace === data.active),
     runs: data.runs.filter((row) => row.workspace === data.active && (!item || row.item === item)),
@@ -195,6 +199,8 @@ function advance(run, index = run.steps.length) {
   if (index == null || index >= run.flow.steps.length) {
     run.end = Date.now();
     run.status = run.steps.some((row) => row.status === 'failed') ? 'failed' : 'passed';
+    finishTriggers(data, run, Date.now(), makeId, demoEnqueue);
+    data.automationVersion++;
     return;
   }
   run.status = 'running';
@@ -389,15 +395,69 @@ function demoBatch({ token, items }) {
   return result;
 }
 
+function demoEnqueue(task) {
+  const result = simulate({ ...task, id: makeId() });
+  data.runs.find((r) => r.id === result.id).source = 'automation';
+  return result.id;
+}
+
+function demoAutomation(action, payload) {
+  if (payload.workspace !== data.active) throw new Error('Checkout đã thay đổi.');
+  syncEvents(data);
+  if (action === 'automationBoard') return structuredClone(automationBoard(data, data.active));
+  const event = data.automationEvents.find((e) => e.workspace === data.active && e.id === payload.eventId && e.status === 'pending');
+  const rule = data.automations.find((r) => r.workspace === data.active && r.id === (event?.ruleId || payload.id));
+  const flows = data.flows.filter((f) => f.workspace === data.active);
+  if (action === 'preflight' && rule) return demoCheck({ workspace: data.active, flow: rule.flow, item: event?.item || payload.item });
+  data.automationVersion++;
+  if (action === 'saveAutomation') {
+    const fields = normalizeRule(payload, flows);
+    const saved = { ...fields, workspace: data.active, id: rule?.id || makeId(), revision: makeId(), updated: Date.now(),
+      enabled: false, flow: structuredClone(flows.find((f) => f.id === fields.flowId)) };
+    if (rule) invalidate(data, rule, 'Quy tắc đã thay đổi.');
+    data.automations = [saved, ...data.automations.filter((r) => r !== rule)];
+    return { id: saved.id };
+  }
+  if (action === 'scanAutomation') return true;
+  if (!rule) throw new Error('Không tìm thấy quy tắc.');
+  if (action === 'setAutomation') {
+    invalidate(data, rule, 'Quy tắc đã tạm dừng hoặc bị xóa.');
+    if (payload.action === 'delete') data.automations = data.automations.filter((r) => r !== rule);
+    else Object.assign(rule, { enabled: payload.action === 'enable', revision: makeId(), lastScan: Date.now() });
+  } else if (action === 'simulateAutomation') {
+    detect(data, rule, { item: payload.item, detail: triggers[rule.trigger] + ' · Sự kiện mẫu' }, Date.now(), makeId, demoEnqueue);
+  } else if (action === 'decideAutomation' && event) {
+    if (payload.approved) dispatch(data, rule, event, Date.now(), demoEnqueue);
+    else Object.assign(event, { status: 'rejected', reason: 'Bạn đã từ chối.' });
+  }
+  return true;
+}
+
+data.automations = [
+  ['spec', 'Rà soát khi đổi đặc tả', savedReview, 'review', 'QLTruyenThong'],
+  ['created', 'Khởi tạo hồ sơ công việc', factory, 'review', ''],
+  ['tests', 'Phân tích lỗi hồi quy', fixFlow, 'review', ''],
+  ['completed', 'Kiểm thử sau triển khai', reviewFlow, 'auto', 'CongViec'],
+].map(([trigger, name, flow, mode, module], i) => ({
+  ...ruleDefaults, workspace: 'demo', name, flow, flowId: flow.id, module, release: 'RC5', mode, trigger,
+  id: 'auto-' + i, revision: 'rev-' + i, enabled: i !== 3, updated: now - 3000000, lastScan: now - 6000,
+  ...(i === 3 && { sourceId: factory.id, sourceName: factory.name }),
+}));
+for (const [index, item, detail] of [[1, 1, 'Đã phát hiện thư mục mới'], [2, 5, '2 ca lỗi · results.json'], [0, 9, 'Nội dung spec.md đã thay đổi']]) {
+  detect(data, data.automations[index], { item: items[item].key, detail }, now - (index + 1) * 90000, makeId, demoEnqueue);
+}
+
 // Capture examples before the interactive demo can change its active checkout or runs.
 const files = artifacts(items[0].key);
 export const tourExample = {
-  ...state(), items, memories: structuredClone(exampleNotes), releaseFiles: items.map((r) => releaseFile(r.key)), skills: demoSkills, files,
+  ...state(), items, automation: automationBoard(data, 'demo'), memories: structuredClone(exampleNotes), releaseFiles: items.map((r) => releaseFile(r.key)), skills: demoSkills, files,
   cases: files.reports.filter((file) => file.group).map(({ path }) => demoTestCases({ item: items[0].key, report: path })),
 };
 
 export async function demoSdlc(action, payload) {
   if (action === 'state') return state(payload);
+  if (action === 'automationBoard' || action.endsWith('Automation')) return demoAutomation(action, payload);
+  if (action === 'preflight' && payload.automation) return demoAutomation(action, payload.automation);
   if (['memories','saveMemory','archiveMemory'].includes(action)) {
     if (payload.workspace !== data.active) throw new Error('Checkout đã thay đổi.');
     const notes = data.memories.filter((n) => n.workspace === data.active);

@@ -1,3 +1,6 @@
+import { automationSummary, finishTriggers, syncEvents } from './automation-model.mjs';
+import { createAutomation } from './sdlc-automation.mjs';
+import { checkEvidence } from './automation-scan.mjs';
 import { changeMemory, memoryBlock, resolveMemory } from './project-memory.mjs';
 import { batchLimit, releaseRuns } from './release-model.mjs';
 import { mapLimited, releaseEvidence } from './sdlc-release.mjs';
@@ -41,10 +44,14 @@ async function agentNames(root) {
   return names;
 }
 
-export async function createSdlcService(profile, { config = () => '', runner = runClaude, probe = runner === runClaude ? probeClaude : null, clock = Date.now, notifyGate = () => {}, notifyBlocked = () => {} } = {}) {
+export async function createSdlcService(profile, { config = () => '', runner = runClaude, probe = runner === runClaude ? probeClaude : null, clock = Date.now, notifyGate = () => {}, notifyBlocked = () => {}, notifyAutomation = () => {} } = {}) {
   const database = await openSdlcDatabase(profile);
   let data = database.state;
   let memoryVersion = 0;
+  let automationVersion = 0;
+  const enqueue = (next, task) => newRun(next, task, 'automation');
+  const automation = createAutomation({ read: () => data, store, enqueue, inspect, clock, config, pump,
+    onScan: () => { automationVersion++; } });
   let queue = Promise.resolve();
   let inFlight;
   let ticking = false;
@@ -58,8 +65,16 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       const next = structuredClone(data);
       const result = change(next);
       if (result === undefined) return;
+      syncEvents(next);
+      const pending = new Set(data.automationEvents.map((e) => e.id));
+      const incoming = next.automationEvents.filter((e) => e.status === 'pending' && !pending.has(e.id));
+      const changed = next.automations.length || data.automations.length || next.automationEvents.length;
       database.write(data, next);
       data = next;
+      if (changed) automationVersion++;
+      if (incoming.length) {
+        try { notifyAutomation(incoming); } catch (error) { console.error('Orbit Automation:', error.message); }
+      }
       return result;
     });
     queue = work.catch(() => {});
@@ -76,7 +91,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     return list.skills.map(({ name }) => name);
   }
   const state = (item) => ({
-    memoryVersion,
+    memoryVersion, automationVersion, automationSummary: automationSummary(data),
     releaseRuns: releaseRuns(data.runs, data.active),
     presets: visiblePresets(data),
     active: data.active, workspaces: Object.entries(data.workspaces).map(([id, entry]) => ({ id, ...entry })),
@@ -113,7 +128,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       blocked = { status: 'failed', preflight, error: blockReason(preflight), end: clock() };
     }
     next.runs.unshift({ id, workspace: task.workspace, item: task.item, flow: task.flow, configDir: task.configDir,
-      source, status: 'queued', createdAt: clock(), ...blocked,
+      source, ...(task.automation && { automation: task.automation }), status: 'queued', createdAt: clock(), ...blocked,
       ...(retry && { retry }), steps: retry ? task.steps.slice(0, retry.from).map((step) => step.status === 'skipped' ? step : { ...step, reused: true }) : [] });
     const done = next.runs.filter((run) => !['running', 'queued', 'waiting'].includes(run.status));
     if (done.length > 40) {
@@ -128,7 +143,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     return store((next) => {
       const run = next.runs.find((entry) => entry.id === id);
       if (!run) return;
-      change(run);
+      change(run, next);
       return true;
     });
   }
@@ -149,6 +164,16 @@ export async function createSdlcService(profile, { config = () => '', runner = r
         resumingFix: resumeFix && index === from, from: index, single: !initial, runPath, signal, probe: initial ? probe : null,
         occupancy: initial ? occupancy(data.runs.filter((row) => row.status === 'waiting'), run) : undefined,
       });
+      if (initial && !continuing && run.automation) {
+        const event = data.automationEvents.find((e) => e.runId === run.id);
+        try {
+          if (!event) throw new Error('Không tìm thấy sự kiện Automation.');
+          await checkEvidence(active, event);
+        } catch (error) {
+          report.checks.unshift({ key: 'automation', label: 'Workflow Automation', status: 'block', detail: error.message });
+          report.blocked = true;
+        }
+      }
       signal.throwIfAborted();
       if ((initial && !continuing) || report.blocked) await patchRun(run.id, (current) => {
         if (initial && !continuing) current.preflight = report;
@@ -373,7 +398,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
             try { notifyGate(pending); } catch (error) { console.error('Orbit Quality Gate:', error.message); }
           }
         } else {
-          await patchRun(candidate.id, (run) => {
+          await patchRun(candidate.id, (run, next) => {
             run.status = status;
             run.end = clock();
             if (error) run.error = error;
@@ -381,6 +406,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
               step.status = status;
               finishFix(step, status, run.end);
             }
+            finishTriggers(next, run, clock(), randomUUID, (task) => enqueue(next, task));
           });
           announceBlock(candidate.id);
         }
@@ -437,7 +463,10 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     database.close();
     throw error;
   }
-  function refresh() { void tick().catch((error) => console.error('Orbit SDLC schedule:', error.message)); }
+  function refresh() {
+    void tick().catch((error) => console.error('Orbit SDLC schedule:', error.message));
+    automation.scan()?.catch((error) => console.error('Orbit Automation:', error.message));
+  }
   const timer = setInterval(refresh, 5000);
   timer.unref();
   refresh();
@@ -544,7 +573,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
   }
 
   return {
-    state, previewBatch, runBatch,
+    state, previewBatch, runBatch, ...automation.actions,
     memories: (input) => database.memories(requireCheckout(input)),
     saveMemory: (input) => editMemory('saveMemory', input),
     archiveMemory: (input) => editMemory('archiveMemory', input),
@@ -580,6 +609,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     },
     async agents() { return agents(workspace(), config()); },
     async preflight(payload) {
+      if (payload?.automation) return automation.preflight(payload.automation);
       let record;
       if (payload?.runId) record = retryTask(data, payload);
       else if (payload?.jobId) {
@@ -700,6 +730,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       controller?.abort();
       closed = (async () => {
         try {
+          await automation.close();
           await inFlight;
           await queue;
         } finally { database.close(); }

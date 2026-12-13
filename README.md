@@ -9,7 +9,7 @@ Nhãn trên đầu nhân viên hiển thị tác vụ và tệp hoặc lệnh li
 Bấm **Hướng dẫn** trên thanh trên cùng hoặc nhấn **F1** trong cửa sổ chính.
 
 - **Hướng dẫn màn này** tô sáng các mục đang có trên màn hình. Thoát tour để thao tác trên dự án. Bản nháp và vị trí cuộn được giữ lại.
-- **Khám phá theo chủ đề** gồm 14 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Cockpit, Factory, Quality Gate, Auto Fix, so sánh testcase, Release và Project Memory. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
+- **Khám phá theo chủ đề** gồm 15 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Cockpit, Factory, Quality Gate, Auto Fix, so sánh testcase, Release, Project Memory và Workflow Automation. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
 - Dùng **←** và **→** để đổi bước, bấm vào thanh tiến trình để nhảy đến một bước, hoặc nhấn **Esc** để thoát. Mở lại **Hướng dẫn → Tiếp tục** để xem tiếp chủ đề gần nhất. Chọn trực tiếp tên chủ đề để xem từ đầu.
 
 Tiến độ tour lưu cục bộ trong hồ sơ ứng dụng hoặc trình duyệt, chỉ gồm mã chủ đề đã hoàn tất và vị trí đang xem. Trên web, mở `?tour=menu` để vào danh sách, `?tour=design` để học thiết kế luồng hoặc `?tour=factory` để xem cách theo dõi agent.
@@ -139,6 +139,32 @@ Mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự
 - **Luồng chạy** lưu nhiều bước có thứ tự. Điền prompt và tên skill hoặc slash command nếu có, ví dụ `speckit.plan`. Bước đầu bắt đầu session mới. Các bước tiếp theo có thể dùng session mới hoặc tiếp tục session trước.
 - **Báo cáo và hành động sau bước** ghi đầu ra theo mẫu trong `report/<lần-chạy>/`, chọn chạy bước tiếp hoặc dừng theo kết quả và đưa ghi chú bàn giao vào prompt của bước kế tiếp. Mục **Biến dùng trong prompt và báo cáo** liệt kê các biến có thể dùng, gồm `{{workItem}}`, `{{specPath}}`, `{{previousResult}}` và `{{result}}`. Orbit tạo `orbit-run.md` để tập hợp kết quả và session của từng bước.
 - **Lịch chạy** lưu bản luồng tại lúc đặt lịch. Hỗ trợ một lần hoặc hằng ngày theo múi giờ lúc tạo lịch. Orbit chạy lịch khi còn mở trong khay. Nếu mở lại sau khi đã đến hạn, Orbit xếp hàng một lần chạy bù. Lần chạy bị ngắt khi thoát hẳn có trạng thái riêng để dễ kiểm tra trước khi chạy lại.
+
+### Workflow Automation
+
+Trong **Luồng SDLC → Automation**, mỗi checkout có bộ quy tắc riêng. Orbit theo dõi tất cả checkout đã bật quy tắc khi ứng dụng chạy, kể cả trong khay hệ thống. Dữ liệu đến từ bản checkout trên máy và các lượt chạy Factory. Hãy đồng bộ thay đổi từ TFS xuống máy để Orbit thấy chúng. Ứng dụng không đăng ký webhook hay tự đồng bộ với TFS.
+
+1. Lưu luồng đích trong **Factory**. Ví dụ, tạo luồng rà soát đặc tả, sinh testcase rồi dừng tại Quality Gate để duyệt.
+2. Chọn **Tạo quy tắc → Spec thay đổi**, nhập module `QLTruyenThong` và phiên bản `RC5`. Để trống một ô để theo dõi mọi giá trị của ô đó. Có thể nhập trước tên phiên bản chưa có trong checkout.
+3. Chọn luồng đích và **Duyệt trước khi chạy**. Quy tắc mới lưu luôn tạm dừng. Mở **Xem luồng đã ghim** để kiểm tra prompt, skill và các trạm. Chọn một work item rồi bấm **Kiểm tra thử** để chạy Preflight mà không gửi prompt, tạo sự kiện hay xếp hàng.
+4. Bấm **Bật quy tắc**. Orbit lấy dữ liệu hiện tại làm mốc. Thử sửa nội dung `QLTruyenThong/RC5/1301382/spec.md` trong thư mục spec. Orbit quét khoảng 15 giây một lần, đợi hai lần quan sát giống nhau cách ít nhất 5 giây. Nút quét thủ công chỉ kiểm tra checkout đang chọn.
+5. Mở **Chờ duyệt** từ thông báo desktop, Tổng quan checkout hoặc quy tắc. Đọc lại luồng đã ghim, chọn **Xem và duyệt** để xem Preflight, sau đó xác nhận xếp hàng hoặc từ chối. Trong **Nhật ký**, lọc theo quy tắc, trạng thái hoặc từ khóa rồi mở **Cockpit** để xem lần chạy khi còn lịch sử.
+
+| Sự kiện | Khi nào Orbit tạo yêu cầu |
+| --- | --- |
+| Work item mới | Xuất hiện thư mục có mã số mới dưới module hoặc module/phiên bản. Mỗi đường dẫn chỉ được tính một lần kể từ khi bật. |
+| Spec thay đổi | Nội dung `spec.md` của work item đã biết đổi, kể cả khi bổ sung spec còn thiếu. Lưu lại cùng nội dung không tạo sự kiện. Giới hạn 4 MiB. |
+| Testcase lỗi | Số ca lỗi đạt ngưỡng ở Quality Gate kiểm thử cuối sau Auto Fix & Verify. Có thể chọn một luồng nguồn. Với mọi nguồn, Orbit còn đọc tệp `results.json` ngoài Factory được sửa gần nhất trong `report` hoặc thư mục con trực tiếp. Giới hạn 32 MiB. Báo cáo hỏng hoặc chưa đầy đủ có cảnh báo. |
+| Luồng hoàn tất | Luồng nguồn đã chọn kết thúc thành công, kể cả khi phải đợi duyệt tại trạm. Chọn một luồng khác làm đích. |
+
+**Tự chạy sau Preflight** có thể dùng token và sửa tệp khi không có người ngồi trước máy. Chỉ bật cho checkout và luồng tin cậy. Orbit kiểm tra lại điều kiện đầu vào trước khi gửi prompt, dùng hàng đợi chung của Factory và giữ các bước duyệt của Quality Gate. Agent con do Claude Code và skill quyết định.
+
+- Mặc định nghỉ 15 phút cho mỗi work item và tối đa 5 lượt trong 60 phút cho mỗi quy tắc. Có thể đặt 0–1.440 phút và 1–25 lượt. Mục đang bận, vượt hạn mức, lặp lại luồng trong chuỗi hoặc vượt 5 luồng được ghi là **Bỏ qua**. Orbit không tự chạy bù những mục này.
+- Khi thay đổi tệp trong lúc Automation đang chạy trên cùng work item, Orbit có thể bỏ qua sự kiện để tránh tự kích hoạt. Nếu tệp đổi trong lúc chờ, Preflight chặn việc chạy từ bằng chứng cũ. Kết quả kiểm thử mới hết lỗi có thể làm yêu cầu cũ hết hiệu lực.
+- Quy tắc ghim bản sao cấu hình luồng đích lúc lưu. Khi sửa luồng trong Factory, mở quy tắc và lưu lại để cập nhật. Sửa, tạm dừng hoặc xóa quy tắc làm hết hiệu lực các yêu cầu chưa duyệt. Các lượt đã xếp hàng vẫn tiếp tục. Dùng **Dừng** ở lần chạy tương ứng nếu cần.
+- SQLite lưu quy tắc, mốc theo dõi và nhật ký qua lần mở lại ứng dụng. Mỗi checkout giữ tối đa 100 yêu cầu đang chờ cùng 200 sự kiện đã kết thúc, bên cạnh các lượt đang xử lý. Khi mở lại, Orbit đối chiếu trạng thái tệp hiện có với mốc đã lưu nên có thể bỏ lỡ các thay đổi trung gian trong lúc tắt máy.
+
+Dùng `?workspace=sdlc&view=automation` trên bản demo và bấm **Tạo sự kiện mẫu** để thử. Mở `?tour=automation` để xem hướng dẫn sáu bước. Demo dùng dữ liệu giả lập trong bộ nhớ.
 
 ### Project Memory
 

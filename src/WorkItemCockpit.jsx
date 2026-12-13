@@ -13,7 +13,7 @@ import CockpitTests, { Dialog, useResource } from './CockpitTests';
 
 const stamp = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'medium' });
 const count = new Intl.NumberFormat('vi-VN');
-const source = (run) => run.retry ? 'Chạy lại' : run.source === 'manual' ? 'Thủ công' : 'Theo lịch';
+const source = (run) => run.retry ? 'Chạy lại' : run.automation ? 'Automation · ' + run.automation.name : run.source === 'manual' ? 'Thủ công' : 'Theo lịch';
 
 function Metrics({ run, monitor }) {
   const [, tick] = useState(0);

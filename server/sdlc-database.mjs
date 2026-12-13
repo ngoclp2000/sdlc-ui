@@ -10,19 +10,22 @@ const tables = [
   { key: 'presets', name: 'factory_presets', newestFirst: true },
   { key: 'flows', name: 'flows' },
   { key: 'jobs', name: 'schedules', newestFirst: true },
+  { key: 'automations', name: 'automation_rules', newestFirst: true },
+  { key: 'automationEvents', name: 'automation_events', newestFirst: true },
   { key: 'runs', name: 'runs', newestFirst: true },
   { key: 'stepHistory', name: 'step_history', newestFirst: true },
 ];
 
 function emptyState() {
-  return { active: '', workspaces: {}, presets: [], flows: [], jobs: [], runs: [], stepHistory: [] };
+  return { active: '', workspaces: {}, presets: [], flows: [], jobs: [], runs: [], automations: [], automationEvents: [], stepHistory: [] };
 }
 
 function legacyState(file) {
   try {
     const contents = JSON.parse(readFileSync(file, 'utf8'));
     if (!contents || typeof contents !== 'object' || Array.isArray(contents)) throw new TypeError();
-    const state = { ...emptyState(), ...contents };
+    // Legacy JSON predates automation and must never enable unattended runs.
+    const state = { ...emptyState(), ...contents, automations: [], automationEvents: [] };
     if (typeof state.active !== 'string' || !state.workspaces || typeof state.workspaces !== 'object' ||
         Array.isArray(state.workspaces) || tables.slice(1).some(({ key }) => !Array.isArray(state[key]))) throw new TypeError();
     return state;
@@ -82,6 +85,11 @@ export async function openSdlcDatabase(profile) {
     });
     if (version() !== schemaVersion) throw new Error('Phiên bản cơ sở dữ liệu SDLC cần bản Orbit tương thích.');
 
+    for (const name of ['automation_rules', 'automation_events']) {
+      db.exec(`CREATE TABLE IF NOT EXISTS ${name} (
+        sequence INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, payload TEXT NOT NULL CHECK (json_valid(payload))
+      ) STRICT`);
+    }
     // Keep only the final status and report pointer after the full run ages
     // out. This additive cache also works with existing v2 databases.
     db.exec(`CREATE TABLE IF NOT EXISTS release_archive (
