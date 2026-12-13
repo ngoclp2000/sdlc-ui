@@ -1,4 +1,6 @@
 // Linux integration check. Use a temporary checkout and CLI, never a user's credentials.
+import { defaultFix } from '../server/auto-fix.mjs';
+import { defaultGate } from '../server/quality-gate.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -25,7 +27,13 @@ if (args.join(' ') === 'auth status') {
   fs.appendFileSync(config + '/calls', 'auth\\n');
   console.log(JSON.stringify({loggedIn:fs.existsSync(config + '/logged-in'), email:'private@example.test'}));
 } else if (args.includes('--print')) {
-  fs.readFileSync(0);
+  const input = fs.readFileSync(0, 'utf8');
+  const target = input.match(/báo cáo thật tại (.+?\\.json)\\./);
+  if (target) {
+    const fixed = target[1].includes('orbit-fix-');
+    const tests = [{ status: fixed ? 'expected' : 'unexpected', results: [] }];
+    fs.writeFileSync(target[1], JSON.stringify({ suites: [{ specs: [{ title: 'TC-02', tests }] }] }));
+  }
   fs.appendFileSync(config + '/calls', 'prompt\\n');
   console.log(JSON.stringify({result:'Test successful', usage:{input_tokens:10,output_tokens:7}, session_id:args[args.indexOf('--session-id') + 1]}));
 } else process.exit(1);
@@ -100,6 +108,32 @@ if (args.join(' ') === 'auth status') {
   assert.equal((await readFile(calls, 'utf8')).split('prompt').length - 1, 1);
   await dialog.locator('.pf-row[data-check=block] button').first().click();
   await page.waitForSelector('.sdlc-flow .pf-editor[open]');
+  await writeFile(join(folder, 'testcase.md'), '# Testcase');
+  const saved = await ipc('save', { name: 'Local repair', steps: [{
+    name: 'QA', prompt: 'Test the checkout', output: 'summary.md', gate: { ...defaultGate, autoFix: defaultFix },
+  }] });
+  const created = await ipc('run', { item, flowId: saved.id });
+  await button('Cockpit');
+  await page.locator('.cp-heading select option[value="' + created.id + '"]').waitFor({ state: 'attached' });
+  await page.locator('.cp-heading select').selectOption(created.id);
+  await page.locator('.gate-actions .primary').waitFor();
+  assert.equal((await readFile(calls, 'utf8')).split('prompt').length - 1, 2);
+  await button('Duyệt vòng sửa');
+  await page.waitForSelector('.cp-heading [data-status=passed]');
+  const fixed = (await ipc('state')).runs[0].steps[0];
+  assert.equal(fixed.tokens, 68);
+  assert.equal(fixed.gate.repair.rounds[0].fixed, 1);
+  assert.equal((await readFile(calls, 'utf8')).split('prompt').length - 1, 5);
+  assert.equal(await page.locator('.fix-session option').count(), 5);
+  await page.locator('.fix-session select').selectOption('2');
+  await page.locator('.fix-round > summary').click();
+  assert.match(await page.locator('.fix-round').innerText(), /TC-02/);
+  await page.locator('.cp-tests header button').click();
+  assert.equal(await page.locator('.sdlc-test-select select').first().inputValue(), fixed.gate.repair.initialFile);
+  await page.locator('.cp-dialog .primary').click();
+  await page.locator('.sdlc-test-badge[data-change=fixed]').first().waitFor();
+  await page.keyboard.press('Escape');
+  console.log('Packaged Auto Fix passed. Approved once, three phases, distinct sessions, real gate files and case comparison.');
   assert.deepEqual(errors, []);
   console.log('Packaged Preflight passed. Logged out, missing input, recheck, explicit run, one prompt, verified Cockpit history, reports, changed input and edit link.');
 } finally {

@@ -38,6 +38,10 @@ export default function FactoryLine({ line, selected, select, move, position, it
   const [edges, setEdges] = useState({});
   const [animated, setAnimated] = useState(false);
   const count = line.length;
+  const repair = line[position]?.record?.gate?.repair;
+  const phase = repair?.rounds.at(-1)?.phases.at(-1);
+  const fixing = active && phase?.status === 'running' && phase.key === 'fix';
+  const bench = fixing ? line.findLastIndex(({ step }, i) => i < position && machineType(step, i) === 3) : -1;
   useEffect(() => {
     const container = viewport.current;
     function update() {
@@ -108,9 +112,9 @@ export default function FactoryLine({ line, selected, select, move, position, it
             <span className="station-status" title={label}>{Icon && <Icon size={14} />}<span>{label}{agents && ' · ' + agents.length + ' agent'}</span></span>
           </button>;
         })}
-        <div className="factory-rail" data-active={active && motion.animated || undefined} aria-hidden="true">
-          {position != null && item && <div className="factory-crate" data-animated={animated || undefined}
-            style={{ transform: 'translateX(' + (position * 100) + '%)' }}><b>#{item.id}</b></div>}
+        <div className="factory-rail" data-fixing={fixing} data-active={active && motion.animated || undefined} aria-hidden="true">
+          {position != null && item && <div className="factory-crate" data-fixing={fixing} data-animated={animated || undefined}
+            style={{ transform: 'translateX(' + ((bench >= 0 ? bench : position) * 100) + '%)' }}><b>{fixing && '↶ '}#{item.id}</b></div>}
         </div>
       </div>
     </div>

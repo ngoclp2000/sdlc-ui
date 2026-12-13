@@ -22,7 +22,7 @@ function Station({ data }) {
     <div className="node-top"><span><Icon size={18} /></span><b>{String(index + 1).padStart(2, '0')}</b>
       <strong title={step.name}>{step.name || 'Trạm mới'}</strong></div>
     <div className="node-agent">{step.agent || (step.skill ? '/' + step.skill : 'Chỉ prompt')}</div>
-    <div className="node-status">{step.gate && !status ? 'Quality Gate' : status ? label : !index ? 'Bắt đầu' : step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}</div>
+    <div className="node-status">{step.gate?.autoFix && !status ? 'Auto Fix & Verify' : step.gate && !status ? 'Quality Gate' : status ? label : !index ? 'Bắt đầu' : step.history === 'keep' ? 'Giữ lịch sử' : 'Session mới'}</div>
     {outcomes.map((key, i) => <Handle key={key} type="source" id={key} position={output}
       aria-label={ports[key][0] + ' tại trạm ' + (index + 1)} title={ports[key][0] + ' · Kéo đến trạm tiếp theo'}
       style={{ top: i ? '74%' : '36%', background: ports[key][1] }} />)}

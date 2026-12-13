@@ -83,6 +83,14 @@ export const tours = [
     step('gate', '.gate-numbers', 'Đọc kết quả trước khi duyệt', 'Kiểm tra số ca đạt, lỗi và lý do bị giữ lại. Mở tệp JSON để xem chi tiết. Ghi chú của bạn sẽ đi vào nhật ký và được gửi cho trạm tiếp theo.'),
     step('gate', '.gate-actions', 'Chọn nhánh tiếp theo', 'Đọc đích dưới từng nút. Duyệt đi theo nhánh thành công, Từ chối theo nhánh lỗi. Dùng Dừng nếu không muốn chạy thêm bước nào.'),
   ] },
+  { id: 'repair', name: 'Auto Fix & Verify', steps: [
+    step('repairSetup', '.fix-editor .gate-toggle', 'Bật vòng sửa', 'Trong Factory → Thiết kế, bật Quality Gate, kiểm tra Playwright và Auto Fix & Verify. Orbit chỉ sửa khi có báo cáo hợp lệ, có ca lỗi và chưa đạt ngưỡng.'),
+    step('repairSetup', '.fix-editor .fix-skill', 'Chọn skill cho ba pha', 'Điền skill phân tích, sửa code và kiểm thử lại. Để trống để dùng prompt mặc định. Claude và skill quyết định việc gọi subagent.'),
+    step('repairSetup', '.fix-editor label:has(select)', 'Chọn phạm vi', 'Chạy toàn bộ giúp phát hiện lỗi mới. Chỉ chạy ca lỗi sẽ giữ kết quả cũ cho các ca khác. Có thể giữ session hoặc mở mới cho từng pha.'),
+    step('repairSetup', '.fix-editor .gate-fields', 'Đặt giới hạn', 'Đặt số vòng, thời gian và token. Orbit kiểm tra token khi Claude trả lời. Khi số lỗi không giảm, vòng sửa dừng.'),
+    step('repair', '.fix-progress', 'Kiểm tra trước khi sửa', 'Xem ngân sách, phạm vi và các skill. Khi vòng sửa kết thúc, mở từng vòng để xem thay đổi và đối chiếu hai báo cáo.'),
+    step('repair', '.gate-actions', 'Duyệt một vòng', 'Duyệt cho phép Claude sửa mã trong checkout. Không sửa đi theo nhánh lỗi. Nếu bật duyệt kết quả cuối, Orbit sẽ hỏi riêng sau kiểm thử.'),
+  ] },
   { id: 'results', name: 'Testcase & chạy lại', steps: [
     step('tests', '.sdlc-test-select', 'So sánh hai lần kiểm thử', 'Vào Work items → Kết quả → So sánh testcase. Chọn hai báo cáo Playwright của cùng work item, đặt bản cũ ở Lần đối chiếu rồi bấm So sánh.'),
     step('tests', '.sdlc-test-filters', 'Tìm ca mới lỗi', 'Lọc ca mới lỗi, hết lỗi hoặc bị bỏ qua. Mở một dòng để so sánh chi tiết và xem trace Playwright trên Desktop nếu có tệp.'),
@@ -98,6 +106,8 @@ export const localSteps = [
   step('local', '[aria-label="Nội dung work item"]', 'Kiểm tra hồ sơ công việc', 'Chọn Tài liệu để đọc spec, Kết quả để so sánh testcase hoặc Lần chạy để xem lịch sử Claude.'),
   step('local', '[aria-label="Điều phối"]', 'Điều phối work item', 'Chọn Luồng chạy để sửa các bước hoặc Lịch chạy để hẹn giờ cho work item này.'),
   ...tours.find(({ id }) => id === 'cockpit').steps.map((row) => ({ ...row, scene: 'local', target: '.cockpit ' + row.target })),
+  step('local', '.fix-editor', 'Cấu hình vòng sửa', 'Chọn skill, phạm vi kiểm thử, giới hạn và chế độ duyệt. Xem tour Auto Fix & Verify để thử trên ví dụ.'),
+  step('local', '.fix-progress', 'Theo dõi vòng sửa', 'Xem pha đang chạy, token và kết quả. Mở từng vòng để biết ca nào đã hết lỗi hoặc mới lỗi.'),
   step('local', '.factory-view', 'Chọn cách xem xưởng', 'Dùng sơ đồ để lần theo các nhánh hoặc xem Xưởng pixel để theo dõi hoạt động. Mở Thư viện để dùng lại agent và bộ skill.'),
   step('local', '.map-heading', 'Tìm nhân viên', 'Dùng Danh sách khi có nhiều agent. Chọn một nhân viên để xem chi tiết hoạt động.'),
   step('local', '.replay-entry', 'Mở phát lại', 'Bấm Phát lại để xem các mốc cũ của session đã chọn. Bạn có thể trở về trực tiếp bất cứ lúc nào.'),

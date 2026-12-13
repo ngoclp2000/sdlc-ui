@@ -8,7 +8,7 @@ import FactorySession, { useStationSession } from './FactorySession.jsx';
 import FactoryLine from './FactoryLine.jsx';
 import FactoryCanvas from './FactoryCanvas.jsx';
 import FactoryLibrary from './FactoryLibrary.jsx';
-import { appendAgent, inProgress, makeStation, productionLine, specKitFlow, stations } from './factory-model.js';
+import { appendAgent, inProgress, makeStation, phaseSessions, productionLine, specKitFlow, stations } from './factory-model.js';
 
 const stamp = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'medium' });
 const slash = (step) => step.skill ? '/' + step.skill.replace(/^\//, '') : 'Chỉ prompt';
@@ -246,15 +246,21 @@ export function useMonitor(run, observer, restore) {
   const { record } = line[index];
   useEffect(() => { if (run.status === 'waiting') pin(null); }, [run.status, position]);
   const active = run.status === 'running';
-  const session = useStationSession(observer, run, record);
-  const following = useStationSession(observer, run, active && index !== position ? line[position].record : null);
+  const [phase, selectPhase] = useState(restore?.run === run.id ? restore.phase : null);
+  const sessions = phaseSessions(record);
+  const choice = phase?.index === index && sessions[phase.key] ? phase.key : '';
+  const entry = sessions[choice] || record;
+  const session = useStationSession(observer, run, entry);
+  const following = useStationSession(observer, run, active && (index !== position || choice !== '') ? line[position].record : null);
   const selected = selection?.index === index ? selection.id : 'claude';
-  return { line, position, completed, index, active, pinned, pin, session, following, selected, selectAgent };
+  return { line, position, completed, index, active, pinned, pin, session, following, selected, selectAgent,
+    sessions, entry, choice, selectPhase };
 }
 
 export function Production({ monitor, run, observer, item, graph }) {
   const { line, position, index, active, pinned, pin, session, following, selected, selectAgent } = monitor;
-  const { step, record } = line[index];
+  const { step } = line[index];
+  const { sessions, entry, choice, selectPhase } = monitor;
   return <>
     {graph ? <FactoryCanvas line={line} selected={index} title={run.flow.name} select={(i) => pin(i === position ? null : i)} /> :
     <FactoryLine line={line} selected={index} select={(i) => pin(i === position ? null : i)} active={active}
@@ -262,8 +268,17 @@ export function Production({ monitor, run, observer, item, graph }) {
       position={position} item={item} title={run.flow.name}
       follow={active && pinned != null ? () => pin(null) : null} />}
     {graph && active && pinned != null && <button type="button" className="factory-follow" onClick={() => pin(null)}>Theo trạm đang chạy</button>}
-    <FactorySession key={index} session={session} entry={record} station={step} limits={observer.limits}
+    {sessions.length > 1 && <label className="fix-session">Session Auto Fix
+      <select value={choice} onChange={(event) => {
+        selectPhase({ index, key: event.target.value });
+        selectAgent(null);
+      }}>
+        <option value="">Theo pha mới nhất</option>
+        {sessions.map((row, key) => <option key={key} value={key}>{row.label}</option>)}
+      </select>
+    </label>}
+    <FactorySession key={index + ':' + choice} session={session} entry={entry} station={step} limits={observer.limits}
       selected={selected} select={(id) => selectAgent({ index, id })}
-      open={(id, agent, end) => observer.open(run, index, id, agent, end)} />
+      open={(id, agent, end) => observer.open(run, index, id, agent, end, { index, key: choice })} />
   </>;
 }

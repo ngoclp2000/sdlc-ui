@@ -9,7 +9,7 @@ Nhãn trên đầu nhân viên hiển thị tác vụ và tệp hoặc lệnh li
 Bấm **Hướng dẫn** trên thanh trên cùng hoặc nhấn **F1** trong cửa sổ chính.
 
 - **Hướng dẫn màn này** tô sáng các mục đang có trên màn hình. Thoát tour để thao tác trên dự án. Bản nháp và vị trí cuộn được giữ lại.
-- **Khám phá theo chủ đề** gồm 11 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Cockpit, Factory, Quality Gate và so sánh testcase. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
+- **Khám phá theo chủ đề** gồm 12 tour với dữ liệu mẫu, từ Tổng quan, Văn phòng, Phát lại và Skills & Tools đến checkout TFS, work item, lịch chạy, Cockpit, Factory, Quality Gate, Auto Fix và so sánh testcase. Các tour không gửi prompt cho Claude, duyệt quyền, lưu luồng hay chạy lịch.
 - Dùng **←** và **→** để đổi bước, bấm vào thanh tiến trình để nhảy đến một bước, hoặc nhấn **Esc** để thoát. Mở lại **Hướng dẫn → Tiếp tục** để xem tiếp chủ đề gần nhất. Chọn trực tiếp tên chủ đề để xem từ đầu.
 
 Tiến độ tour lưu cục bộ trong hồ sơ ứng dụng hoặc trình duyệt, chỉ gồm mã chủ đề đã hoàn tất và vị trí đang xem. Trên web, mở `?tour=menu` để vào danh sách, `?tour=design` để học thiết kế luồng hoặc `?tour=factory` để xem cách theo dõi agent.
@@ -205,6 +205,20 @@ Trong **Factory → Thiết kế**, bật **Quality Gate** ở trạm cần ki�
 - **Duyệt thủ công** có ba chế độ. Chọn tự động, chờ khi kiểm thử dưới ngưỡng, hoặc luôn chờ sau khi trạm thực hiện thành công. Tắt Playwright và chọn **Luôn chờ duyệt** để duyệt spec, kế hoạch hay mã nguồn. Ngân sách token tính riêng cho trạm, gồm input, output và cache. Vượt mức hoặc thiếu số liệu khi đã đặt ngân sách sẽ yêu cầu duyệt sau trạm. Đây không phải giới hạn chi tiêu theo thời gian thực.
 - Bấm thông báo desktop hoặc mở **Tổng quan checkout → Chờ bạn duyệt**. Kiểm tra kết quả, thêm ghi chú rồi **Duyệt** để đi nhánh thành công hoặc **Từ chối** để đi nhánh lỗi. **Dừng** kết thúc lần chạy mà không chạy nhánh nào. Quyết định được lưu trong SQLite, chuyển cho trạm tiếp theo và ghi vào `orbit-run.md` khi kết thúc. Tệp đầu ra riêng của trạm được ghi trước khi duyệt nên `{{status}}` có thể là `waiting`.
 - Trong lúc chờ, hàng đợi tiếp tục xử lý công việc khác. Orbit giữ lần chạy qua lần khởi động sau và bỏ qua kỳ lịch trùng nếu lần trước của cùng lịch vẫn chờ. Trạm tiếp theo dùng cấu hình tại lúc xếp hàng và tùy chọn lịch sử session đã chọn.
+
+#### Auto Fix & Verify
+
+Mở **Factory → Thiết kế → Thư viện → Auto Fix & Verify → Tạo luồng** hoặc bật **Quality Gate → Kiểm tra Playwright → Auto Fix & Verify** ở trạm kiểm thử. Lưu luồng sau khi cấu hình. Tính năng này mặc định tắt với luồng cũ. Bản mẫu tại `?workspace=sdlc&view=cockpit&run=demo-fix` cho phép thử duyệt, theo dõi ba pha và xem thay đổi. Mở `?tour=repair` để xem hướng dẫn.
+
+1. Orbit yêu cầu báo cáo Playwright mới. Chỉ khi có ca lỗi và kết quả dưới ngưỡng thì vòng sửa mới được kích hoạt. Lỗi CLI, thiếu báo cáo hoặc chỉ có ca bỏ qua không kích hoạt sửa mã.
+2. Mặc định Orbit chờ **Duyệt vòng sửa** trước mỗi vòng. Kiểm tra checkout, ca lỗi và skill, rồi ghi chỉ dẫn nếu cần. **Không sửa** đi theo nhánh lỗi đã cấu hình. **Dừng** kết thúc lần chạy. Vòng chờ duyệt được lưu trong SQLite, giữ chỗ cho work item này và nhường hàng đợi cho việc khác. Khi duyệt, Orbit kiểm tra lại điều kiện trước khi tiếp tục.
+3. **Phân tích → Sửa code → Kiểm thử lại** là ba lần gọi Claude Code. Mỗi pha có thể chọn một skill hoặc dùng prompt mặc định. Chọn giữ session kiểm thử hoặc mở session mới từng pha. Orbit chuyển phân tích và tóm tắt thay đổi qua prompt. Claude và skill tự điều phối subagent.
+4. **Toàn bộ testcase** là mặc định. Với **Chỉ các ca lỗi**, Orbit yêu cầu đúng tệp, tên, project của các ca lỗi, giữ nguyên ca khác rồi tính lại ngưỡng trên toàn bộ tập gốc. Chọn toàn bộ nếu có ca trùng định danh hoặc cần kiểm tra hồi quy. Orbit không coi ca lỗi bị bỏ qua là đã sửa. Nếu danh sách ca không khớp hoặc báo cáo gốc đã thay đổi, vòng sửa dừng.
+5. Mở **Cockpit → Kiểm thử** hoặc **Factory** và chọn trạm để xem số ca hết lỗi, mới lỗi, báo cáo trước và sau, từng phản hồi và session nếu có transcript. Báo cáo JSON mỗi vòng có tên riêng trong thư mục lần chạy. Tệp kết thúc bằng `-merged.json` là bản ghép khi chỉ chạy lại ca lỗi. Nút **So sánh** cho phép xem các ca và trace còn trên máy.
+
+Giới hạn mặc định là **2 vòng, 15 phút chạy Claude và 500.000 token** cộng dồn cho các pha sửa, tách khỏi lần kiểm thử đầu. Thời gian chờ duyệt được loại trừ. Orbit dừng khi số lỗi không giảm, thiếu số liệu token hoặc chạm giới hạn. Token tính cả cache và được kiểm tra sau mỗi lần CLI trả lời nên lần cuối có thể vượt mức. Ngân sách của Quality Gate áp dụng cho cả trạm. Duyệt vòng sửa và duyệt kết quả cuối là hai quyết định riêng.
+
+**Lưu ý về checkout** — Claude thao tác trực tiếp trên mã nguồn theo quyền Claude Code hiện có. Nếu tắt duyệt vòng, cả lịch chạy nền cũng có thể sửa tệp. Nên lưu lại thay đổi đang làm trước khi chạy, kiểm tra diff và chạy toàn bộ kiểm thử trước khi check-in. Orbit không tự hoàn tác khi dừng. Không có bước tự check-in TFS trong vòng sửa.
 
 #### Thư viện agent và bộ skill
 

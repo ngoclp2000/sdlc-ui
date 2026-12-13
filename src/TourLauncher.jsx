@@ -10,7 +10,7 @@ import './tour.css';
 
 const Scenes = lazy(() => import('./TourScenes.jsx'));
 const icons = { overview: LayoutDashboard, office: Building2, replay: SkipBack, skills: Wrench, checkout: Folders,
-  items: FileClock, cockpit: LayoutDashboard, design: Workflow, factory: Factory, gate: ShieldCheck, results: GitCompare };
+  items: FileClock, cockpit: LayoutDashboard, design: Workflow, factory: Factory, gate: ShieldCheck, repair: Wrench, results: GitCompare };
 const storageKey = 'orbit.tours.v1';
 
 function visible(root, selector) {

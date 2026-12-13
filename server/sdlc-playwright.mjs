@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { gateMetrics } from './quality-gate.mjs';
 import { open, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -15,10 +16,10 @@ async function readReport(workspace, key, report, mode) {
   return readJson(filename, mode);
 }
 
-export async function readGateMetrics(workspace, report) {
+export async function readGateMetrics(workspace, report, evidence = false) {
   const filename = await checkedPath(workspace.root, report);
   if (!filename || !(await stat(filename)).isFile()) throw new Error('Không tìm thấy báo cáo mới ' + path.basename(report) + ' của trạm.');
-  return readJson(filename, 'gate');
+  return readJson(filename, evidence ? 'evidence' : 'gate');
 }
 
 async function readJson(filename, mode) {
@@ -48,6 +49,12 @@ async function readJson(filename, mode) {
       if (!metrics) throw new Error('Tệp không có dữ liệu kiểm thử.');
       const counts = Object.values(metrics);
       return { metrics, total: counts.every(Number.isInteger) ? counts.reduce((a, b) => a + b, 0) : null, detailed: false };
+    }
+    if (mode === 'evidence') {
+      const tests = [];
+      const cases = readPlaywrightCases(json, (test) => tests.push(test));
+      return { cases, tests, json, metrics: gateMetrics(cases, json),
+        digest: createHash('sha256').update(buffer.subarray(0, offset)).digest('hex') };
     }
     const cases = readPlaywrightCases(json);
     return mode === 'gate' ? gateMetrics(cases, json) : cases;

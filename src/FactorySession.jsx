@@ -10,7 +10,7 @@ export function useStationSession({ catalog, sample }, run, record) {
   const [response, setResponse] = useState(null);
   const demo = sample && record?.sessionId === sample.sessionId;
   const live = record?.status === 'running';
-  const start = record?.start;
+  const start = record?.sessionStart ?? record?.start;
   const end = live ? null : record?.end ?? run.end;
   const { id, error } = demo ? {} : stationSession(catalog, run, record);
   const query = id && start && (live || end) ? '/api/sessions/' + id + '/station?start=' + start +

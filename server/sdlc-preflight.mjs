@@ -89,7 +89,7 @@ async function checkReuse(workspace, run, from) {
   return [{ ...row, status: 'pass', detail: files.length + ' tệp từ các bước trước.' }];
 }
 
-export async function inspectTask(task, workspace, { from, clock, probe, agents, occupancy, signal, single = false, runPath }) {
+export async function inspectTask(task, workspace, { from, clock, probe, agents, occupancy, signal, single = false, runPath, resumingFix }) {
   const checks = occupancy ? [occupancy] : [];
   const report = () => preflightReport(task, workspace.name, checks, clock(), from);
   const steps = task.flow.steps.map((_, index) => stepForRun(task, index));
@@ -103,7 +103,7 @@ export async function inspectTask(task, workspace, { from, clock, probe, agents,
     return report();
   }
   checks.push({ key: 'folder', label: 'Thư mục work item', detail: item.relative, status: 'pass' });
-  checks.push(await reportAccess(workspace, item, runPath, step));
+  checks.push(await reportAccess(workspace, item, runPath, resumingFix ? { output: step.output } : step));
   if (!single && task.retry && !runPath) checks.push(...await checkReuse(workspace, task, from));
 
   const config = task.configDir || path.join(homedir(), '.claude');
@@ -132,6 +132,7 @@ export async function inspectTask(task, workspace, { from, clock, probe, agents,
   const [cli, ...results] = await Promise.all([
     probe?.(workspace, task.configDir, signal),
     ...rules.map(async (rule) => {
+      if (rule.key === 'autoFix') return rule;
       try {
         const result = await resolve(rule);
         return checkResult(rule, result.ok, result.detail, result.fix);

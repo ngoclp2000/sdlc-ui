@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronRight, FlaskConical, GitCompareArrows, X } from 'lucide-react';
 import { caseStatuses } from '../server/sdlc-test-results.mjs';
 import { testSelection } from './cockpit-model';
-import SdlcTestComparison, { TestResult } from './SdlcTestComparison';
+import SdlcTestComparison, { runKey, TestResult } from './SdlcTestComparison';
 
 export function Dialog({ title, close, children }) {
   const ref = useRef(null);
@@ -97,11 +97,16 @@ export default function CockpitTests({ api, item, reports, run, index, revision,
     setError('');
     api('openTestTrace', payload).catch((failure) => setError(failure.message));
   } };
+  const compare = () => {
+    const round = run?.steps.flatMap((step) => step.gate?.repair?.rounds || [])
+      .find((row) => row.reportFile === report.path || row.rawFile === report.path);
+    show({ compare: true, report, choices, before: round?.beforeFile });
+  };
   const inspect = (status) => show({ status, report, choices });
   return <section className="panel cp-tests">
     <header className="factory-bar"><FlaskConical size={16} /><h2>Kiểm thử</h2>
-      {choices.some((row) => (row.group || row.path) !== (report?.group || report?.path)) &&
-        <button className="sdlc-link-button" onClick={() => show({ compare: true, report, choices })}>
+      {choices.some((row) => runKey(row) !== runKey(report)) &&
+        <button className="sdlc-link-button" onClick={compare}>
           <GitCompareArrows size={14} /> So sánh</button>}
     </header>
     <div className="cp-content">
@@ -122,7 +127,7 @@ export default function CockpitTests({ api, item, reports, run, index, revision,
     {modal && <Dialog title={modal.compare ? 'So sánh testcase' : 'Testcase · ' + (modal.report.group || modal.report.name)}
       close={() => { show(null); setError(''); }}>
       {traceError && <p role="alert">{traceError}</p>}
-      {modal.compare ? <SdlcTestComparison {...links} reports={modal.choices} initialAfter={modal.report.path}
+      {modal.compare ? <SdlcTestComparison {...links} reports={modal.choices} initialAfter={modal.report.path} initialBefore={modal.before}
         loadReport={(item, report) => api('testReport', { item, report })} /> :
         <Cases {...links} api={api} report={modal.report.path} initial={modal.status} />}
     </Dialog>}

@@ -17,7 +17,7 @@ function testErrors(results) {
   return [...problems];
 }
 
-export function readPlaywrightCases(json) {
+export function readPlaywrightCases(json, visitTest) {
   if (!Array.isArray(json?.suites)) throw new Error('Báo cáo cần có danh sách testcase từ Playwright JSON reporter.');
   const occurrences = new Map();
   const cases = [];
@@ -39,6 +39,7 @@ export function readPlaywrightCases(json) {
             .filter((attachment) => typeof attachment.path === 'string' && /\.zip$/i.test(attachment.path) &&
               (attachment.name === 'trace' || /(?:^|[/\\])trace\.zip$/i.test(attachment.path)))
             .map((attachment) => ({ path: attachment.path, attempt: (result.retry ?? index) + 1 })));
+          visitTest?.(test);
           cases.push({ id: JSON.stringify([match, occurrence]), title: title || file, file, project, occurrence,
             status, errors: testErrors(results), traces });
         }

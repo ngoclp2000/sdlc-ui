@@ -3,7 +3,7 @@ import { ArrowUpRight, ChevronRight, GitCompareArrows, Search } from 'lucide-rea
 import { caseChanges, caseStatuses, comparePlaywrightCases } from '../server/sdlc-test-results.mjs';
 
 const pageSize = 40;
-const runKey = (report) => report.group || report.path;
+export const runKey = (report) => /^orbit-fix-\d+-/.test(report.name) ? report.path : report.group || report.path;
 const nameOf = (report) => [report.group, report.name].filter(Boolean).join(' · ');
 const preferred = (reports, run) => run && (reports.find((entry) => runKey(entry) === runKey(run) && /^results\.json$/i.test(entry.name)) || run);
 
@@ -49,10 +49,10 @@ function TestRow({ row, item, comparison, loadTraces, openTrace, demo }) {
   </details>;
 }
 
-export default function SdlcTestComparison({ item, reports, loadReport, loadTraces, openTrace, demo, initialAfter, initialComparison = null }) {
+export default function SdlcTestComparison({ item, reports, loadReport, loadTraces, openTrace, demo, initialAfter, initialBefore, initialComparison = null }) {
   const first = reports.find((row) => row.path === initialAfter) || reports[0];
   const second = first && reports.find((report) => runKey(report) !== runKey(first));
-  const [beforePath, setBefore] = useState(() => preferred(reports, second)?.path || '');
+  const [beforePath, setBefore] = useState(() => reports.find((row) => row.path === initialBefore)?.path || preferred(reports, second)?.path || '');
   const [afterPath, setAfter] = useState(() => initialAfter === first?.path && first ? first.path : preferred(reports, first)?.path || '');
   const [comparison, setComparison] = useState(initialComparison);
   const [busy, setBusy] = useState(false);

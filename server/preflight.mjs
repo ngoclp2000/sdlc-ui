@@ -36,15 +36,28 @@ export function checksFor(steps, from = 0, single = false) {
   for (let i = from; i < steps.length; i++) {
     if (!reachable.has(i)) continue;
     const step = steps[i];
+    const repair = step.gate?.autoFix;
+    if (repair) checks.push({ key: 'autoFix', steps: [i], status: repair.approval ? 'pass' : 'warn',
+      label: 'Auto Fix & Verify · ' + (repair.approval ? 'Chờ duyệt từng vòng' : 'Tự động sửa mã'),
+      detail: (repair.approval ? '' : 'Claude có thể sửa trực tiếp checkout mà không chờ duyệt vòng, kể cả khi chạy theo lịch. ') +
+        repair.rounds + ' vòng · ' + repair.minutes + ' phút · ' + repair.tokens + ' token · ' +
+        (repair.scope === 'all' ? 'Toàn bộ testcase' : 'Chỉ các ca lỗi'),
+      ...(!repair.approval && { fix: 'Bật Duyệt trước mỗi vòng sửa nếu cần kiểm soát từng lần thay đổi mã.' }) });
     for (const key of Object.keys(rules)) {
       const policy = step.preflight?.[key] || 'auto';
-      if (policy === 'off' || (policy === 'auto' && !applies(step, key))) continue;
-      const name = key === 'skill' || key === 'agent' ? step[key] || '' : '';
+      if (policy === 'off') continue;
+      const names = new Set();
+      if (policy !== 'auto' || applies(step, key)) names.add(key === 'skill' || key === 'agent' ? step[key] || '' : '');
+      if (key === 'skill' && repair) {
+        for (const skill of [repair.analyze, repair.fix, repair.verify]) if (skill) names.add(skill);
+      }
       const strict = policy === 'required' || policy === 'entry';
       const failure = !strict ? 'warn' : i === from || (i === main && policy === 'required') ? 'block' : 'later';
-      const existing = checks.find((row) => row.key === key && row.name === name && row.failure === failure);
-      if (existing) existing.steps.push(i);
-      else checks.push({ key, name, failure, steps: [i] });
+      for (const name of names) {
+        const existing = checks.find((row) => row.key === key && row.name === name && row.failure === failure);
+        if (existing) existing.steps.push(i);
+        else checks.push({ key, name, failure, steps: [i] });
+      }
     }
     if (single) break;
     for (const key of outcomes) {
@@ -64,7 +77,7 @@ export function checkResult(rule, ok, detail, fix) {
 
 export function conflictFor(runs, task) {
   return runs.find((run) => run.workspace === task.workspace && run.item === task.item && run.id !== task.id &&
-    ['running', 'queued'].includes(run.status));
+    (['running', 'queued'].includes(run.status) || (run.status === 'waiting' && run.steps.at(-1)?.gate?.fixPending)));
 }
 
 export function occupancy(runs, task, scheduling = false) {

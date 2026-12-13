@@ -369,7 +369,8 @@ export default function SdlcWorkspace({ catalog, sample, openSession, limits }) 
   const decide = (input) => request(async () => {
     await call('decide', input);
     await refreshState();
-    setMessage(input.approved ? 'Đã duyệt trạm.' : 'Đã từ chối trạm. Orbit sẽ theo nhánh lỗi.');
+    const fixing = state.runs.find((row) => row.id === input.runId)?.steps.at(-1)?.gate?.fixPending;
+    setMessage(input.approved ? (fixing ? 'Đã duyệt một vòng sửa.' : 'Đã duyệt trạm.') : 'Đã từ chối. Orbit sẽ theo nhánh lỗi.');
   });
   const stop = (id) => request(async () => setState(await call('stop', id)));
   const switchScreen = (next) => {
@@ -418,11 +419,11 @@ export default function SdlcWorkspace({ catalog, sample, openSession, limits }) 
       return true;
     });
   }
-  const observer = { catalog, sample, limits, open: (run, index, id, agent, end) => {
+  const observer = { catalog, sample, limits, open: (run, index, id, agent, end, phase) => {
     const url = new URL(window.location.href);
     url.searchParams.set('view', screen);
     url.searchParams.set('run', run.id);
-    window.history.replaceState({ factory: { run: run.id, item: run.item, index, flow, agent, screen } }, '', url);
+    window.history.replaceState({ factory: { run: run.id, item: run.item, index, flow, agent, screen, phase } }, '', url);
     openSession(id, { agent, at: end, warning: !end });
   } };
 

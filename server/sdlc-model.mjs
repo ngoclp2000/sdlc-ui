@@ -145,6 +145,8 @@ export function checkoutOverview(runs, jobs) {
     decided.add(key);
     if (status !== 'passed') {
       const failedStep = steps.findIndex((step) => step.status === 'failed' || step.status === 'interrupted');
+      const repair = steps[failedStep]?.gate?.repair;
+      if (repair) row.reason = repair.stop || steps[failedStep].gate.reasons[0];
       if (preflight?.blocked || steps.some((step) => step.preflight?.blocked)) row.reason = error;
       issues.push({ ...row, retryPending: pending.has(key),
         retryStep: failedStep >= 0 && flow.steps[failedStep] ? { index: failedStep, name: flow.steps[failedStep].name } : null });

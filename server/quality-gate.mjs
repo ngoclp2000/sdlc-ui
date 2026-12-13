@@ -1,3 +1,4 @@
+import { normalizeFix } from './auto-fix.mjs';
 import { routeAfter } from './factory-routes.mjs';
 
 export const defaultGate = {
@@ -21,9 +22,11 @@ export function normalizeGate(input) {
       /(credentials?|secrets?|passwords?)(\.|$)/i.test(report)))) {
     throw new Error('Nhập tên tệp Playwright JSON trong thư mục lần chạy, ví dụ results.json.');
   }
+  const autoFix = input.autoFix == null ? null : normalizeFix(input.autoFix);
+  if (autoFix && !report) throw new Error('Auto Fix cần báo cáo Playwright JSON.');
   const maxTokens = limit(input.maxTokens, 'token');
   if (!report && approval !== 'always' && maxTokens === null) throw new Error('Chọn ít nhất một điều kiện cho Quality Gate.');
-  return { report, approval, maxTokens, ...(report && {
+  return { report, approval, maxTokens, ...(autoFix && { autoFix }), ...(report && {
     minRate: limit(input.minRate, 'tỷ lệ đạt (%)', 100, false),
     maxFailed: limit(input.maxFailed, 'số ca lỗi'),
     maxSkipped: limit(input.maxSkipped, 'số ca bỏ qua'),
@@ -73,6 +76,8 @@ export function evaluateGate(config, { metrics, tokens = null, reportFile, error
 export function gateSummary(gate) {
   const m = gate.metrics;
   return [m && (m.passed + '/' + m.total + ' đạt, ' + m.failed + ' lỗi, ' + m.flaky + ' flaky, ' + m.skipped + ' bỏ qua.'),
+    gate.repair && 'Auto Fix · ' + gate.repair.rounds.length + ' vòng. ' + (gate.repair.stop || ''),
+    gate.repair && gate.reportFile && 'Báo cáo đối chiếu mới nhất ' + gate.reportFile,
     gate.tokens != null && gate.tokens + ' token.', ...gate.reasons,
     gate.decision && (gate.decision.approved ? 'Đã duyệt.' : 'Đã từ chối.'), gate.decision?.note].filter(Boolean).join(' ');
 }
@@ -86,6 +91,19 @@ export function decideGate(run, input, at) {
     throw new Error('Quyết định không hợp lệ hoặc ghi chú dài quá 1.000 ký tự.');
   }
   const decision = { approved: input.approved, note: input.note.trim(), at };
+  if (record.gate.fixPending) {
+    delete record.gate.fixPending;
+    delete record.gate.reviewId;
+    record.gate.reasons.shift();
+    if (decision.approved) {
+      record.gate.repair.authorization = decision;
+      record.status = record.gate.status = 'queued';
+      run.continueAt = index;
+      run.status = 'queued';
+      return true;
+    }
+    record.gate.repair.stop = 'Đã từ chối vòng sửa.';
+  }
   record.gate.decision = decision;
   record.status = decision.approved ? 'passed' : 'failed';
   record.gate.status = record.status;

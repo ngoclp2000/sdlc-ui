@@ -16,7 +16,7 @@ export function runUsage(run, liveUsage) {
     if (step.reused || step.status === 'skipped' || step.preflight?.blocked) continue;
     let value = step.tokens ?? step.gate?.tokens;
     if (step.status === 'running' && liveUsage?.total?.requests) {
-      value = promptTokens(liveUsage.total) + liveUsage.total.output;
+      value = promptTokens(liveUsage.total) + liveUsage.total.output + (step.gate?.repair ? step.tokens ?? 0 : 0);
       live = true;
     }
     if (Number.isSafeInteger(value) && value >= 0) {

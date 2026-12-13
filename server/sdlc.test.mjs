@@ -1020,3 +1020,200 @@ test('preflight honors custom roots and rejects linked test data without returni
   assert.ok(blocked.blocked);
   assert.doesNotMatch(JSON.stringify(blocked), /private/);
 });
+
+const fixConfig = { rounds: 2, minutes: 10, tokens: 500, scope: 'all', history: 'new', approval: false,
+  analyze: 'qa-analyze', fix: 'patch-code', verify: 'test-again' };
+const makeCases = (rows) => JSON.stringify({ suites: [{ title: 'App', specs: Object.entries(rows).map(([title, status]) => ({
+  title, file: 'app.spec.ts', tests: [{ projectName: 'chromium', status, results: [] }],
+})) }] });
+async function repairFixture(t, results, overrides = {}, options = {}) {
+  const { root, openService } = await fixture(t);
+  const calls = [];
+  const runner = async (request) => {
+    calls.push(request);
+    const output = request.prompt.match(/báo cáo thật tại (.+?\.json)\./);
+    if (output) {
+      const value = results.shift();
+      if (value) await writeFile(path.join(root, output[1]), typeof value === 'string' ? value : makeCases(value));
+    }
+    if (options.visit) await options.visit(request, calls);
+    return { sessionId: request.sessionId, text: 'OK ' + calls.length,
+      usage: options.missing && calls.length > 1 ? null : { input_tokens: 8, output_tokens: 2 } };
+  };
+  const open = () => openService({ runner, ...(options.clock && { clock: options.clock }) });
+  const service = await open();
+  await service.configure(root);
+  const gate = { ...defaultGate, autoFix: { ...fixConfig, ...overrides }, ...options.gate };
+  const flow = await service.save({ name: 'Auto Fix', steps: [
+    { ...defaultStep, gate }, { ...defaultStep, history: 'keep', output: 'done.md', prompt: 'Ship {{previousResult}}' },
+  ] });
+  const { id } = await service.run({ flowId: flow.id, item: key });
+  return { root, calls, service, open, id, flow };
+}
+
+test('Auto Fix validates limits, skills and Playwright before saving', () => {
+  for (const patch of [{ minutes: 0 }, { rounds: 11 }, { tokens: '1e6' }, { approval: 'no' }, { fix: '../bad' },
+    { history: 'invalid' }, { scope: 'some' }]) {
+    assert.throws(() => normalizeGate({ ...defaultGate, autoFix: { ...fixConfig, ...patch } }), /Auto Fix/);
+  }
+  assert.throws(() => normalizeGate({ ...manualGate, autoFix: fixConfig }), /Playwright/);
+});
+
+test('Auto Fix checks real full reports, runs the three selected skills and hands off only after a pass', async (t) => {
+  const { calls, service, root, flow } = await repairFixture(t, [
+    { A: 'unexpected', B: 'unexpected' }, { A: 'expected', B: 'unexpected' }, { A: 'expected', B: 'expected' },
+  ]);
+  const run = await finished(service);
+  assert.equal(run.status, 'passed', JSON.stringify(run.steps[0]?.gate));
+  assert.equal(run.steps[0].tokens, 70);
+  assert.deepEqual(calls.map((call) => call.skill), ['', 'qa-analyze', 'patch-code', 'test-again', 'qa-analyze', 'patch-code', 'test-again', '']);
+  assert.equal(new Set(calls.map((call) => call.sessionId)).size, 7);
+  assert.equal(calls[7].resume, true);
+  assert.match(calls[7].prompt, /Auto Fix & Verify/);
+  const { repair } = run.steps[0].gate;
+  assert.equal(repair.tokens, 60);
+  assert.deepEqual(repair.rounds.map((row) => row.fixed), [1, 1]);
+  assert.equal(new Set(repair.rounds.map((row) => row.reportFile)).size, 2);
+  assert.match(await readFile(path.join(root, run.steps[0].reportFile), 'utf8'), /2 → 1/);
+  const preflight = await service.preflight({ item: key, flow });
+  assert.ok(preflight.checks.some((row) => row.key === 'autoFix' && row.status === 'warn'));
+  assert.ok(preflight.checks.some((row) => row.label === '/patch-code' && row.status === 'warn'));
+});
+
+test('per-round approvals survive restart, release the runner and never bypass final gate approval', async (t) => {
+  const { calls, service, open, id, flow } = await repairFixture(t, [
+    { A: 'unexpected', B: 'unexpected' }, { A: 'expected', B: 'unexpected' }, { A: 'expected', B: 'expected' },
+  ], { approval: true, history: 'keep' }, { gate: { approval: 'always' } });
+  const initial = await finished(service);
+  assert.equal(initial.status, 'waiting');
+  assert.ok(initial.steps[0].gate.fixPending);
+  assert.equal(calls.length, 1);
+  await assert.rejects(service.run({ item: key, flowId: flow.id }), /chờ duyệt/);
+  await service.close();
+  const resumed = await open();
+  const decision = (run) => ({ runId: id, reviewId: run.steps[0].gate.reviewId, approved: true, note: 'Small patch only' });
+  await resumed.decide(decision(initial));
+  const second = await finished(resumed);
+  assert.ok(second.steps[0].gate.fixPending, JSON.stringify(second));
+  assert.equal(calls.length, 4);
+  assert.equal(second.steps[0].gate.repair.rounds[0].decision.note, 'Small patch only');
+  await assert.rejects(resumed.decide(decision(initial)), /không còn/);
+  await resumed.decide(decision(second));
+  const review = await finished(resumed);
+  assert.equal(review.status, 'waiting');
+  assert.ok(!review.steps[0].gate.fixPending);
+  assert.equal(calls.length, 7);
+  await resumed.decide(decision(review));
+  assert.equal((await finished(resumed)).status, 'passed');
+  assert.equal(new Set(calls.map((call) => call.sessionId)).size, 1);
+});
+
+test('failed-only verification retains original passes and merges successive subsets into a complete report', async (t) => {
+  const { service, calls } = await repairFixture(t, [
+    { A: 'expected', B: 'unexpected', C: 'unexpected' }, { B: 'expected', C: 'unexpected' }, { C: 'expected' },
+  ], { scope: 'failed' });
+  const run = await finished(service);
+  const gate = run.steps[0].gate;
+  assert.equal(run.status, 'passed', JSON.stringify(gate));
+  assert.equal(gate.metrics.passed, 3);
+  assert.match(calls[3].prompt, /chỉ cho đúng các ca lỗi/);
+  const rows = await service.testReport({ item: key, report: gate.reportFile });
+  assert.equal(rows.length, 3);
+  assert.ok(rows.every((row) => row.status === 'passed'));
+  assert.equal(gate.repair.rounds[0].after.failed, 1);
+});
+
+test('Auto Fix stops on missing, stale, skipped, incomplete or non-improving evidence, limits and missing usage', async (t) => {
+  const failed = { A: 'unexpected', B: 'expected' };
+  for (const [next, config, options, reason, count] of [
+    [null, {}, {}, /báo cáo mới/, 4], ['{', {}, {}, /JSON/, 4],
+    [{ B: 'expected' }, {}, {}, /thiếu hoặc sai/, 4], [{ A: 'skipped', B: 'expected' }, {}, {}, /bỏ qua/, 4],
+    [failed, {}, {}, /Không giảm/, 4], [{ A: 'expected', B: 'unexpected' }, {}, {}, /Không giảm/, 4],
+    [failed, { tokens: 10 }, {}, /ngân sách/, 2], [failed, {}, { missing: true }, /Thiếu số liệu/, 2],
+  ]) {
+    const { service, calls } = await repairFixture(t, [failed, next], config, options);
+    const run = await finished(service);
+    assert.equal(run.status, 'failed');
+    assert.match(run.steps[0].gate.repair.stop, reason);
+    assert.equal(calls.length, count);
+  }
+  const { service } = await repairFixture(t, [{ A: 'unexpected', B: 'unexpected' }, failed], { rounds: 1 });
+  assert.match((await finished(service)).steps[0].gate.repair.stop, /giới hạn/);
+  let time = Date.now();
+  const timed = await repairFixture(t, [failed], { minutes: 1 }, { clock: () => time, visit: (_, calls) => { if (calls.length > 1) time += 62000; } });
+  assert.match((await finished(timed.service)).steps[0].gate.repair.stop, /thời gian/);
+  assert.equal(timed.calls.length, 2);
+});
+
+test('declining a fix or changing the baseline after approval was requested sends no repair prompts', async (t) => {
+  for (const approved of [false, true]) {
+    const { service, calls, root, id } = await repairFixture(t, [{ A: 'unexpected' }], { approval: true });
+    const run = await finished(service);
+    const gate = run.steps[0].gate;
+    if (approved) await writeFile(path.join(root, gate.reportFile), makeCases({ A: 'expected' }));
+    await service.decide({ runId: id, reviewId: gate.reviewId, approved, note: '' });
+    const ended = await finished(service);
+    assert.equal(ended.status, 'failed');
+    assert.match(ended.steps[0].gate.repair.stop, approved ? /thay đổi/ : /từ chối/);
+    assert.equal(calls.length, 1);
+  }
+});
+
+test('Auto Fix stays idle for passing reports, non-failure gate violations and invalid evidence', async (t) => {
+  for (const [source, status, gate] of [
+    [{ A: 'expected' }, 'passed', {}],
+    [{ A: 'expected', B: 'skipped' }, 'failed', {}],
+    [{ A: 'unexpected' }, 'waiting', { maxTokens: 5 }],
+    ['{}', 'failed', {}],
+  ]) {
+    const { service, calls } = await repairFixture(t, [source], {}, { gate });
+    const run = await finished(service);
+    assert.equal(run.status, status);
+    assert.ok(!run.steps[0].gate.repair);
+    assert.equal(calls.length, status === 'passed' ? 2 : 1);
+  }
+});
+
+test('stopping an active Auto Fix aborts the outstanding CLI and prevents further phases', async (t) => {
+  const { service, calls, id } = await repairFixture(t, [{ A: 'unexpected' }], {}, {
+    visit: async (request) => {
+      if (request.skill === 'patch-code') await delay(5000, null, { signal: request.signal });
+    },
+  });
+  for (let i = 0; i < 100 && calls.length < 3; i++) await delay(20);
+  assert.equal(calls.at(-1).skill, 'patch-code');
+  await service.stop(id);
+  const stopped = await finished(service);
+  assert.equal(stopped.status, 'stopped');
+  assert.equal(stopped.steps[0].gate.repair.rounds[0].phases.at(-1).status, 'stopped');
+  assert.equal(calls.length, 3);
+});
+
+test('scheduled Auto Fix respects the approved snapshot, and Preflight rechecks the inputs after review', async (t) => {
+  const { root, items, openService } = await fixture(t);
+  let now = Date.now(), prompts = 0;
+  const service = await openService({ clock: () => now, runner: async ({ prompt, sessionId }) => {
+    prompts++;
+    await writeFile(reportLocation(root, prompt), makeCases({ A: 'unexpected' }));
+    return { sessionId, text: 'QA', usage: { input_tokens: 6, output_tokens: 4 } };
+  } });
+  await service.configure(root);
+  const flow = await service.save({ name: 'Scheduled QA', steps: [
+    { ...defaultStep, preflight: { spec: 'required' }, gate: { ...defaultGate, autoFix: { ...fixConfig, approval: true } } },
+  ] });
+  await service.schedule({ item: key, flowId: flow.id, schedule: { frequency: 'once', zone: 'UTC', at: now + 60000 } });
+  await service.save({ ...flow, steps: [{ ...flow.steps[0], gate: { ...defaultGate, autoFix: fixConfig } }] });
+  now += 61000;
+  await service.tick();
+  const pending = await finished(service);
+  assert.equal(pending.status, 'waiting');
+  const gate = pending.steps[0].gate;
+  assert.ok(gate.fixPending);
+  await writeFile(path.join(items, 'spec.md'), '');
+  await service.decide({ runId: pending.id, reviewId: gate.reviewId, approved: true, note: '' });
+  const ended = await finished(service);
+  assert.equal(ended.status, 'failed');
+  assert.equal(ended.steps[0].preflight.blocked, true);
+  assert.equal(ended.steps[0].gate.metrics.failed, 1);
+  assert.equal(prompts, 1);
+});

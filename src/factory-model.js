@@ -1,3 +1,4 @@
+import { defaultFix, phases } from '../server/auto-fix.mjs';
 import { defaultGate } from '../server/quality-gate.mjs';
 import { defaultStep, runLabels, stepForRun } from '../server/sdlc-model.mjs';
 
@@ -38,7 +39,10 @@ export function productionLine(run) {
   const line = run.flow.steps.map((_, index) => {
     const record = run.steps[index];
     const status = record?.status || (live ? 'pending' : 'skipped');
-    const label = record?.reused ? 'Dùng lại' : runLabels[status] || (live ? 'Đang chờ' : 'Không chạy');
+    const last = record?.gate?.repair?.rounds.at(-1);
+    const phase = last?.phases.at(-1);
+    const label = record?.gate?.fixPending && status === 'waiting' ? 'Chờ duyệt sửa' :
+      status === 'running' && phase ? phases[phase.key] + ' · ' + last.number : record?.reused ? 'Dùng lại' : runLabels[status] || (live ? 'Đang chờ' : 'Không chạy');
     return { step: stepForRun(run, index), record, status, label };
   });
   const current = line.findIndex(({ status }) => status === 'running' || status === 'waiting');
@@ -87,7 +91,11 @@ export const qualityFlow = {
     { ...dailyPresets[3].steps[3], position: { x: 300, y: 165 } },
   ],
 };
-dailyPresets.push(qualityFlow);
+export const repairFlow = {
+  ...qualityFlow, name: 'Auto Fix & Verify', description: 'Chạy Playwright, duyệt từng vòng sửa rồi kiểm thử lại trước khi bàn giao.',
+  steps: [{ ...qualityFlow.steps[0], gate: { ...defaultGate, autoFix: { ...defaultFix } } }, ...qualityFlow.steps.slice(1)],
+};
+dailyPresets.push(qualityFlow, repairFlow);
 
 export function appendAgent(steps, preset) {
   const [step] = preset.steps;
@@ -109,4 +117,14 @@ export function stationSession(catalog, run, record) {
   const matches = catalog.sessions.filter((entry) => entry.sessionId.toLowerCase() === record.sessionId.toLowerCase());
   if (matches.length > 1) return { error: 'Có nhiều transcript trùng ID. Orbit chưa xác định được session của trạm.' };
   return { id: matches[0]?.id };
+}
+
+export function phaseSessions(record) {
+  const repair = record?.gate?.repair;
+  if (!repair?.initialSession) return [];
+  const initial = { label: 'Kiểm thử ban đầu', sessionId: repair.initialSession,
+    start: record.start, end: repair.initialEnd, status: 'failed' };
+  return [initial, ...repair.rounds.flatMap((round) => round.phases.map((phase) => ({
+    ...phase, label: 'Vòng ' + round.number + ' · ' + phases[phase.key],
+  })))];
 }

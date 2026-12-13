@@ -1,3 +1,5 @@
+import { needsFix } from './auto-fix.mjs';
+import { runFix } from './sdlc-auto-fix.mjs';
 import { countTokens, decideGate, evaluateGate, gateSummary } from './quality-gate.mjs';
 import { editPreset, visiblePresets } from './factory-presets.mjs';
 import { routeAfter } from './factory-routes.mjs';
@@ -127,6 +129,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
   async function execute(run, signal) {
     const continuing = Number.isInteger(run.continueAt);
     const from = run.continueAt ?? run.retry?.from ?? 0;
+    const resumeFix = continuing && run.steps[from]?.gate?.repair?.authorization?.approved;
     const previous = run.steps.findLast((step) => step.status !== 'skipped');
     let previousResult = previous?.result || '';
     let nextAction = previous?.nextAction || '';
@@ -136,14 +139,20 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     const active = workspace(run.workspace);
     async function verify(index, runPath, initial) {
       const report = await inspect(run, {
-        from: index, single: !initial, runPath, signal, probe: initial ? probe : null,
+        resumingFix: resumeFix && index === from, from: index, single: !initial, runPath, signal, probe: initial ? probe : null,
         occupancy: initial ? occupancy(data.runs.filter((row) => row.status === 'waiting'), run) : undefined,
       });
       signal.throwIfAborted();
       if ((initial && !continuing) || report.blocked) await patchRun(run.id, (current) => {
         if (initial && !continuing) current.preflight = report;
         // Do not claim that step 1 failed when a later prerequisite blocked the entire run.
-        if (report.blocked && (index > 0 || report.checks.some((row) => row.status === 'block' && row.steps?.includes(index)))) {
+        if (report.blocked && resumeFix && index === from) {
+          const row = current.steps[index];
+          row.status = row.gate.status = 'failed';
+          row.preflight = report;
+          row.gate.repair.stop = blockReason(report);
+          row.end = clock();
+        } else if (report.blocked && (index > 0 || report.checks.some((row) => row.status === 'block' && row.steps?.includes(index)))) {
           const step = stepForRun(run, index);
           current.steps[index] = { name: step.name, skill: step.skill, status: 'failed', end: clock(),
             preflight: report, result: blockReason(report) };
@@ -183,10 +192,11 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       signal.throwIfAborted();
       const step = stepForRun(run, index);
       const inspection = index === from ? firstCheck : await verify(index, runPath, false);
+      const repairEntry = resumeFix && index === from ? structuredClone(run.steps[index]) : null;
       const keep = step.history === 'keep' && Boolean(sessionId);
       const forkFrom = !continuing && keep && index === from ? sessionId : '';
       const resume = keep && !forkFrom;
-      if (!resume) sessionId = randomUUID();
+      if (!resume && !repairEntry) sessionId = randomUUID();
       const context = { ...values, step: step.name, previousResult, nextAction };
       const report = step.gate?.report ? runPath + '/' + step.gate.report : '';
       const prompt = (step.role ? expand(step.role, context) + '\n\n' : '') + expand(step.prompt, context) + '\n\n' +
@@ -196,9 +206,15 @@ export async function createSdlcService(profile, { config = () => '', runner = r
         (report ? '\nQuality Gate · Chạy Playwright với JSON reporter và lưu báo cáo thật tại ' + report + '. Không sao chép báo cáo cũ.' : '') +
         (priorGate ? '\nQuality Gate · ' + gateSummary(priorGate) : '') +
         (nextAction ? '\nViệc cần làm tiếp: ' + nextAction : '');
+      const start = repairEntry?.start ?? clock();
       await patchRun(run.id, (current) => {
+        if (repairEntry) {
+          current.steps[index].status = 'running';
+          delete current.steps[index].end;
+          return;
+        }
         current.steps[index] = { name: step.name, skill: step.skill,
-          ...(index !== from || continuing ? { preflight: inspection } : {}), history: keep ? 'keep' : 'new', sessionId, status: 'running', start: clock() };
+          ...(index !== from || continuing ? { preflight: inspection } : {}), history: keep ? 'keep' : 'new', sessionId, status: 'running', start };
       });
       signal.throwIfAborted();
       let result = '';
@@ -206,29 +222,51 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       let reportFile = '';
       let gate;
       let tokens = null;
-      try {
-        if (report && await checkedPath(active.root, report)) throw new Error('Tệp ' + step.gate.report + ' đã tồn tại trước khi trạm bắt đầu. Cần tệp mới.');
-        const response = await runner({ workspace: active, configDir: run.configDir, prompt, skill: step.skill, agent: step.agent, sessionId, resume, forkFrom, signal });
-        tokens = countTokens(response.usage);
-        result = response.text;
-        sessionId = response.sessionId;
-      } catch (error) {
-        signal.throwIfAborted();
-        result = error.message;
-        status = 'failed';
-      }
-      signal.throwIfAborted();
-      if (step.gate && status === 'passed') {
-        let metrics, error;
-        if (report) {
-          try { metrics = await readGateMetrics(active, report); }
-          catch (problem) { error = problem.message; }
+      let sessionStart;
+      if (repairEntry) {
+        ({ gate, result, tokens, sessionId, sessionStart } = repairEntry);
+      } else {
+        try {
+          if (report && await checkedPath(active.root, report)) throw new Error('Tệp ' + step.gate.report + ' đã tồn tại trước khi trạm bắt đầu. Cần tệp mới.');
+          const response = await runner({ workspace: active, configDir: run.configDir, prompt, skill: step.skill, agent: step.agent, sessionId, resume, forkFrom, signal });
+          tokens = countTokens(response.usage);
+          result = response.text;
+          sessionId = response.sessionId;
+        } catch (error) {
+          signal.throwIfAborted();
+          result = error.message;
+          status = 'failed';
         }
-        gate = evaluateGate(step.gate, { metrics, tokens, reportFile: metrics ? report : '', error }, randomUUID());
+        signal.throwIfAborted();
+        if (step.gate && status === 'passed') {
+          let metrics, error;
+          if (report) {
+            try { metrics = await readGateMetrics(active, report); }
+            catch (problem) { error = problem.message; }
+          }
+          gate = evaluateGate(step.gate, { metrics, tokens, reportFile: metrics ? report : '', error }, randomUUID());
+          status = gate.status;
+        }
+      }
+      if (repairEntry || needsFix(step.gate, gate)) {
+        const task = 'Work item #' + item.id + ' · ' + run.item + '\nSpec: ' + values.specPath +
+          '\nTestcase: ' + values.testcasePath + '\nTest data: ' + values.testDataPath +
+          '\nYêu cầu kiểm thử ban đầu: ' + expand(step.prompt, context);
+        const fixed = await runFix({ workspace: active, configDir: run.configDir, step, task, runPath, gate,
+          initial: { sessionId, sessionStart, start }, signal, runner, clock,
+          save: (snapshot) => patchRun(run.id, (current) => Object.assign(current.steps[index],
+            structuredClone(snapshot), { status: 'running', result: result.slice(0, 12000) })) });
+        ({ gate, tokens, sessionId, sessionStart } = fixed);
         status = gate.status;
+        if (!gate.fixPending) {
+          const changes = gate.repair.rounds.map((round) => 'Vòng ' + round.number + ' · ' +
+            (round.after ? round.before.failed + ' → ' + round.after.failed + ' ca lỗi' : 'Chưa xác minh') +
+            '\n' + (round.phases.find((phase) => phase.key === 'fix')?.result || '')).join('\n');
+          result = 'Auto Fix & Verify · ' + gateSummary(gate) + '\n' + changes + '\nKiểm thử ban đầu\n' + result;
+        }
       }
       const handoff = (outcome) => expand(step.handoff, { ...context, status: outcome, result });
-      if (step.output) {
+      if (step.output && !gate?.fixPending) {
         try {
           const relative = runPath + '/' + step.output;
           const output = await checkedPath(active.root, relative, true);
@@ -256,7 +294,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       const waiting = status === 'waiting';
       const { target, skipped } = waiting ? { skipped: [] } : routeAfter(run.flow.steps, index, status);
       await patchRun(run.id, (current) => {
-        Object.assign(current.steps[index], { status, sessionId, tokens, ...(gate && { gate }), result: result.slice(0, 12_000),
+        Object.assign(current.steps[index], { status, sessionId, sessionStart, tokens, ...(gate && { gate }), result: result.slice(0, 12_000),
           reportFile, nextAction: nextAction.slice(0, 8_000), end: clock() });
         current.steps.push(...skipped);
         if (waiting) current.status = 'waiting';
@@ -288,6 +326,18 @@ export async function createSdlcService(profile, { config = () => '', runner = r
     try { notifyBlocked(run); } catch (error) { console.error('Orbit Preflight:', error.message); }
   }
 
+  function finishFix(step, status, end) {
+    if (!step.gate?.repair) return;
+    step.gate.status = status;
+    if (step.gate.fixPending) {
+      delete step.gate.fixPending;
+      delete step.gate.reviewId;
+      step.gate.reasons.shift();
+    }
+    const phase = step.gate.repair.rounds.at(-1)?.phases.at(-1);
+    if (phase?.status === 'running') Object.assign(phase, { status, end });
+  }
+
   function pump() {
     if (closing || inFlight) return;
     const candidate = data.runs.findLast((run) => run.status === 'queued');
@@ -316,7 +366,10 @@ export async function createSdlcService(profile, { config = () => '', runner = r
             run.status = status;
             run.end = clock();
             if (error) run.error = error;
-            for (const step of run.steps) if (step.status === 'running') step.status = status;
+            for (const step of run.steps) if (step.status === 'running') {
+              step.status = status;
+              finishFix(step, status, run.end);
+            }
           });
           announceBlock(candidate.id);
         }
@@ -362,7 +415,10 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       for (const run of unfinished) {
         run.status = 'interrupted';
         run.end = clock();
-        for (const step of run.steps) if (['running', 'waiting'].includes(step.status)) step.status = 'interrupted';
+        for (const step of run.steps) if (['running', 'waiting', 'queued'].includes(step.status)) {
+          step.status = 'interrupted';
+          finishFix(step, step.status, run.end);
+        }
       }
       return true;
     });
@@ -529,7 +585,11 @@ export async function createSdlcService(profile, { config = () => '', runner = r
       if (currentRun === id) controller?.abort();
       await patchRun(id, (run) => {
         if (['queued', 'waiting'].includes(run.status)) {
-          if (run.status === 'waiting') run.steps.at(-1).status = 'stopped';
+          const last = run.steps.at(-1);
+          if (last && ['waiting', 'queued'].includes(last.status)) {
+            last.status = 'stopped';
+            finishFix(last, last.status, clock());
+          }
           run.status = 'stopped';
           run.end = clock();
         }

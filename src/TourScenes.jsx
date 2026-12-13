@@ -74,9 +74,9 @@ function Item({ scene }) {
 }
 
 function Factory({ scene }) {
-  const run = runs.find(({ id }) => id === ({ factory: 'current-review', gate: 'demo-gate' })[scene]);
-  const flow = run?.flow || flows.find(({ id }) => id === (scene === 'design' ? 'demo-factory' : 'demo-qa'));
-  return <SdlcFactory {...{ items, flows, flow, skills }} demo canRun initialStation={scene === 'design' ? 1 : 0}
+  const run = runs.find(({ id }) => id === ({ factory: 'current-review', gate: 'demo-gate', repair: 'demo-fix' })[scene]);
+  const flow = run?.flow || flows.find(({ id }) => id === (scene === 'design' ? 'demo-factory' : scene === 'repairSetup' ? 'demo-repair' : 'demo-qa'));
+  return <SdlcFactory {...{ items, flows, flow, skills }} demo canRun initialStation={scene === 'design' ? 1 : scene === 'repairSetup' ? 4 : 0}
     item={items.find((item) => item.key === run?.item) || items[0]} initialRun={run?.id}
     runs={run ? [run] : []} queue={[]} presets={[]} observer={{ catalog, sample, limits: settings.limits }} />;
 }
@@ -93,7 +93,7 @@ export default function TourScenes({ scene, Inspector, Timeline }) {
   </>;
   const cockpit = scene === 'cockpit';
   const checkout = scene === 'checkout' || scene === 'retry';
-  const factory = ['design', 'factory', 'gateSetup', 'gate'].includes(scene);
+  const factory = ['design', 'factory', 'gateSetup', 'gate', 'repairSetup', 'repair'].includes(scene);
   return <div className="sdlc">
     <header className="sdlc-header">
       <div><div className="sdlc-context">MISA.TaskGov.AI / Luồng SDLC</div>

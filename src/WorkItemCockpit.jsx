@@ -17,7 +17,7 @@ const source = (run) => run.retry ? 'Chạy lại' : run.source === 'manual' ? '
 function Metrics({ run, monitor }) {
   const [, tick] = useState(0);
   const { line, position, index, session, following, completed } = monitor;
-  const live = position === index ? session : following;
+  const live = position === index && monitor.choice === '' ? session : following;
   const usage = runUsage(run, live?.usage);
   const agents = session?.agents;
   useEffect(() => {
@@ -197,7 +197,7 @@ export default function WorkItemCockpit({ items, item, picked, changeItem, refre
   const runs = cockpitRuns(state.runs, state.active, item.key);
   const run = cockpitRun(runs, picked);
   const flow = state.flows.find((row) => row.id === flowId) || state.flows[0];
-  const revision = [refresh, ...runs.filter(inProgress).map((row) => [row.id, row.status, row.steps.length, row.steps.at(-1)?.end]), runs[0]?.end].join('|');
+  const revision = [refresh, ...runs.filter(inProgress).map((row) => [row.id, row.status, row.steps.length, row.steps.at(-1)?.end, row.steps.at(-1)?.gate?.reportFile]), runs[0]?.end].join('|');
   const listing = useResource(api, 'artifacts', available && item.key, null, revision);
   const close = () => show(null);
   const viewFile = (path) => show({ path, title: path.split('/').at(-1) });

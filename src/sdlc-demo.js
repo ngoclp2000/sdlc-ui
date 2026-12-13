@@ -1,3 +1,4 @@
+import { fixReview, needsFix, phases, fixDelta } from '../server/auto-fix.mjs';
 import { blockReason, checkResult, checksFor, occupancy, preflightReport } from '../server/preflight.mjs';
 import { decideGate, evaluateGate } from '../server/quality-gate.mjs';
 import { editPreset, visiblePresets } from '../server/factory-presets.mjs';
@@ -5,7 +6,7 @@ import { routeAfter } from '../server/factory-routes.mjs';
 import { checkoutOverview, defaultStep, normalizeFlow, promoteRetryInput, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
 import { readPlaywrightCases, summarizeCases } from '../server/sdlc-test-results.mjs';
 import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from '../server/sdlc-history.mjs';
-import { qualityFlow, specKitFlow } from './factory-model.js';
+import { qualityFlow, repairFlow, specKitFlow } from './factory-model.js';
 
 export const initialFlow = {
   name: 'Review spec và testcase',
@@ -25,6 +26,7 @@ const items = [
   ['QLTruyenThong', 'RC4', '1270124', 'Quản lý bản nháp'],
   ['CongViec', 'RC5', '1301655', 'Điều chỉnh bộ lọc'],
   ['Dashboard', 'RC5', '1301671', 'Cập nhật biểu đồ'],
+  ['QLTruyenThong', 'RC5', '1301712', 'Sửa lỗi gửi duyệt bài viết'],
 ].map(([module, release, id, title]) => ({ module, release, id, title, key: [module, release, id].join('/') }));
 const specs = {
   'spec.md': '# Luồng xuất bản\n\nNgười dùng có quyền biên tập có thể lưu bản nháp và gửi nội dung đi duyệt.\n\n## Tiêu chí nghiệm thu\n\n- AC-01. Lưu bản nháp khi đủ trường bắt buộc.\n- AC-02. Hiển thị nhóm duyệt hiện tại.\n- AC-03. Giữ bản nháp khi thao tác gửi thất bại.',
@@ -51,13 +53,16 @@ const reviewFlow = { ...qualityFlow, id: 'demo-qa', workspace: 'demo',
   steps: qualityFlow.steps.map((row, i) => ({ ...row, id: 'demo-qa-' + i })) };
 const metrics = { passed: 2, failed: 2, skipped: 1, flaky: 0, total: 5 };
 const reportFile = '.specify/specs/' + items[2].key + '/report/' + testGroups[0] + '/results.json';
+const fixFlow = { id: 'demo-repair', workspace: 'demo', name: 'Auto Fix & Verify',
+  steps: factory.steps.map((step, i) => i === 4 ? { ...step, gate: { ...repairFlow.steps[0].gate, minRate: 80 } } : step) };
+const demoReports = new Map();
 let data = {
   presets: [],
   active: 'demo', workspaces: [
     { id: 'demo', name: 'MISA.TaskGov.AI', root: 'D:\\SourceCode\\MISA.TaskGov.AI', ...readers },
     { id: 'demo-release', name: 'MISA.TaskGov.AI.Release', root: 'D:\\SourceCode\\MISA.TaskGov.AI.Release', ...readers },
   ],
-  flows: [savedReview, factory, reviewFlow, checks, build],
+  flows: [savedReview, factory, reviewFlow, fixFlow, checks, build],
   stepHistory: [{
     id: 'demo-prompt-saved', workspace: 'demo', flowId: initial.id, stepId: initial.steps[1].id, field: 'prompt',
     before: initial.steps[1].prompt, after: testedPrompt, at: now - 900_000,
@@ -142,7 +147,8 @@ function demoCheck(task, schedule = false, from = task.retry?.from ?? 0, single 
     { key: 'cli', label: 'Claude Code CLI', status: 'pass', detail: 'Kết nối mô phỏng' },
   ];
   for (const rule of checksFor(steps, from, single)) {
-    if (rule.key === 'skill' || rule.key === 'agent') {
+    if (rule.key === 'autoFix') checks.push(rule);
+    else if (rule.key === 'skill' || rule.key === 'agent') {
       const found = (rule.key === 'skill' ? demoSkills : demoAgents).includes(rule.name);
       checks.push(checkResult(rule, found, found ? 'Đã tìm thấy trong dự án mẫu.' : 'Không có trong danh mục mẫu.',
         'Chọn tên có sẵn hoặc đổi mức kiểm tra của bước.'));
@@ -186,6 +192,10 @@ function advance(run, index = run.steps.length) {
     Object.assign(current, { status: 'passed', tokens: 12840, result: 'Kết quả mẫu của bước ' + step.name + '.', end: Date.now() });
     if (step.gate) {
       current.gate = evaluateGate(step.gate, { metrics: step.gate.report ? metrics : undefined, tokens: 12840 }, makeId());
+      if (needsFix(step.gate, current.gate)) {
+        beginDemoFix(run, current, step);
+        return;
+      }
       current.status = current.gate.status;
       if (current.status === 'waiting') { run.status = 'waiting'; return; }
     }
@@ -203,6 +213,7 @@ function artifacts(key) {
   }));
   documents.push({ name: item.id + '.json', path: '.specify/tests/testdata/' + key + '.json', kind: 'data' });
   return { documents, reports: [
+    ...[...demoReports.values()].filter((row) => row.workspace === data.active && row.item === key).reverse().map((row) => row.file),
     ...testGroups.map((group) => ({ name: 'results.json', kind: 'report', group, path: folder + '/report/' + group + '/results.json' })),
     { name: 'implement.report.md', kind: 'report', path: folder + '/report/implement.report.md' },
   ] };
@@ -211,6 +222,7 @@ function artifacts(key) {
 function demoTestCases({ item, report }) {
   const entry = artifacts(item).reports.find(({ path, group }) => path === report && group);
   if (!entry) throw new Error('Không tìm thấy báo cáo JSON của work item này.');
+  if (demoReports.has(report)) return demoReports.get(report).cases;
   const newer = entry.group === testGroups[0];
   const specs = [
     ['TC-01 · Lưu bản nháp', 'unexpected', 'expected', 'Bản nháp chưa xuất hiện trong danh sách.'],
@@ -227,6 +239,93 @@ function demoTestCases({ item, report }) {
   });
   return readPlaywrightCases({ suites: [{ title: 'Xuất bản', specs }] });
 }
+
+function demoReport(run, name, cases) {
+  const group = 'orbit-' + run.id.slice(0, 10);
+  run.reportPath = '.specify/specs/' + run.item + '/report/' + group;
+  const path = run.reportPath + '/' + name;
+  demoReports.set(path, { workspace: run.workspace, item: run.item, cases, file: { name, group, path, kind: 'report' } });
+  return path;
+}
+
+function beginDemoFix(run, record, step) {
+  const path = '.specify/specs/' + run.item + '/report/' + testGroups[0] + '/results.json';
+  const initialFile = demoReport(run, step.gate.report, demoTestCases({ item: run.item, report: path }));
+  record.gate.reportFile = initialFile;
+  record.gate.repair = { rounds: [], tokens: 0, elapsed: 0, baseline: metrics, initialFile, initialTokens: record.tokens };
+  nextDemoRound(run, record, step);
+}
+
+function nextDemoRound(run, record, step) {
+  const { gate } = record;
+  const { repair } = gate;
+  const config = step.gate.autoFix;
+  const number = repair.rounds.length + 1;
+  if (needsFix(step.gate, gate) && number <= config.rounds) {
+    if (config.approval && !repair.authorization) {
+      record.gate = fixReview(gate, makeId());
+      record.status = run.status = 'waiting';
+      return;
+    }
+    const round = { number, before: gate.metrics, beforeFile: gate.reportFile, decision: repair.authorization, phases: [] };
+    delete repair.authorization;
+    repair.rounds.push(round);
+    record.status = run.status = gate.status = 'running';
+    delete record.end;
+    const simulatePhase = (i) => {
+      const key = Object.keys(phases)[i];
+      const phase = { key, skill: config[key], start: Date.now(), status: 'running' };
+      round.phases.push(phase);
+      setTimeout(() => {
+        if (run.status !== 'running') return;
+        const tokens = [2150, 3680, 1320][i];
+        Object.assign(phase, { status: 'passed', end: Date.now(), tokens, result: [
+          'Đã đối chiếu điều kiện gửi duyệt và cách lưu nội dung khi có lỗi.',
+          'Đã sửa xử lý trạng thái bài viết và khôi phục dữ liệu bản nháp.',
+          'Đã chạy lại Playwright trên dữ liệu mô phỏng.',
+        ][i] });
+        record.tokens += tokens;
+        gate.tokens = record.tokens;
+        repair.tokens += tokens;
+        repair.elapsed += phase.end - phase.start;
+        if (repair.tokens > config.tokens || (step.gate.maxTokens != null && record.tokens > step.gate.maxTokens)) {
+          repair.stop = 'Vượt ngân sách token.';
+          record.gate = { ...gate, status: 'failed', invalid: true, reasons: [repair.stop] };
+        } else if (i < 2) return simulatePhase(i + 1);
+        else {
+          const before = demoReports.get(round.beforeFile).cases;
+          const after = before.map((row) => row.status === 'failed' ?
+            { ...row, status: 'passed', errors: [], traces: [] } : row);
+          const reportFile = demoReport(run, 'orbit-fix-' + number + '-demo.json', after);
+          const next = { ...metrics, passed: 4, failed: 0 };
+          Object.assign(round, { after: next, reportFile, ...fixDelta(before, after) });
+          record.gate = { ...evaluateGate(step.gate, { metrics: next, reportFile, tokens: record.tokens }, makeId()), repair };
+          record.result = 'Đã sửa TC-02 và TC-04. Còn một ca bỏ qua.';
+        }
+        record.end = Date.now();
+        nextDemoRound(run, record, step);
+      }, 2300);
+    };
+    simulatePhase(0);
+    return;
+  }
+  record.status = gate.status;
+  if (record.status === 'waiting') { run.status = 'waiting'; return; }
+  const { target, skipped } = routeAfter(run.flow.steps, run.steps.length - 1, record.status);
+  run.steps.push(...skipped);
+  advance(run, target);
+}
+
+const fixExample = { id: 'demo-fix', workspace: 'demo', item: items[6].key, flow: fixFlow, status: 'waiting',
+  createdAt: now - 150000, start: now - 150000, source: 'manual', steps: fixFlow.steps.slice(0, 4).map((step, index) =>
+    ({ ...step, status: 'passed', start: now - 150000 + index * 30000, end: now - 120000 + index * 30000, tokens: 3200 })) };
+const fixStep = { name: 'Kiểm thử', start: now - 30000, end: now - 10000, tokens: 12840,
+  result: 'TC-02 chưa chuyển sang Đang duyệt. TC-04 mất nội dung khi gửi lại.',
+  gate: evaluateGate(fixFlow.steps[4].gate, { metrics, tokens: 12840 }, 'demo-fix') };
+fixExample.steps.push(fixStep);
+fixExample.preflight = demoCheck(fixExample);
+data.runs.unshift(fixExample);
+beginDemoFix(fixExample, fixStep, fixFlow.steps[4]);
 
 const liveExample = data.runs.find((run) => run.id === 'current-review');
 liveExample.preflight = { ...demoCheck(liveExample), at: liveExample.start };
@@ -270,7 +369,7 @@ export async function demoSdlc(action, payload) {
     const listing = artifacts(payload.item);
     const file = [...listing.documents, ...listing.reports].find((row) => row.path === payload.path);
     if (!file) throw new Error('Không tìm thấy tệp của work item này.');
-    const cases = file.name === 'results.json' ? demoTestCases({ ...payload, report: file.path }) : null;
+    const cases = file.kind === 'report' && file.name.endsWith('.json') ? demoTestCases({ ...payload, report: file.path }) : null;
     const results = cases && { metrics: summarizeCases(cases).metrics,
       failures: cases.filter((row) => row.status === 'failed').map((row) => ({ name: row.title, detail: row.errors[0] })) };
     return { ...file, text: specs[file.name] || JSON.stringify(results?.metrics || { workItem: payload.item.split('/').at(-1), dataset: 'publish-fixture' }, null, 2), results };
@@ -314,7 +413,9 @@ export async function demoSdlc(action, payload) {
   if (action === 'decide') {
     const run = data.runs.find((row) => row.id === payload.runId && row.workspace === data.active);
     decideGate(run, payload, Date.now());
-    advance(run, run.continueAt);
+    if (run.steps[run.continueAt]?.gate?.repair?.authorization) {
+      nextDemoRound(run, run.steps[run.continueAt], run.flow.steps[run.continueAt]);
+    } else advance(run, run.continueAt);
     return true;
   }
   if (action === 'stop') {
