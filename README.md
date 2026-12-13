@@ -4,6 +4,14 @@ Orbit quan sát một session Claude Code trên máy cục bộ. Trong văn phò
 
 Nhãn trên đầu nhân viên hiển thị tác vụ và tệp hoặc lệnh liên quan. Từ 9 agent trở lên, nhãn chỉ hiện khi rê chuột, dùng bàn phím để lấy tiêu điểm hoặc chọn một nhân viên. Nhãn mở rộng có token, context, thời lượng từ lúc agent bắt đầu và thời gian của lần gọi tool hiện tại. Khi phát lại, các chỉ số dừng tại mốc đang xem.
 
+## [Release Notes](CHANGELOG.md)
+
+Chọn **Release Notes** ở thanh điều hướng, Tổng quan hoặc **Cập nhật Orbit → Xem lịch sử phiên bản**. Danh sách có từ v0.1.0 đến bản đang dùng, đọc được khi ngoại tuyến. Tìm theo số phiên bản hoặc từ khóa có dấu hay không dấu. Lọc **Mới**, **Cải tiến** hoặc **Sửa lỗi**. Chọn **Sau v0.17.0** để chỉ xem các thay đổi kể từ khi nâng cấp từ bản đó.
+
+Mở trực tiếp bằng `?workspace=release-notes` hoặc `?workspace=release-notes&version=0.8.7`. Mỗi mục liên kết đến GitHub Release, tag hoặc commit của phiên bản đó. **Luồng SDLC → Release** vẫn dành cho việc kiểm tra bàn giao work item của dự án.
+
+Khi phát hành, thêm mục mới nhất vào đầu [CHANGELOG.md](CHANGELOG.md) theo mẫu hiện có và đồng bộ phiên bản với package.json. Chạy `npm test` và `node build/release-notes.mjs` để kiểm tra nội dung trước khi tạo tag. GitHub Actions dùng chính mục này khi tạo bản phát hành.
+
 ## Hướng dẫn tương tác
 
 Bấm **Hướng dẫn** trên thanh trên cùng hoặc nhấn **F1** trong cửa sổ chính.

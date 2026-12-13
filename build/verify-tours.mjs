@@ -50,6 +50,18 @@ try {
     console.log('Passed', id);
   }
   await press('Escape');
+  await page.context().setOffline(true);
+  await click('.notes-nav');
+  await page.waitForSelector('.rn-note');
+  assert.equal(await page.locator('.rn-note header strong').first().textContent(), 'v' + await app.evaluate(({ app }) => app.getVersion()));
+  assert.equal(await page.locator('.rn-note header strong').last().textContent(), 'v0.1.0');
+  await page.locator('.rn-bar input').fill('v0.8.7 SQLite');
+  assert.equal(await page.locator('.rn-note').count(), 1);
+  await click('.rn-bar .icon-button');
+  await click('.rn-heading button');
+  await page.getByRole('button', { name: 'Xem lịch sử phiên bản' }).click();
+  await page.waitForSelector('.rn-note');
+  console.log('Passed offline Release Notes, search and navigation');
   assert.deepEqual(await state(), original);
   assert.deepEqual(errors, []);
 } finally {

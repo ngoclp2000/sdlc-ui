@@ -13,6 +13,7 @@ on:
       - 'public/**'
       - 'index.html'
       - 'package*.json'
+      - 'CHANGELOG.md'
       - 'vite.config.mjs'
       - 'electron-builder.json'
       - '.github/workflows/desktop.yml'
@@ -68,11 +69,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare version notes
+        run: node build/release-notes.mjs "$GITHUB_REF_NAME" > "$RUNNER_TEMP/orbit-notes.md"
       - uses: actions/download-artifact@v4
         with:
           path: installers
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" installers/* --verify-tag --generate-notes --title "Orbit SDLC $GITHUB_REF_NAME"
+      - run: gh release create "$GITHUB_REF_NAME" installers/* --verify-tag --notes-file "$RUNNER_TEMP/orbit-notes.md" --title "Orbit SDLC $GITHUB_REF_NAME"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

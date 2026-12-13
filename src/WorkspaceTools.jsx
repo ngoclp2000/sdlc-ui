@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, Bell, ChartNoAxesCombined, CircleAlert, Download, Search } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, ChartNoAxesCombined, CircleAlert, Download, NotebookText, Search } from 'lucide-react';
 import { agentUsageWarnings } from '../server/usage-alerts.mjs';
 import { summarizeUsage } from '../server/usage.mjs';
 import { projectUsageReport, reportPeriod, usagePeriods } from '../server/usage-report.mjs';
@@ -10,6 +10,7 @@ const time = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: '
 const paths = {
   alerts: { icon: Bell, title: 'Hộp cảnh báo' }, search: { icon: Search, title: 'Tìm xuyên session' },
   reports: { icon: ChartNoAxesCombined, title: 'Báo cáo token' }, updates: { icon: Download, title: 'Cập nhật Orbit' },
+  'release-notes': { icon: NotebookText, title: 'Release Notes' },
 };
 const tokenFields = [['input', 'Input mới'], ['output', 'Output'], ['cacheRead', 'Cache đọc'], ['cacheWrite', 'Cache ghi']];
 const total = (usage) => tokenFields.reduce((sum, [key]) => sum + usage[key], 0);
@@ -218,7 +219,7 @@ function UsageReport({ catalog, demo, recording, open }) {
   </section>;
 }
 
-function UpdatesPanel({ state }) {
+function UpdatesPanel({ state, onChoose }) {
   const api = window.orbitUpdates;
   const installed = state?.installed;
   const status = state?.status || 'idle';
@@ -231,12 +232,15 @@ function UpdatesPanel({ state }) {
   return <section className="panel workspace-tool-panel" aria-label="Cập nhật Orbit">
     <div className="panel-heading"><Download size={19} /><div><h2>Cập nhật Orbit</h2>{installed && <p>Phiên bản đang chạy {installed}</p>}</div></div>
     <p className="tool-feedback" role="status">{api ? messages[status] : 'Mở Orbit Desktop để kiểm tra và tải bản cập nhật.'}</p>
-    {api && <div className="workspace-tool-form">
-      <button className="button secondary" type="button" disabled={['checking', 'downloading'].includes(status)} onClick={() => void api.check()}>Kiểm tra bản mới</button>
-      {status === 'available' && <button className="button primary" type="button" onClick={() => void api.download()}>Tải bản cập nhật</button>}
-      {status === 'downloaded' && <button className="button primary" type="button" onClick={() => void api.install()}>{navigator.userAgent.includes('Linux') ? 'Mở thư mục bản tải' : 'Mở bộ cài'}</button>}
-      {status === 'downloading' && <progress aria-label="Tiến độ tải cập nhật" max="100" value={state.percent || 0} />}
-    </div>}
+    <div className="workspace-tool-form">
+      <button className="button secondary" type="button" onClick={() => onChoose('release-notes')}><NotebookText size={15}/>Xem lịch sử phiên bản</button>
+      {api && <>
+        <button className="button secondary" type="button" disabled={['checking', 'downloading'].includes(status)} onClick={() => void api.check()}>Kiểm tra bản mới</button>
+        {status === 'available' && <button className="button primary" type="button" onClick={() => void api.download()}>Tải bản cập nhật</button>}
+        {status === 'downloaded' && <button className="button primary" type="button" onClick={() => void api.install()}>{navigator.userAgent.includes('Linux') ? 'Mở thư mục bản tải' : 'Mở bộ cài'}</button>}
+        {status === 'downloading' && <progress aria-label="Tiến độ tải cập nhật" max="100" value={state.percent || 0} />}
+      </>}
+    </div>
   </section>;
 }
 
@@ -248,6 +252,6 @@ export default function WorkspaceTools({ active, onChoose, open, catalog, demo, 
       previewInbox={previewInbox} setPreviewInbox={setPreviewInbox} />}
     {active === 'search' && <WorkspaceSearch catalog={catalog} demo={demo} recording={recording} open={open} />}
     {active === 'reports' && <UsageReport catalog={catalog} demo={demo} recording={recording} open={open} />}
-    {active === 'updates' && <UpdatesPanel state={updates} />}
+    {active === 'updates' && <UpdatesPanel state={updates} onChoose={onChoose} />}
   </>;
 }

@@ -782,3 +782,13 @@ button.workspace-tool-row { border-top: 1px solid var(--line-soft); }
   .inbox-row { grid-template-columns: 1fr; }
   .tool-row-actions { padding: 0 15px 8px; }
 }
+
+@media (min-width:681px) and (max-height:630px) {
+  .sidebar nav { min-height:0; overflow-y:auto; }
+  .sidebar .brand { margin-bottom:18px; }
+}
+@media (max-width:420px) {
+  .sidebar nav { gap:1px; }
+  .sidebar .nav-item { width:30px; }
+}
+@media (max-width:373px) { .sidebar .brand strong { display:none; } }

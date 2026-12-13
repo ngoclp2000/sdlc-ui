@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowDownRight, ArrowLeft, ArrowUpRight, Box, Braces, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert,
   CircleDot, Clock3, Code2, Film, Folder, LayoutDashboard, LayoutList, MapPin, Maximize2, MessagesSquare, Minimize2, Network, Orbit,
-  Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, TriangleAlert, Workflow, Wrench,
+  NotebookText, Pause, Play, Radio, RefreshCw, RotateCcw, Search, Terminal, TriangleAlert, Workflow, Wrench,
 } from 'lucide-react';
 import '@fontsource-variable/space-grotesk';
 import { advanceDemo, agentColor, createDemo, demoLength, demoUsageEvents, statusLabels } from './model';
@@ -30,6 +30,7 @@ import TourLauncher from './TourLauncher.jsx';
 const PixelOffice = lazy(() => import('./PixelOffice.jsx'));
 const Conversation = lazy(() => import('./Conversation.jsx'));
 const FloatingOffice = lazy(() => import('./FloatingOffice.jsx'));
+const ReleaseNotes = lazy(() => import('./ReleaseNotes.jsx'));
 const SdlcWorkspace = lazy(() => import('./SdlcWorkspace.jsx'));
 const dateFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const timeFormat = new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -409,7 +410,7 @@ function App() {
     if (chosen === id && target.agent === agent && target.message === message && target.library === library && target.warning === warning &&
       target.workspace === workspace && target.at === at && target.recap === recap && target.request === request) return;
     const url = new URL(window.location.href);
-    for (const key of ['demo', 'session', 'agent', 'message', 'library', 'warning', 'workspace', 'at', 'recap', 'request', 'view', 'review', 'run']) url.searchParams.delete(key);
+    for (const key of ['demo', 'session', 'agent', 'message', 'library', 'warning', 'workspace', 'at', 'recap', 'request', 'view', 'review', 'run', 'version']) url.searchParams.delete(key);
     if (id === 'demo') url.searchParams.set('demo', '1');
     else if (id) url.searchParams.set('session', id);
     if (agent) url.searchParams.set('agent', agent);
@@ -485,7 +486,7 @@ function App() {
       </button>
       <nav aria-label="Điều hướng chính">
         <p className="nav-label">WORKSPACE</p>
-        <button className={'nav-item' + (overview && workspace !== 'sdlc' ? ' active' : '')} onClick={() => choose('')}>
+        <button className={'nav-item' + (overview && workspace !== 'sdlc' && workspace !== 'release-notes' ? ' active' : '')} onClick={() => choose('')}>
           <LayoutDashboard size={17} /><span>Tổng quan</span>
         </button>
         <button data-tour="sdlc" className={'nav-item' + (workspace === 'sdlc' ? ' active' : '')} onClick={() => showWorkspace('sdlc')}>
@@ -505,6 +506,8 @@ function App() {
           <Wrench size={17} /><span>Skills &amp; Tools</span>
         </button>
         <button data-tour="source" className="nav-item" onClick={() => setSource(true)}><Terminal size={17} /><span>Nguồn dữ liệu</span></button>
+        <button className={'nav-item notes-nav' + (workspace === 'release-notes' ? ' active' : '')} title="Release Notes"
+          onClick={() => showWorkspace('release-notes')}><NotebookText size={17}/><span>Release Notes</span></button>
       </nav>
       <div className="sidebar-bottom">
         <span className="connector-icon"><Code2 size={16} /></span>
@@ -514,7 +517,7 @@ function App() {
 
     <div className="workspace">
       <header className="topbar">
-        <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>{workspace === 'sdlc' ? 'Luồng SDLC' : library ? 'Skills & Tools' : overview ? 'Tổng quan' : 'Claude Code'}</strong></div>
+        <div className="breadcrumbs"><Box size={15} /><span>Workspace</span><ChevronRight size={13} /><strong>{workspace === 'sdlc' ? 'Luồng SDLC' : workspace === 'release-notes' ? 'Release Notes' : library ? 'Skills & Tools' : overview ? 'Tổng quan' : 'Claude Code'}</strong></div>
         <div className="topbar-right">
           <TourLauncher Inspector={Inspector} Timeline={Timeline} />
           {['available', 'downloaded'].includes(updates?.status) && <button className="button secondary update-indicator" type="button"
@@ -530,7 +533,8 @@ function App() {
             demo={demo || live.demoOnly} catalogReady={live.ready || Boolean(live.source)} />
         </> : overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
-          {workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live} sample={live.demoOnly ? { ...sample, usage: demoUsage } : null}
+          {workspace === 'release-notes' ? <Suspense fallback={<p>Đang mở Release Notes…</p>}><ReleaseNotes onChoose={showWorkspace}/></Suspense>
+            : workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live} sample={live.demoOnly ? { ...sample, usage: demoUsage } : null}
               limits={warningSettings.limits} openSession={choose} /></Suspense> : workspace ? <WorkspaceTools active={workspace} onChoose={showWorkspace} open={choose} catalog={live} demo={sample}
             recording={demoRecording} settings={warningSettings} updates={updates} previewInbox={previewInbox} setPreviewInbox={setPreviewInbox} /> :
             <Overview catalog={live} demo={sample} demoUsage={demoUsage} warningSettings={warningSettings} open={choose} reload={() => setRefresh(refresh + 1)}
