@@ -11,6 +11,7 @@ import { createOverlay } from './overlay.mjs';
 import { parseOverlayPin } from '../server/overlay-feed.mjs';
 import { createClaudeInteractions } from '../server/claude-interactions.mjs';
 import { uuid } from '../server/interaction-protocol.mjs';
+import { dispatchSdlc } from '../server/sdlc-actions.mjs';
 import { createSdlcService } from '../server/sdlc-service.mjs';
 import { openPlaywrightTrace } from './playwright-trace.mjs';
 
@@ -99,8 +100,6 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
       const result = await dialog.showOpenDialog(window, { title: 'Chọn checkout TFS', properties: ['openDirectory'] });
       return result.filePaths[0] || '';
     }
-    if (action === 'configure') return sdlc.configure(payload?.root, payload);
-    if (action === 'read') return sdlc.read(payload?.item, payload?.path);
     if (action === 'openTestTrace') {
       await openPlaywrightTrace(await sdlc.testTraceFile(payload));
       return { ok: true };
@@ -122,12 +121,7 @@ function registerControls(settings, notifications, inbox, updater, overlay, inte
       await writeFile(result.filePath, payload, 'utf8');
       return { saved: true };
     }
-    if (['state', 'automationBoard', 'saveAutomation', 'setAutomation', 'decideAutomation', 'scanAutomation',
-      'memories', 'saveMemory', 'archiveMemory', 'release', 'previewBatch', 'runBatch', 'select', 'items', 'artifacts', 'testSummary', 'testReport', 'testTraces', 'skills', 'agents', 'savePreset', 'pinPreset', 'removePreset', 'save', 'preflight', 'run', 'promoteRetry', 'stepHistory', 'restoreStep',
-      'retryOptions', 'retry', 'schedule', 'removeSchedule', 'stop', 'decide'].includes(action)) {
-      return sdlc[action](payload);
-    }
-    throw new Error('Thao tác Luồng SDLC không hợp lệ.');
+    return dispatchSdlc(sdlc, action, payload);
   });
   async function changeSource(change) {
     const previous = settings.current.configDir;

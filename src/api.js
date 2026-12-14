@@ -16,6 +16,7 @@ export async function localRequest(endpoint, input, signal) {
     headers: { 'Content-Type': 'application/json', 'X-Orbit-Local': '1' },
     body: JSON.stringify(input),
   });
+  if (response.ok && response.headers.get('Content-Type') === 'application/zip') return response.blob();
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || 'Không đọc được dữ liệu cục bộ.');
   return result;

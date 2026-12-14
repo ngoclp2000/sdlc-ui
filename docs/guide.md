@@ -153,9 +153,11 @@ Chạy `npm run demo` để mở dữ liệu mẫu cục bộ. Để chạy bả
 
 Mở **Luồng SDLC → Chọn checkout**. Chọn thư mục gốc của dự án chứa `.specify`. Kiểm tra đường dẫn Orbit sẽ quét. Nếu dự án lưu tài liệu ở nơi khác, mở **Tùy chỉnh thư mục và liên kết TFS**. Đường dẫn **Claude Code** ở đầu trang dành cho session và skill.
 
-[**Web cục bộ**](images/sdlc-start.png) cho phép dán đường dẫn checkout, bấm **Quét work item** và lọc theo module, phiên bản, mã số. Chọn một mục để đọc tài liệu và báo cáo. Trong **So sánh testcase**, chọn hai lần chạy có báo cáo JSON Playwright rồi bấm **So sánh**. Web giữ lựa chọn checkout khi chuyển giữa các màn trong cùng tab đến khi tải lại trang. Bấm làm mới để quét thay đổi. Dùng Desktop để mở trace và chạy Claude.
+[**Web cục bộ**](images/sdlc-start.png) và **Orbit Desktop** có cùng thanh điều hướng SDLC. Trên web, dán đường dẫn tuyệt đối trên máy chạy Orbit rồi bấm **Lưu checkout**. Sau khi cập nhật từ bản web chỉ đọc, bạn cần kết nối lại lần đầu vì phiên bản cũ chỉ giữ đường dẫn trong tab. Web ghi cấu hình, lịch sử và lịch chạy vào `~/.orbit-sdlc/web/sdlc.sqlite`, tách biệt với hồ sơ Desktop. Các tab dùng chung checkout đang chọn. Nếu tab khác đã đổi dự án, tải lại trang trước khi lưu.
 
-**Orbit Desktop** lưu checkout và hướng dẫn lần chạy đầu tiên theo ba bước.
+Web dùng Claude Code CLI trên máy chạy Orbit. Chỉ mở checkout tin cậy. Giữ máy chủ web chạy để thực hiện lịch và Automation kể cả khi đã đóng tab. Chỉ chạy một máy chủ web cho cùng hồ sơ và tránh đặt trùng lịch giữa Desktop và web. Bản web tải trace Playwright dạng ZIP và xuất CSV qua trình duyệt. Dùng Desktop nếu cần mở thư mục trực tiếp, mở trình xem trace hoặc chạy ở khay hệ thống. Bản demo không truy cập dữ liệu hoặc chạy tác vụ cục bộ.
+
+**Bắt đầu** hướng dẫn lần chạy đầu tiên theo ba bước.
 
 ![Kết nối thư mục dự án trong Orbit Desktop](images/sdlc-welcome.png)
 

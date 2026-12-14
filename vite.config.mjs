@@ -2,15 +2,20 @@ import { defineConfig } from 'vite';
 import { localWeb } from './server/local-web.mjs';
 
 function sessionApi(demoOnly) {
-  const middleware = localWeb({ demoOnly });
+  function install(server) {
+    const middleware = localWeb({ demoOnly });
+    middleware.listen(server.httpServer);
+    server.middlewares.use(middleware);
+    if (!demoOnly) server.middlewares.use((_request, response, next) => {
+      response.setHeader('X-Frame-Options', 'DENY');
+      response.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+      next();
+    });
+  }
   return {
     name: 'orbit-session-api',
-    configureServer(server) {
-      server.middlewares.use(middleware);
-    },
-    configurePreviewServer(server) {
-      server.middlewares.use(middleware);
-    },
+    configureServer: install,
+    configurePreviewServer: install,
   };
 }
 

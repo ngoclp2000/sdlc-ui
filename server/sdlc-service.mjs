@@ -44,8 +44,8 @@ async function agentNames(root) {
   return names;
 }
 
-export async function createSdlcService(profile, { config = () => '', runner = runClaude, probe = runner === runClaude ? probeClaude : null, clock = Date.now, notifyGate = () => {}, notifyBlocked = () => {}, notifyAutomation = () => {} } = {}) {
-  const database = await openSdlcDatabase(profile);
+export async function createSdlcService(profile, { exclusive = false, config = () => '', runner = runClaude, probe = runner === runClaude ? probeClaude : null, clock = Date.now, notifyGate = () => {}, notifyBlocked = () => {}, notifyAutomation = () => {} } = {}) {
+  const database = await openSdlcDatabase(profile, { exclusive });
   let data = database.state;
   let memoryVersion = 0;
   let automationVersion = 0;
@@ -574,6 +574,7 @@ export async function createSdlcService(profile, { config = () => '', runner = r
   }
 
   return {
+    get active() { return data.active; },
     state, previewBatch, runBatch, ...automation.actions,
     memories: (input) => database.memories(requireCheckout(input)),
     saveMemory: (input) => editMemory('saveMemory', input),

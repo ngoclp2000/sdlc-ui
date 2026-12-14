@@ -165,10 +165,10 @@ export default function ReleaseCenter({ entry, items, state, api, demo, open, st
   });
   const exportRows = () => action(async () => {
     const csv = releaseCsv(visible, entry.name, minRate, new Date().toISOString());
-    if (demo) {
+    if (demo || !window.orbitSdlc) {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-      a.download = 'Orbit-release-demo.csv';
+      a.download = demo ? 'Orbit-release-demo.csv' : 'Orbit-release-' + new Date().toISOString().slice(0, 10) + '.csv';
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     } else if (!(await api('exportRelease', csv)).saved) return;

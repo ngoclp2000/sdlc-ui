@@ -51,13 +51,21 @@ function transaction(db, action) {
   }
 }
 
-export async function openSdlcDatabase(profile) {
+export async function openSdlcDatabase(profile, { exclusive = false } = {}) {
   const file = path.join(profile, 'sdlc.sqlite');
   await mkdir(profile, { recursive: true });
   await (await open(file, 'a', 0o600)).close();
   const db = new DatabaseSync(file);
   try {
     db.exec('PRAGMA busy_timeout = 5000');
+    // The scheduler owns an in-memory queue. Another web server must not replay it.
+    if (exclusive) {
+      try { db.exec('PRAGMA locking_mode = EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT'); }
+      catch (error) {
+        if (error.errcode !== 5) throw error;
+        throw new Error('Hồ sơ SDLC đang được máy chủ Orbit khác sử dụng. Chỉ mở một máy chủ web cục bộ.');
+      }
+    }
     const version = () => db.prepare('PRAGMA user_version').get().user_version;
     if (version() === 0) transaction(db, () => {
       if (version() !== 0) return;

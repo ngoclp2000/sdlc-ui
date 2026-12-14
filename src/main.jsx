@@ -299,7 +299,6 @@ function App() {
   const [replaying, setReplaying] = useState(() => target.at !== null && Boolean(chosen));
   const library = target.library;
   const workspace = target.workspace;
-  const webSelection = useRef({});
   const webSdlc = workspace === 'sdlc' && typeof window.orbitSdlc !== 'function';
   const updates = useUpdateState();
   const attentionQuery = chosen || library || (workspace && workspace !== 'alerts') ? '' : '?' + new URLSearchParams({ attention: '1', usageAlerts: JSON.stringify(warningSettings) });
@@ -525,7 +524,7 @@ function App() {
           <TourLauncher Inspector={Inspector} Timeline={Timeline} />
           {['available', 'downloaded'].includes(updates?.status) && <button className="button secondary update-indicator" type="button"
             onClick={() => showWorkspace('updates')}><i className="state-dot active" />Có bản Orbit mới</button>}
-          {webSdlc ? <span className="connection demo">Bản web</span> : <span className={'connection' + (demo || replaying ? ' demo' : '')}><i />{replaying ? 'Đang phát lại' : demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>}
+          {webSdlc ? <span className={'connection' + (live.localWeb ? '' : ' demo')}><i/>{live.localWeb ? 'Web cục bộ' : 'Bản web'}</span> : <span className={'connection' + (demo || replaying ? ' demo' : '')}><i />{replaying ? 'Đang phát lại' : demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>}
           {!webSdlc && !demo && !replaying && <button type="button" className="icon-button refresh" title="Làm mới session" aria-label="Làm mới session" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
         </div>
       </header>
@@ -537,7 +536,7 @@ function App() {
         </> : overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
           {workspace === 'release-notes' ? <Suspense fallback={<p>Đang mở Release Notes…</p>}><ReleaseNotes onChoose={showWorkspace}/></Suspense>
-            : workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live} webSelection={webSelection} openSource={() => setSource(true)}
+            : workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live} openSource={() => setSource(true)}
               limits={warningSettings.limits} openSession={choose} /></Suspense> : workspace ? <WorkspaceTools active={workspace} onChoose={showWorkspace} open={choose} catalog={live} demo={sample}
             recording={demoRecording} settings={warningSettings} updates={updates} previewInbox={previewInbox} setPreviewInbox={setPreviewInbox} /> :
             <Overview catalog={live} demo={sample} demoUsage={demoUsage} warningSettings={warningSettings} open={choose} reload={() => setRefresh(refresh + 1)}

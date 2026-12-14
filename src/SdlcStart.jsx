@@ -1,36 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Activity, ArrowLeft, ArrowRight, ArrowUpRight, BookMarked, BookOpen, CalendarClock, Check, CheckCheck,
-  ChevronRight, CircleAlert, Download, FileText, FolderOpen, GitBranch, LayoutDashboard, ListChecks, Pencil,
-  Rocket, Search, ShieldCheck, Workflow, Zap, Plus } from 'lucide-react';
+import { Activity, ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, CalendarClock, Check, CheckCheck,
+  ChevronRight, CircleAlert, Download, FileText, FolderOpen, GitBranch, ListChecks, Pencil,
+  Search, ShieldCheck, Workflow, Zap, Plus } from 'lucide-react';
 import { runLabels } from '../server/sdlc-model.mjs';
 import { activityFor, promptPreview, quickFlow, searchItems } from './start-model';
 import WorkshopScene from './WorkshopScene';
 import './sdlc-start.css';
 
-const destinations = [
-  ['checkout', 'Work items', 'Đọc spec, testcase và đặt lịch', FileText],
-  ['factory', 'Factory', 'Thiết kế các bước và chọn skill', GitBranch],
-  ['cockpit', 'Cockpit', 'Theo dõi agent và kết quả chạy', LayoutDashboard],
-  ['automation', 'Automation', 'Tự chạy khi có thay đổi', Zap],
-  ['memory', 'Memory', 'Lưu kiến thức của dự án', BookMarked],
-  ['release', 'Release', 'Kiểm tra trước khi bàn giao', Rocket],
-];
-
-export function Welcome({ connect, busy, web }) {
+export function Welcome({ connect, busy }) {
   return <section className="sdlc-start launch-welcome" aria-label="Kết nối dự án">
     <div className="launch-intro">
       <div className="launch-feature"><WorkshopScene/></div>
       {connect ? <div>
-        <h2>{web ? 'Xem tài liệu dự án' : 'Kết nối dự án đầu tiên'}</h2>
-        <p>{web ? 'Mở checkout trên máy chạy Orbit để đọc spec, testcase và so sánh kết quả kiểm thử.' :
-          'Chọn work item, đặt yêu cầu cho Claude rồi kiểm tra trước khi chạy. Bắt đầu bằng thư mục dự án trên máy.'}</p>
+        <h2>Kết nối dự án đầu tiên</h2>
+        <p>Kết nối thư mục chứa work item để tạo luồng trong Factory, theo dõi qua Cockpit và đặt lịch chạy Claude Code.</p>
         <div className="launch-buttons">
           <button className="button primary" disabled={busy} data-tour="checkout" onClick={connect}><FolderOpen size={16}/>Chọn checkout</button>
         </div>
-        <small>{web ? 'Web chỉ đọc. Dùng Orbit Desktop để chạy luồng.' : 'Kết nối chỉ quét danh sách, chưa gọi Claude Code.'}</small>
+        <small>Kết nối chỉ quét danh sách, chưa gọi Claude Code.</small>
       </div> : <div>
         <h2>Mở dự án trong Orbit Desktop</h2>
-        <p>Bản xem trước không đọc tệp trên máy. Dùng <code>npm run dev</code> trên máy có dự án để xem tài liệu, hoặc mở Orbit Desktop để chạy luồng.</p>
+        <p>Bản xem trước không đọc tệp trên máy. Dùng <code>npm run dev</code> trên máy có dự án hoặc mở Orbit Desktop để chạy luồng.</p>
         <div className="launch-buttons">
           <a className="button primary" href="https://github.com/ngoclp2000/sdlc-ui/releases/latest" target="_blank" rel="noreferrer"><Download size={16}/>Tải Orbit Desktop</a>
         </div>
@@ -225,7 +215,7 @@ function Summary({ flow, busy, edit, check, active, open, entry, item }) {
 }
 
 export default function SdlcStart({ state, items, entry, chosen, flow, draft, starter, selectItem, selectFlow, busy, open,
-  check, go, automation, refresh, edit, loadingError, skills, listing, ItemPreview, ArtifactDisplay, readFile }) {
+  check, go, automation, refresh, edit, loadingError, skills, listing, ItemPreview, ArtifactDisplay, readFile, loadTestReport }) {
   const [step, setStep] = useState(0);
   const [query, search] = useState('');
   const [filter, setFilter] = useState({});
@@ -285,18 +275,11 @@ export default function SdlcStart({ state, items, entry, chosen, flow, draft, st
               return <li key={kind}><span>{label}</span>{file ? <code>{file.name}</code> : <small>Chưa có</small>}</li>;
             })}</ul>
             <button className="button secondary" onClick={() => show(true)}><BookOpen size={15}/>Xem tài liệu và kết quả</button>
-            {preview && <ItemPreview listing={listing} item={chosen} close={() => show(false)} read={readFile} ArtifactDisplay={ArtifactDisplay}/>}
+            {preview && <ItemPreview listing={listing} item={chosen} close={() => show(false)} read={readFile} loadReport={loadTestReport} ArtifactDisplay={ArtifactDisplay}/>}
           </>}
           {latest && <button className="launch-link" disabled={busy}
             onClick={() => open(latest, 'cockpit')}>Lần gần nhất · {runLabels[latest.status]} <ArrowUpRight size={14}/></button>}
         </section>}
     </div>
-    <section className="launch-tools" aria-label="Công cụ dự án">
-      <h2>Công cụ dự án</h2>
-      <div>{destinations.map(([screen,name,description,Icon]) =>
-        <button key={screen} aria-label={name} disabled={busy} onClick={() => go(screen, screen === 'factory')}>
-          <Icon size={18}/><span><strong>{name}</strong><small>{description}</small></span><ArrowUpRight size={15}/>
-        </button>)}</div>
-    </section>
   </div>;
 }

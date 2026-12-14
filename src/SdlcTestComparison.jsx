@@ -21,7 +21,7 @@ function TraceLinks({ info, load, open, demo }) {
   if (!traces.length) return <p>Không tìm thấy tệp trace đã ghi trong báo cáo.</p>;
   if (demo) return <p>Có trace mẫu. Mở trace trên Orbit Desktop.</p>;
   return traces.map(({ index, attempt }) => <button type="button" key={index} className="button secondary"
-    onClick={() => open({ ...info, index })}><ArrowUpRight size={13} /> Mở trace · Lượt {attempt}</button>);
+    onClick={() => open({ ...info, index })}><ArrowUpRight size={13} /> {window.orbitSdlc ? 'Mở trace' : 'Tải trace ZIP'} · Lượt {attempt}</button>);
 }
 
 export function TestResult({ entry, label, report, item, loadTraces, openTrace, demo }) {

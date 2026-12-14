@@ -93,7 +93,7 @@ function Documents({ listing, run, viewFile, go, open, demo }) {
   };
   return <section className="panel cp-files">
     <header className="factory-bar"><FolderOpen size={16} /><h2>Tài liệu</h2>
-      {!demo && <button className="sdlc-link-button" onClick={() => open()}>Mở thư mục</button>}</header>
+      {!demo && window.orbitSdlc && <button className="sdlc-link-button" onClick={() => open()}>Mở thư mục</button>}</header>
     <div className="cp-content">
       {keyFiles.map(button)}
       {button(data || { name: 'Test data', missing: true })}
@@ -189,7 +189,7 @@ function WithRun(props) {
 
 function FilePreview({ api, item, path, open, ArtifactDisplay, demo }) {
   const { data, error } = useResource(api, 'read', item, path);
-  return data ? <ArtifactDisplay file={data} open={demo ? null : () => open(path)} /> : <p>{error || 'Đang đọc tệp…'}</p>;
+  return data ? <ArtifactDisplay file={data} open={demo || !window.orbitSdlc ? null : () => open(path)} /> : <p>{error || 'Đang đọc tệp…'}</p>;
 }
 
 export default function WorkItemCockpit({ items, item, picked, changeItem, refresh, startSaved, WorkTree, ArtifactDisplay, ...props }) {

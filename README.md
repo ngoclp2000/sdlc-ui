@@ -94,8 +94,8 @@ npm ci
 npm run dev
 ```
 
-Mở [localhost:3000](http://127.0.0.1:3000). Trong **Nguồn dữ liệu**, dán đường dẫn Claude Code để đổi nơi quét session và skill. Mở **Luồng SDLC → Chọn checkout** để đọc tài liệu và so sánh kết quả trên web cục bộ.
+Mở [localhost:3000](http://127.0.0.1:3000). Trong **Nguồn dữ liệu**, dán đường dẫn Claude Code để đổi nơi quét session và skill. Mở **Luồng SDLC → Chọn checkout**, dán đường dẫn tới dự án rồi bấm **Lưu checkout**. Thanh điều hướng trên cùng cho phép chuyển giữa Work items, Factory, Cockpit, Release, Memory và Automation.
 
-Dùng `npm run desktop` để thiết kế, chạy và hẹn giờ luồng. Chế độ `npm run demo` chỉ dùng dữ liệu mẫu, không đọc tệp trên máy.
+Web cục bộ và Desktop (`npm run desktop`) đều hỗ trợ thiết kế, chạy và hẹn giờ luồng. Hai bản dùng hồ sơ SQLite riêng. Giữ máy chủ web chạy để thực hiện lịch trên web. Chế độ `npm run demo` chỉ dùng dữ liệu mẫu, không đọc tệp trên máy.
 
 [Đóng góp](CONTRIBUTING.md) · [Báo lỗi](https://github.com/ngoclp2000/sdlc-ui/issues/new/choose) · [Hướng dẫn đầy đủ](docs/guide.md) · [Lịch sử từ v0.1.0](CHANGELOG.md)
