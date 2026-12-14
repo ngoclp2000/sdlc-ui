@@ -122,8 +122,9 @@ export async function inspectTask(task, workspace, { from, clock, probe, agents,
     if (key === 'skill') {
       const list = await once(key, () => catalog(config, { cwd: workspace.root, main: [], children: [] }));
       const skill = list.skills.find((row) => row.name === name && row.scope !== 'observed');
-      if (!skill) return { detail: 'Chưa tìm thấy skill hoặc lệnh cục bộ.', fix: 'Kiểm tra tên và thư mục skills hoặc commands. Lệnh từ plugin có thể không xuất hiện trong danh mục.' };
+      if (!skill) return { detail: 'Chưa tìm thấy skill hoặc lệnh cục bộ.', fix: 'Kiểm tra skills, commands hoặc bật plugin trong /plugin và dùng đúng tên plugin:skill.' };
       if ((skill.projectMode || skill.mode) === 'off') return { detail: 'Skill đang tắt.', fix: 'Kiểm tra quy tắc ở Skills & Tools và cấu hình dự án.' };
+      if (skill.scope === 'plugin') return { ok: true, detail: 'Đã tìm thấy trong plugin ' + skill.plugin + '.' };
       return { ok: true, detail: skill.scope === 'project' ? 'Đã tìm thấy trong dự án.' : 'Đã tìm thấy trong cấu hình cá nhân.' };
     }
     return once(key, () => document(workspace, key === 'testData' ? item.dataPath : item.relative + '/' + key + '.md', key === 'testData'));

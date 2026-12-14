@@ -80,3 +80,9 @@ test('Factory resolves the exact Claude UUID in the correct source and does not 
   catalog.sessions.push({ id: 'copy', sessionId: 'abcd' });
   assert.ok(stationSession(catalog, run, record).error);
 });
+
+test('Spec Kit keeps plugin namespaces and does not guess between competing plugins', () => {
+  const flow = specKitFlow(['tools:speckit.specify', 'speckit:plan', 'one:speckit.tasks', 'two:speckit.tasks',
+    'speckit.implement', 'tools:speckit.implement']);
+  assert.deepEqual(flow.steps.map((s) => s.skill), ['tools:speckit.specify', 'speckit:plan', '', 'speckit.implement', '', '']);
+});

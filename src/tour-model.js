@@ -26,7 +26,7 @@ export const tours = [
   ] },
   { id: 'skills', name: 'Skills & Tools', steps: [
     step('skills', '.library-source', 'Kiểm tra phạm vi', 'Mở Skills & Tools ở thanh bên. Trên Desktop, chọn session để xem thêm tài nguyên của dự án. Các thay đổi cấu hình cá nhân ảnh hưởng đến mọi dự án.'),
-    step('skills', '.library-toolbar', 'Tra cứu skill', 'Tìm theo tên hoặc mô tả. Xem nguồn và số lần gọi trước khi chọn skill cho trạm Factory.'),
+    step('skills', '.library-toolbar', 'Tra cứu skill', 'Tìm theo tên hoặc mô tả. Nếu có plugin, chọn Chỉ plugin để lọc. Dùng tên đầy đủ dạng plugin:skill trong Factory.'),
     step('skills', '.library-row', 'Chọn cách gọi skill', 'Với skill có thể chỉnh sửa, cột cuối cho phép đổi chế độ hiển thị hoặc chỉ gọi thủ công. Tên skill có thể dùng trong mục Skill hoặc lệnh Claude của trạm.'),
     step('tools', '.library-toolbar', 'Kiểm tra quyền dùng tool', 'Chọn Tools để xem các công cụ đã gọi. Chặn hoặc gỡ chặn trên Desktop sẽ sửa quy tắc cá nhân. Quy tắc của dự án vẫn có thể hạn chế tool.'),
     step('tools', '.library-mcp', 'Nhận biết công cụ MCP', 'Đối chiếu danh sách máy chủ MCP với tên công cụ dạng mcp__… trước khi dùng một skill phụ thuộc vào dịch vụ bên ngoài.'),

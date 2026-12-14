@@ -18,6 +18,13 @@ let app;
 try {
   await mkdir(folder, { recursive: true });
   await mkdir(join(config, 'projects'), { recursive: true });
+  const plugin = join(config, 'plugins', 'cache', 'tools', 'qa', '1.0.0');
+  await mkdir(join(plugin, 'skills', 'check'), { recursive: true });
+  await writeFile(join(plugin, 'skills', 'check', 'SKILL.md'), '---\ndescription: Review input\n---\nPrivate instructions');
+  await writeFile(join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({
+    version: 2, plugins: { 'qa@tools': [{ scope: 'user', installPath: plugin, version: '1.0.0' }] },
+  }));
+  await writeFile(join(config, 'settings.json'), JSON.stringify({ enabledPlugins: { 'qa@tools': true } }));
   await writeFile(join(folder, 'spec.md'), '# Spec');
   await writeFile(join(root, 'claude'), `#!${process.execPath}
 const fs = require('node:fs');
@@ -41,7 +48,7 @@ if (args.join(' ') === 'auth status') {
 `, { mode: 0o755 });
   app = await _electron.launch({ executablePath: resolve(process.argv[2]),
     args: ['--ozone-platform=headless', '--ozone-override-screen-size=1440,1000', '--user-data-dir=' + join(root, 'profile')],
-    env: { ...process.env, HOME: root, CLAUDE_CONFIG_DIR: config, PATH: root + ':/usr/bin:/bin',
+    env: { ...process.env, HOME: root, CLAUDE_CODE_PLUGIN_CACHE_DIR: '', CLAUDE_CODE_PLUGIN_DIRS: '', CLAUDE_CONFIG_DIR: config, PATH: root + ':/usr/bin:/bin',
       ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '' } });
   const page = await app.firstWindow();
   const errors = [];
@@ -50,6 +57,12 @@ if (args.join(' ') === 'auth status') {
   const ipc = (action, payload) => page.evaluate(({ action, payload }) => window.orbitSdlc(action, payload), { action, payload });
   const button = (name) => page.getByRole('button', { name, exact: true }).click();
   await page.waitForSelector('.tour-trigger');
+  await button('Skills & Tools');
+  await button('Chỉ plugin · 1');
+  const pluginRow = page.locator('.library-row').filter({ hasText: 'qa:check' });
+  assert.match(await pluginRow.innerText(), /Plugin qa@tools/);
+  assert.doesNotMatch(await pluginRow.innerText(), /Private instructions/);
+  assert.equal(await pluginRow.locator('select').count(), 0);
   await button('Luồng SDLC');
   await page.locator('.launch-welcome').waitFor();
   assert.equal(await page.locator('.launch-welcome button').count(), 1);
@@ -84,7 +97,7 @@ if (args.join(' ') === 'auth status') {
   console.log('Packaged first launch passed. No sample project, checkout connected, blocked Preflight did not run or save.');
 
   await ipc('save', { name: 'Local test', steps: [{
-    name: 'Review', skill: '', prompt: 'Review the spec', output: 'review.md', preflight: { spec: 'required', testcase: 'required' },
+    name: 'Review', skill: 'qa:check', prompt: 'Review the spec', output: 'review.md', preflight: { skill: 'required', spec: 'required', testcase: 'required' },
   }] });
   await button('Luồng SDLC');
   await button('Cockpit');
@@ -93,6 +106,8 @@ if (args.join(' ') === 'auth status') {
   assert.match(await page.locator('.cp-item').innerText(), /Spec/);
   assert.equal(await page.locator('.cp-files button:disabled').count(), 4);
   await button('Work items');
+  await page.locator('.sdlc-step-toggle').first().click();
+  await page.locator('#orbit-sdlc-skills option[value="qa:check"]').waitFor({ state: 'attached' });
   await button('Preflight');
   const dialog = page.locator('.pf-dialog');
   await dialog.locator('.pf-verdict').waitFor();
@@ -116,6 +131,9 @@ if (args.join(' ') === 'auth status') {
   const run = (await ipc('state')).runs[0];
   assert.equal(run.status, 'passed');
   assert.ok(!run.preflight.blocked);
+  assert.equal(run.preflight.checks.find((check) => check.key === 'skill').status, 'pass');
+  assert.match(await readFile(join(config, 'latest'), 'utf8'), /^\/qa:check /);
+  console.log('Packaged plugin passed. Library, picker, Preflight and namespaced CLI input.');
   assert.doesNotMatch(JSON.stringify(run.preflight), /private@example/);
   assert.equal((await readFile(calls, 'utf8')).split('prompt').length - 1, 1);
   // Check the saved evidence against a changed checkout without spending a second prompt.

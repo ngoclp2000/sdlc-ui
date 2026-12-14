@@ -1,57 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { excerpt } from './transcript.mjs';
+import { description, directory, isObject, readJson, skillNames, workspacePath } from './catalog-files.mjs';
+import { pluginSkills } from './plugin-skills.mjs';
 
 const toolNames = /^[A-Za-z][A-Za-z0-9_-]{0,99}$/;
-const skillNames = /^[\w-]+(?:[.:][\w-]+)*$/;
 const modes = new Set(['on', 'name-only', 'user-invocable-only', 'off']);
 const builtIns = ['Agent', 'AskUserQuestion', 'Bash', 'Edit', 'Glob', 'Grep', 'Read', 'Skill', 'WebFetch', 'WebSearch', 'Write'];
-const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-
-export function workspacePath(cwd, configDir, paths = path) {
-  if (typeof cwd !== 'string' || cwd.includes('\0')) return null;
-  if (paths.sep === '\\' && /^\/(?!\/)/.test(cwd)) {
-    const wsl = /^(\\\\(?:wsl\.localhost|wsl\$)\\[^\\]+)(?:\\|$)/i.exec(configDir);
-    return wsl ? paths.join(wsl[1], ...path.posix.normalize(cwd).split('/').filter(Boolean)) : null;
-  }
-  return paths.isAbsolute(cwd) ? paths.normalize(cwd) : null;
-}
-
-async function readJson(file) {
-  let text;
-  try {
-    text = await readFile(file, 'utf8');
-  } catch (error) {
-    if (['ENOENT', 'ENOTDIR'].includes(error.code)) return { text: null, value: {} };
-    throw error;
-  }
-  const value = JSON.parse(text.replace(/^\uFEFF/, ''));
-  if (!isObject(value)) throw new Error('Invalid settings object');
-  return { text, value };
-}
-
-async function directory(file) {
-  try {
-    return await readdir(file, { withFileTypes: true });
-  } catch (error) {
-    if (['ENOENT', 'ENOTDIR'].includes(error.code)) return [];
-    throw error;
-  }
-}
-
-function description(markdown) {
-  const front = /^\uFEFF?---\s*\r?\n([\s\S]*?)\r?\n---(?:\s|$)/.exec(markdown)?.[1];
-  if (!front) return '';
-  const field = /^description:[ \t]*(.*)$/m.exec(front);
-  if (!field) return '';
-  if (/^[|>][+-]?\s*$/.test(field[1])) {
-    const lines = front.slice(field.index + field[0].length).split(/\r?\n/).slice(1);
-    const end = lines.findIndex((line) => line && !/^\s/.test(line));
-    return excerpt(lines.slice(0, end < 0 ? lines.length : end).join(' '), 170);
-  }
-  return excerpt(field[1].trim().replace(/^(['"])(.*)\1$/, '$2'), 170);
-}
+export { workspacePath };
 
 async function inventory(root, scope) {
   const skillsDir = path.join(root, 'skills');
@@ -66,17 +22,26 @@ async function inventory(root, scope) {
     })),
   ];
   const rows = [];
+  const plugins = [];
   for (const item of files) {
+    if (item.kind === 'skill') {
+      const folder = path.dirname(item.file);
+      const manifest = path.join(folder, '.claude-plugin', 'plugin.json');
+      if (await lstat(manifest).catch(() => null)) {
+        plugins.push({ root: folder, scope, origin: 'skills-dir' });
+        continue;
+      }
+    }
     if (!skillNames.test(item.name)) continue;
     const body = await readFile(item.file, 'utf8').catch((error) => {
       if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(error.code)) throw error;
     });
     if (body !== undefined) rows.push({ name: item.name, scope, kind: item.kind, description: description(body) });
   }
-  return rows;
+  return { rows, plugins };
 }
 
-export function observedTools(main, children) {
+export function observedTools(main = [], children = []) {
   const tools = new Map();
   const skills = new Map();
   const seen = new Set();
@@ -117,13 +82,14 @@ export async function catalog(configDir, context) {
   const cwd = workspacePath(context?.cwd, configDir);
   const projectDir = cwd && path.join(cwd, '.claude');
   const settingsPath = path.join(configDir, 'settings.json');
+  const empty = { rows: [], plugins: [] };
   const [personal, shared, local, mcp, ownSkills, projectSkills] = await Promise.all([
     optional('cấu hình cá nhân', async () => (await readJson(settingsPath)).value, null),
     optional('cấu hình project', async () => projectDir ? (await readJson(path.join(projectDir, 'settings.json'))).value : {}, {}),
     optional('cấu hình project cá nhân', async () => projectDir ? (await readJson(path.join(projectDir, 'settings.local.json'))).value : {}, {}),
     optional('danh sách MCP của project', async () => cwd ? (await readJson(path.join(cwd, '.mcp.json'))).value : {}, {}),
-    optional('thư mục skill cá nhân', () => inventory(configDir, 'personal'), []),
-    optional('thư mục skill của project', () => projectDir ? inventory(projectDir, 'project') : [], []),
+    optional('thư mục skill cá nhân', () => inventory(configDir, 'personal'), empty),
+    optional('thư mục skill của project', () => projectDir ? inventory(projectDir, 'project') : empty, empty),
   ]);
   const counters = context ? observedTools(context.main, context.children) : { tools: new Map(), skills: new Map() };
   const own = personal || {};
@@ -135,8 +101,10 @@ export async function catalog(configDir, context) {
     personalDeny: exactRules(own, 'deny').includes(name),
     projectDeny: [shared, local].some((settings) => exactRules(settings, 'deny').includes(name)),
   }));
+  const installed = await pluginSkills({ configDir, cwd, settings: [own, shared, local],
+    folders: [...ownSkills.plugins, ...projectSkills.plugins], warnings });
   const rows = new Map();
-  for (const skill of [...ownSkills, ...projectSkills]) {
+  for (const skill of [...ownSkills.rows, ...projectSkills.rows, ...installed]) {
     const previous = rows.get(skill.name);
     if (!previous || (skill.kind === 'skill' && previous.kind === 'command')) rows.set(skill.name, skill);
   }
@@ -144,9 +112,14 @@ export async function catalog(configDir, context) {
     .filter(isObject).flatMap((value) => Object.keys(value).filter((name) => skillNames.test(name)));
   const names = [...new Set([...rows.keys(), ...counters.skills.keys(), ...overrideNames])];
   const skills = names.sort().map((name) => {
+    const definition = rows.get(name);
+    if (definition?.scope === 'plugin') {
+      // Claude manages plugins via enabledPlugins, not per-skill overrides.
+      return { ...definition, uses: counters.skills.get(name) || 0, mode: 'default', projectMode: null };
+    }
     const projectMode = local.skillOverrides?.[name] ?? shared.skillOverrides?.[name];
     return {
-      ...(rows.get(name) || { name, scope: 'observed', kind: 'skill', description: '' }),
+      ...(definition || { name, scope: 'observed', kind: 'skill', description: '' }),
       uses: counters.skills.get(name) || 0,
       mode: modes.has(ownModes[name]) ? ownModes[name] : 'default',
       projectMode: modes.has(projectMode) ? projectMode : null,
@@ -155,7 +128,7 @@ export async function catalog(configDir, context) {
   return {
     settingsPath, cwd, writableSettings: personal !== null, skills, tools,
     mcpServers: isObject(mcp.mcpServers) ? Object.keys(mcp.mcpServers).sort() : [],
-    warnings,
+    warnings: [...new Set(warnings)],
   };
 }
 

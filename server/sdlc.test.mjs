@@ -1774,3 +1774,41 @@ test('Automation honors manual gates and withdraws pending handoffs if the same 
   assert.equal(f.board().events[0].status, 'expired');
   assert.equal(f.prompts.length, 2);
 });
+
+test('plugin picker, retry and mandatory Preflight use only skills enabled in the chosen checkout', async (t) => {
+  const { root, temporary, openService } = await fixture(t);
+  const config = path.join(temporary, 'claude');
+  const installPath = path.join(config, 'plugins', 'cache', 'team', 'qa', '2.1');
+  const projectConfig = path.join(root, '.claude');
+  await mkdir(path.join(installPath, 'skills', 'review'), { recursive: true });
+  await mkdir(projectConfig);
+  await writeFile(path.join(installPath, 'skills', 'review', 'SKILL.md'), 'Private instruction');
+  await writeFile(path.join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({
+    version: 2, plugins: { 'qa@team': [{ scope: 'project', projectPath: root, installPath }] },
+  }));
+  const enable = (status) => writeFile(path.join(projectConfig, 'settings.local.json'), JSON.stringify({
+    enabledPlugins: { 'qa@team': status }, skillOverrides: { 'qa:review': 'on', 'missing:stale': 'on' },
+  }));
+  await enable(true);
+  const calls = [];
+  const service = await openService({ config: () => config, runner: async (request) => {
+    calls.push(request.skill);
+    throw new Error('Temporary failure');
+  } });
+  await service.configure(root);
+  assert.deepEqual(await service.skills(), ['qa:review']);
+  const flow = await service.save({ name: 'Plugin', steps: [{ ...defaultStep, skill: '/qa:review', preflight: { skill: 'required' } }] });
+  const inspect = () => service.preflight({ item: key, flow });
+  const report = await inspect();
+  assert.equal(report.blocked, false);
+  assert.match(report.checks.find((row) => row.key === 'skill').detail, /qa@team/);
+  assert.doesNotMatch(JSON.stringify(report), /Private instruction/);
+  await service.run({ item: key, flowId: flow.id });
+  const failed = await finished(service);
+  assert.deepEqual(calls, ['qa:review']);
+  assert.deepEqual((await service.retryOptions(failed.id)).skills, ['qa:review']);
+  await enable(false);
+  assert.deepEqual(await service.skills(), []);
+  assert.deepEqual((await service.retryOptions(failed.id)).skills, []);
+  assert.equal((await inspect()).blocked, true);
+});

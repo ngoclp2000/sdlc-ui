@@ -220,7 +220,7 @@ function Workspace({ catalog, openSession, limits }) {
     void call('agents').then((rows) => { if (current) setAgents(rows); }).catch(() => { if (current) setAgents([]); });
     void call('skills').then((rows) => { if (current) setSkills(rows); }).catch(() => { if (current) setSkills([]); });
     return () => { current = false; };
-  }, [state.active, screen, refresh]);
+  }, [state.active, screen, refresh, catalog.source?.configDir]);
   useEffect(() => {
     const activeTab = view.current.tab;
     if (!availableItem || activeTab === 'runs' || screen !== 'checkout') return;

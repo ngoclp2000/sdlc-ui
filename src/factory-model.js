@@ -16,10 +16,19 @@ export const stations = {
 
 const standard = ['specify', 'plan', 'tasks', 'implement', 'test', 'report'];
 
+function specKitSkill(type, skills) {
+  const names = ['speckit.' + type, 'speckit-' + type];
+  const direct = names.find((name) => skills.includes(name));
+  if (direct) return direct;
+  // Never choose arbitrarily between plugins exporting the same station.
+  const candidates = skills.filter((name) => name === 'speckit:' + type || name === 'spec-kit:' + type ||
+    names.some((suffix) => name.endsWith(':' + suffix)));
+  return candidates.length === 1 ? candidates[0] : '';
+}
+
 export function makeStation(type, skills, steps = []) {
   const [name, prompt] = stations[type];
-  const skill = ['test', 'report', 'custom'].includes(type) ? '' :
-    ['speckit.' + type, 'speckit-' + type].find((key) => skills.includes(key)) || '';
+  const skill = ['test', 'report', 'custom'].includes(type) ? '' : specKitSkill(type, skills);
   const used = new Set(steps.map(({ output }) => output?.toLowerCase()));
   let output = type === 'custom' ? '' : type + '.report.md';
   for (let n = 2; output && used.has(output); n++) output = type + '-' + n + '.report.md';

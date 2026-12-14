@@ -130,6 +130,17 @@ Nếu chạy bản web trong WSL, khởi động Orbit trong cùng distro với 
 - Orbit Desktop gửi thông báo hệ điều hành khi agent vượt ngưỡng, kể cả khi cửa sổ đã ẩn xuống khay. Bấm thông báo để mở session và agent liên quan. Một lần vượt ngưỡng gửi một thông báo. Cảnh báo context có thể gửi lại sau khi context giảm xuống dưới ngưỡng hoặc sau khi compact rồi tăng trở lại.
 - **Skills & Tools** liệt kê skill và lệnh cá nhân, tài nguyên của dự án được chọn, số lần gọi ghi trong session và tên các server MCP trong `.mcp.json`. Trong Orbit Desktop, có thể đổi chế độ hiển thị skill hoặc thêm và gỡ quy tắc chặn theo tên tool trong `settings.json` cá nhân của nguồn đang chọn. Các quy tắc của dự án hiển thị theo chế độ chỉ đọc.
 
+### Skill từ plugin Claude Code
+
+1. Mở **Skills & Tools** và chọn đúng session nếu plugin chỉ bật trong một dự án. Bấm **Quét lại Skills & Tools** sau khi cài hoặc cập nhật plugin.
+2. Bấm **Chỉ plugin** để lọc các skill và lệnh từ plugin. Tìm theo tên lệnh, mô tả hoặc mã plugin như `qa@tools`. Mỗi dòng ghi tên gọi đầy đủ, nguồn, phiên bản nếu có và phạm vi cài đặt.
+3. Trong **Factory → Thiết kế** hoặc **Work items → Luồng chạy**, nhập tên đầy đủ vào ô **Skill hoặc lệnh Claude**, ví dụ `qa:check`. Khi chạy, Orbit gửi `/qa:check` cùng prompt. Bấm **Preflight** để kiểm tra trong checkout đang dùng. Nếu vừa đổi plugin, bấm nút làm mới work item để đọc lại danh sách.
+4. Để bật hoặc tắt plugin, dùng `/plugin` trong Claude Code. Các mục chỉ có trong log hoặc cấu hình cũ vẫn hiện trong Skills & Tools để đối chiếu lịch sử và được loại khỏi gợi ý chạy.
+
+Orbit đọc `plugins/installed_plugins.json` trong nguồn Claude Code đã chọn và đối chiếu `enabledPlugins` theo từng plugin, ưu tiên cấu hình cục bộ của dự án, tiếp đến cấu hình dự án rồi cấu hình cá nhân. Orbit đọc `.claude-plugin/plugin.json`, các thư mục skill và lệnh của bản cài phù hợp, kể cả plugin đặt trong thư mục `skills`. Nếu dùng `CLAUDE_CODE_PLUGIN_CACHE_DIR` hoặc `CLAUDE_CODE_PLUGIN_DIRS`, hãy mở Orbit trong môi trường có các biến này.
+
+Phần kiểm tra dựa trên tệp cục bộ. Plugin chỉ nạp qua `--plugin-dir` trong một phiên terminal riêng, plugin đồng bộ trực tuyến hoặc chính sách do tổ chức quản lý có thể khác với danh sách mà Orbit đọc được. Xem [cách Claude Code nạp plugin](https://code.claude.com/docs/en/plugins/loading) khi cần đối chiếu.
+
 ## Bản xem trước với dữ liệu mẫu
 
 Chạy `npm run demo` để mở dữ liệu mẫu cục bộ. Để chạy bản build với dữ liệu mẫu, dùng `npm run build` rồi `npm run preview:demo`.
@@ -243,7 +254,7 @@ Mở **Preflight Check** trong từng bước để cấu hình spec, testcase, 
 | Cảnh báo | Luôn kiểm tra điều kiện này, cho phép chạy tiếp. |
 | Bỏ qua | Bỏ kiểm tra tùy chọn này tại bước đã chọn. |
 
-Orbit tìm `playwright.config.*` trong thư mục gốc, `tests`, `.specify/tests` và thư mục cha của test data. Chỉ kiểm tra tệp cấu hình, không kiểm tra trình duyệt đã cài hay kết quả kiểm thử. Orbit đọc JSON tối đa 4 MiB để kiểm tra cú pháp. Với plugin, agent tích hợp hoặc đường dẫn riêng không có trong danh mục, chọn mức cảnh báo nếu cần.
+Orbit tìm `playwright.config.*` trong thư mục gốc, `tests`, `.specify/tests` và thư mục cha của test data. Chỉ kiểm tra tệp cấu hình, không kiểm tra trình duyệt đã cài hay kết quả kiểm thử. Orbit đọc JSON tối đa 4 MiB để kiểm tra cú pháp. Nếu thiếu skill từ plugin, kiểm tra nguồn Claude Code, checkout và tên đầy đủ theo [hướng dẫn plugin](#skill-từ-plugin-claude-code).
 
 - Lần chạy lại dùng đúng checkout, cấu hình và chỉnh sửa tạm của lần thử. Khi chạy từ bước lỗi, Orbit bỏ qua đầu vào của các bước đã hoàn tất và kiểm tra những báo cáo cần dùng lại.
 - Khi tới lượt, sau khi duyệt Quality Gate và trước mỗi trạm, Orbit kiểm tra lại các điều kiện liên quan. Nếu bị chặn, Orbit dừng trước khi gửi prompt của bước đó. Các bước đã chạy vẫn giữ kết quả.
@@ -252,7 +263,7 @@ Orbit tìm `playwright.config.*` trong thư mục gốc, `tests`, `.specify/test
 
 ### SDLC Factory 2.0
 
-Trong **Luồng SDLC → Factory**, chọn checkout và work item. **Thiết kế** cho phép sửa luồng của checkout, nhân bản hoặc **Tạo từ Spec Kit** để bắt đầu bản nháp gồm Đặc tả, Lập kế hoạch, Chia việc, Triển khai, Kiểm thử và Bàn giao. Orbit ưu tiên lệnh `speckit.<tên>` hoặc `speckit-<tên>` có trong danh sách skill. Trạm không có lệnh phù hợp hiển thị **Chỉ prompt**. Kiểm thử và Bàn giao dùng prompt mặc định.
+Trong **Luồng SDLC → Factory**, chọn checkout và work item. **Thiết kế** cho phép sửa luồng của checkout, nhân bản hoặc **Tạo từ Spec Kit** để bắt đầu bản nháp gồm Đặc tả, Lập kế hoạch, Chia việc, Triển khai, Kiểm thử và Bàn giao. Orbit ưu tiên lệnh `speckit.<tên>` hoặc `speckit-<tên>` có trong danh sách skill. Nếu chỉ có một lệnh Spec Kit từ plugin phù hợp, Orbit giữ nguyên tên đầy đủ khi tạo trạm. Nếu nhiều plugin cùng cung cấp lệnh đó, hãy chọn thủ công. Trạm chưa có lệnh hiển thị **Chỉ prompt**. Kiểm thử và Bàn giao dùng prompt mặc định.
 
 - **Sơ đồ** cho phép kéo trạm để thay đổi vị trí, phóng to, thu nhỏ và xếp lại bố cục. Đổi thứ tự bằng mũi tên trong phần cấu hình trạm hoặc kéo thả trên **Xưởng pixel**. Một luồng có 1–25 trạm, chạy từng trạm một.
 - Kéo từ chấm xanh (thành công) hoặc đỏ (lỗi) vào chấm trắng của trạm có số lớn hơn. Hoặc chọn **Khi thành công** và **Khi lỗi**. Chọn dây rồi bấm **Ngắt liên kết** để dừng ở nhánh đó. **Chạy bước sau** theo thứ tự danh sách, còn **Tới** giữ đích đã chọn khi đổi thứ tự nếu vẫn hợp lệ.

@@ -6,7 +6,15 @@ const modes = {
   default: 'Theo mặc định', on: 'Hiển thị', 'name-only': 'Chỉ hiện tên',
   'user-invocable-only': 'Chỉ gọi thủ công', off: 'Tắt',
 };
-const origins = { personal: 'Cá nhân', project: 'Dự án', observed: 'Từ log hoặc cấu hình' };
+const origins = { personal: 'Cá nhân', project: 'Dự án', plugin: 'Plugin', observed: 'Từ log hoặc cấu hình' };
+const pluginScopes = { user: 'Cá nhân', personal: 'Cá nhân', project: 'Dự án', local: 'Cục bộ', managed: 'Tổ chức', inline: 'Môi trường' };
+
+function skillSource(item) {
+  if (!item.plugin) return [origins[item.scope], item.description].filter(Boolean).join(' · ');
+  return ['Plugin ' + item.plugin, item.version, pluginScopes[item.pluginScope],
+    item.kind === 'command' && 'Lệnh', item.description].filter(Boolean).join(' · ');
+}
+
 const demoCatalog = {
   skills: [
     { name: 'code-review', scope: 'personal', kind: 'skill', description: 'Rà soát thay đổi trước khi hợp nhất.', uses: 2, mode: 'default' },
@@ -23,6 +31,7 @@ const demoCatalog = {
 export default function Library({ source, sessions, activeSession, demo, catalogReady, initialTab = 'skills' }) {
   const [sessionId, setSessionId] = useState(activeSession && activeSession !== 'demo' ? activeSession : '');
   const [tab, setTab] = useState(initialTab);
+  const [pluginsOnly, setPluginsOnly] = useState(false);
   const [query, setQuery] = useState('');
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -75,7 +84,9 @@ export default function Library({ source, sessions, activeSession, demo, catalog
 
   const q = query.toLowerCase().trim();
   const records = display?.[tab] || [];
-  const filtered = records.filter((item) => (item.name + ' ' + (item.description || '')).toLowerCase().includes(q));
+  const pluginCount = tab === 'skills' ? records.filter((item) => item.plugin).length : 0;
+  const filtered = records.filter((item) => (!pluginsOnly || !pluginCount || item.plugin) &&
+    [item.name, item.plugin, item.description].join(' ').toLowerCase().includes(q.replace(/^\//, '')));
   const usageLabel = demo || sessionId ? 'Trong session' : 'Nguồn cấu hình';
   return <>
     <div className="page-heading library-heading">
@@ -105,8 +116,10 @@ export default function Library({ source, sessions, activeSession, demo, catalog
           <button type="button" aria-pressed={tab === 'skills'} onClick={() => { setTab('skills'); setQuery(''); }}><BookOpen size={15} />Skills</button>
           <button type="button" aria-pressed={tab === 'tools'} onClick={() => { setTab('tools'); setQuery(''); }}><Wrench size={15} />Tools</button>
         </div>
+        {pluginCount > 0 && <button type="button" className="button secondary plugin-filter"
+          aria-pressed={pluginsOnly} onClick={() => setPluginsOnly(!pluginsOnly)}>Chỉ plugin · {pluginCount}</button>}
         <label className="directory-search"><Search size={14} /><input type="search" aria-label="Tìm skill hoặc tool"
-          placeholder={tab === 'skills' ? 'Tìm skill…' : 'Tìm tool…'} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+          placeholder={tab === 'skills' ? 'Tìm skill hoặc plugin…' : 'Tìm tool…'} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         {!demo && <button type="button" className="icon-button" aria-label="Quét lại Skills & Tools" disabled={Boolean(saving)}
           onClick={() => setRefresh((previous) => previous + 1)}><RefreshCw size={15} /></button>}
       </div>
@@ -118,13 +131,14 @@ export default function Library({ source, sessions, activeSession, demo, catalog
         {filtered.map((item) => <div className="library-row" key={item.name}>
           <div className="library-name">
             <strong>{item.name}</strong>
-            <small>{tab === 'skills' ? [origins[item.scope], item.description].filter(Boolean).join(' · ') :
+            <small>{tab === 'skills' ? skillSource(item) :
               item.projectDeny ? 'Có quy tắc chặn ở project' : item.name.startsWith('mcp__') ? 'MCP tool' : ''}</small>
             {item.projectMode && <small>Project · {modes[item.projectMode] || item.projectMode}</small>}
           </div>
           <span className="library-uses">{demo || sessionId ? item.uses + ' lần gọi' : '—'}</span>
           <div className="library-action">
-            {tab === 'skills' ? canEdit && item.kind === 'skill' && item.scope !== 'observed' ? <label className="select-wrap">
+            {item.plugin ? <span title="Bật hoặc tắt plugin bằng /plugin trong Claude Code">Quản lý qua /plugin</span> :
+              tab === 'skills' ? canEdit && item.kind === 'skill' && item.scope !== 'observed' ? <label className="select-wrap">
               <select value={item.mode} aria-label={'Hiển thị skill ' + item.name} disabled={Boolean(saving)}
                 onChange={(event) => save('skill', item.name, event.target.value)}>
                 {Object.entries(modes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

@@ -88,7 +88,8 @@ export async function createSdlcService(profile, { config = () => '', runner = r
   };
   async function skillNames(entry, configDir) {
     const list = await catalog(configDir, { cwd: entry.root, main: [], children: [] });
-    return list.skills.map(({ name }) => name);
+    return list.skills.filter((skill) => skill.scope !== 'observed' && (skill.projectMode || skill.mode) !== 'off')
+      .map(({ name }) => name);
   }
   const state = (item) => ({
     memoryVersion, automationVersion, automationSummary: automationSummary(data),

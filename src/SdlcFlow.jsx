@@ -39,7 +39,7 @@ export function FlowStep({ step, index, steps, skills, patch, move, remove, open
     {open && <div className="sdlc-step-body">
       <div className="sdlc-form-row">
         <label>Tên bước<input value={step.name} maxLength={100} onChange={(event) => patch('name', event.target.value)} /></label>
-        <label>Skill hoặc lệnh Claude<input list="orbit-sdlc-skills" value={step.skill} maxLength={120} placeholder="Ví dụ review-spec" onChange={(event) => patch('skill', event.target.value)} /></label>
+        <label>Skill hoặc lệnh Claude<input list="orbit-sdlc-skills" value={step.skill} maxLength={120} placeholder="review-spec hoặc plugin:skill" onChange={(event) => patch('skill', event.target.value)} /></label>
       </div>
       <datalist id="orbit-sdlc-skills">{skills.map((skill) => <option key={skill} value={skill} />)}</datalist>
       {embedded && routes}
