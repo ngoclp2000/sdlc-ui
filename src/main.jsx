@@ -67,7 +67,7 @@ function useSessions(id, refresh, eventAgent, paused, library, attentionQuery) {
       } catch (failure) {
         if (!controller.signal.aborted) {
           setError(failure.message);
-          if (failure.source) setCatalog((previous) => ({ ...previous, source: failure.source }));
+          if (failure.source) setCatalog((previous) => ({ ...previous, source: failure.source, localWeb: failure.localWeb }));
         }
       } finally {
         if (!controller.signal.aborted) timer = setTimeout(poll, 2_000);
@@ -82,7 +82,7 @@ function useSessions(id, refresh, eventAgent, paused, library, attentionQuery) {
 
   function resetForSource(source) {
     controllerRef.current?.abort();
-    setCatalog({ sessions: [], demoOnly: false, ready: false, source });
+    setCatalog({ sessions: [], demoOnly: false, ready: false, source, localWeb: catalog.localWeb });
     setDetail(null);
     setError('');
   }
@@ -299,6 +299,7 @@ function App() {
   const [replaying, setReplaying] = useState(() => target.at !== null && Boolean(chosen));
   const library = target.library;
   const workspace = target.workspace;
+  const webSelection = useRef({});
   const webSdlc = workspace === 'sdlc' && typeof window.orbitSdlc !== 'function';
   const updates = useUpdateState();
   const attentionQuery = chosen || library || (workspace && workspace !== 'alerts') ? '' : '?' + new URLSearchParams({ attention: '1', usageAlerts: JSON.stringify(warningSettings) });
@@ -427,7 +428,8 @@ function App() {
   };
   const changeSource = (next) => {
     live.resetForSource(next);
-    choose('');
+    if (library) choose('', { library: true });
+    else if (workspace !== 'sdlc') choose('');
     setRefresh((previous) => previous + 1);
   };
   const go = (destination) => {
@@ -530,12 +532,12 @@ function App() {
       <main className="content" id="session" tabIndex={-1}>
         {library ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
-          <Library source={live.source} sessions={live.sessions} activeSession={chosen}
+          <Library key={live.source?.configDir} source={live.source} sessions={live.sessions} activeSession={chosen}
             demo={demo || live.demoOnly} catalogReady={live.ready || Boolean(live.source)} />
         </> : overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
           {workspace === 'release-notes' ? <Suspense fallback={<p>Đang mở Release Notes…</p>}><ReleaseNotes onChoose={showWorkspace}/></Suspense>
-            : workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live}
+            : workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live} webSelection={webSelection} openSource={() => setSource(true)}
               limits={warningSettings.limits} openSession={choose} /></Suspense> : workspace ? <WorkspaceTools active={workspace} onChoose={showWorkspace} open={choose} catalog={live} demo={sample}
             recording={demoRecording} settings={warningSettings} updates={updates} previewInbox={previewInbox} setPreviewInbox={setPreviewInbox} /> :
             <Overview catalog={live} demo={sample} demoUsage={demoUsage} warningSettings={warningSettings} open={choose} reload={() => setRefresh(refresh + 1)}
@@ -668,7 +670,7 @@ function App() {
       </main>
     </div>
     {source && <SourceDialog close={() => setSource(false)} demoOnly={live.demoOnly} demo={demo} choose={choose}
-      currentSource={live.source} onChanged={changeSource} />}
+      localWeb={live.localWeb} currentSource={live.source} onChanged={changeSource} />}
     {chosen && target.request && <WaitingRequest key={target.request} id={target.request} demo={demo}
       close={closeRequest} changed={() => setRefresh((value) => value + 1)} />}
   </div>;

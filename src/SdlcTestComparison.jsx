@@ -29,7 +29,8 @@ export function TestResult({ entry, label, report, item, loadTraces, openTrace, 
     <strong>{label}</strong>
     <span className="sdlc-run-status" data-status={entry?.status}>{caseStatuses[entry?.status || 'absent']}</span>
     {entry?.errors.map((error, index) => <pre key={index}>{error}</pre>)}
-    {entry?.hasTrace && <TraceLinks info={{ item, report, caseId: entry.id }} load={loadTraces} open={openTrace} demo={demo} />}
+    {entry?.hasTrace && !loadTraces && <p>Mở trace trong Orbit Desktop.</p>}
+    {entry?.hasTrace && loadTraces && <TraceLinks info={{ item, report, caseId: entry.id }} load={loadTraces} open={openTrace} demo={demo} />}
   </div>;
 }
 

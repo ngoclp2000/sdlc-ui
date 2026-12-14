@@ -1,4 +1,4 @@
-import { defaultStep } from '../server/sdlc-model.mjs';
+import { defaultStep, expand, normalizeFlow } from '../server/sdlc-model.mjs';
 
 export function firstReview() {
   return { name: 'Rà soát đặc tả', steps: [{ ...defaultStep, name: 'Rà soát spec',
@@ -32,4 +32,19 @@ export function activityFor({ active, overview, automationSummary = [] }) {
   const running = queue.filter((row) => row.status !== 'waiting');
   return { actions, running, upcoming: overview.upcoming.filter(local),
     occupied: new Map(queue.map((row) => [row.item, row])) };
+}
+
+// Only substitute inputs known before a run. Claude fills earlier output at execution time.
+export function promptPreview(entry, item, step) {
+  const base = entry.specs + '/' + item.key;
+  return expand(step.prompt, { module: item.module, release: item.release, workItem: item.id,
+    step: step.name, specPath: base + '/spec.md', testcasePath: base + '/testcase.md',
+    testDataPath: entry.testData + '/' + item.key + '.json' });
+}
+
+export function quickFlow({ name, skill, prompt, output }) {
+  if (!name.trim()) throw new Error('Nhập tên luồng để tìm lại trong các lần chạy sau.');
+  if (!prompt.trim()) throw new Error('Nhập yêu cầu cho Claude Code.');
+  return normalizeFlow({ name, steps: [{ ...defaultStep, name, skill, prompt, output,
+    ...(skill && { preflight: { skill: 'required' } }) }] });
 }

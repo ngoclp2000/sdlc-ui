@@ -103,7 +103,11 @@ Nếu Claude Code chạy trong WSL và Orbit Desktop chạy trên Windows, dùng
 \\wsl.localhost\Ubuntu\home\mai\.claude
 ```
 
-**Về mặc định** dùng lại `CLAUDE_CONFIG_DIR` nếu biến này đã được đặt, hoặc `.claude` trong thư mục người dùng. Bản web cục bộ lấy nguồn từ môi trường khi khởi động.
+**Về mặc định** dùng lại `CLAUDE_CONFIG_DIR` nếu biến này đã được đặt, hoặc `.claude` trong thư mục người dùng.
+
+Trên **web cục bộ** (`npm run dev` hoặc `npm run build` rồi `npm start`), mở [localhost](http://127.0.0.1:3000), chọn **Nguồn dữ liệu** hoặc bấm đường dẫn **Claude Code** trong Luồng SDLC. Dán đường dẫn tuyệt đối hoặc `~/.claude`, rồi bấm **Áp dụng**. Orbit kiểm tra thư mục `projects` trước khi đổi. Nếu kiểm tra thất bại, nguồn trước đó vẫn được giữ nguyên.
+
+Máy chủ web lưu lựa chọn tại `~/.orbit-sdlc/web/claude-source.json`, tách biệt với Desktop và dùng chung cho các tab kết nối tới máy chủ đó. **Về mặc định** khôi phục nguồn lúc máy chủ khởi động. Các đường dẫn được hiểu trên máy chạy Orbit. Bản demo và bản xem trước từ xa không thể đổi nguồn.
 
 ```powershell
 $env:CLAUDE_CONFIG_DIR = 'C:\Work\Claude Config'
@@ -147,13 +151,17 @@ Chạy `npm run demo` để mở dữ liệu mẫu cục bộ. Để chạy bả
 
 ## Bắt đầu luồng SDLC
 
-Trong **Orbit Desktop**, mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự án trên máy. Nếu bạn đã kết nối dự án, Orbit mở danh sách work item của checkout đang chọn. [Bản web](images/sdlc-start.png) chỉ hướng dẫn cách mở dự án trong ứng dụng desktop.
+Mở **Luồng SDLC → Chọn checkout**. Chọn thư mục gốc của dự án chứa `.specify`. Kiểm tra đường dẫn Orbit sẽ quét. Nếu dự án lưu tài liệu ở nơi khác, mở **Tùy chỉnh thư mục và liên kết TFS**. Đường dẫn **Claude Code** ở đầu trang dành cho session và skill.
+
+[**Web cục bộ**](images/sdlc-start.png) cho phép dán đường dẫn checkout, bấm **Quét work item** và lọc theo module, phiên bản, mã số. Chọn một mục để đọc tài liệu và báo cáo. Trong **So sánh testcase**, chọn hai lần chạy có báo cáo JSON Playwright rồi bấm **So sánh**. Web giữ lựa chọn checkout khi chuyển giữa các màn trong cùng tab đến khi tải lại trang. Bấm làm mới để quét thay đổi. Dùng Desktop để mở trace và chạy Claude.
+
+**Orbit Desktop** lưu checkout và hướng dẫn lần chạy đầu tiên theo ba bước.
 
 ![Kết nối thư mục dự án trong Orbit Desktop](images/sdlc-welcome.png)
 
 1. **Work item** — Kiểm tra đường dẫn dưới tiêu đề. Đổi checkout nếu có nhiều dự án. Tìm mã, module hoặc bản phát hành rồi bấm **Chọn**. Các mục đang bận mở thẳng vào Cockpit.
-2. **Luồng chạy** — Chọn luồng đã lưu hoặc mở Factory để thiết kế. Nếu có `spec.md`, bạn có thể dùng **Rà soát đặc tả**. Luồng một bước này đọc spec của work item bạn chọn và xuất `spec-review.md`.
-3. **Kiểm tra** — Mở từng bước để đọc prompt và tên tệp đầu ra. Bấm **Tùy chỉnh** để sửa hoặc **Kiểm tra trước khi chạy** để mở Preflight. Bạn có thể đóng bảng mà chưa lưu hoặc chạy. Sau khi bạn xác nhận, Orbit lưu bản nháp nếu có, xếp hàng và mở đúng lượt trong Cockpit. Lượt chạy thật sử dụng Claude Code và có thể tiêu tốn token.
+2. **Luồng chạy** — Kiểm tra tên và tài liệu của mục đang chọn. Bấm **Xem tài liệu và kết quả** để đối chiếu nội dung. Chọn luồng đã lưu, dùng **Rà soát đặc tả** hoặc mở Factory cho nhiều bước. Với **Tạo luồng một bước**, đặt tên, chọn skill nếu cần và nhập prompt. Bấm **Spec**, **Testcase** hoặc **Test data** để chèn đường dẫn tại con trỏ. Nhập tên tệp báo cáo nếu cần, rồi bấm **Xem trước**.
+3. **Kiểm tra** — Mở từng bước để xem prompt theo work item, skill, chế độ session và tệp đầu ra. Biến phụ thuộc vào kết quả chạy sẽ được thay khi đến bước. Bấm **Tùy chỉnh** để sửa hoặc **Kiểm tra trước khi chạy** để mở Preflight. Bạn có thể đóng bảng mà chưa lưu hoặc chạy. Sau khi bạn xác nhận, Orbit lưu bản nháp nếu có, xếp hàng và mở đúng lượt trong Cockpit. Lượt chạy thật sử dụng Claude Code và có thể tiêu tốn token.
 
 Bấm bước có dấu tích để đổi lựa chọn. Mục **Hoạt động dự án** đưa yêu cầu duyệt và lỗi lên trước, sau đó là các lượt đang chạy và lịch sắp tới. Dùng **Tổng quan checkout** nếu cần xem nhiều dự án cùng lúc. Các khu vực chuyên sâu có nút **Bắt đầu** để trở về trang này.
 

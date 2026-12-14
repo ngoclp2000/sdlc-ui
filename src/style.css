@@ -793,3 +793,6 @@ button.workspace-tool-row { border-top: 1px solid var(--line-soft); }
   .sidebar .nav-item { width:30px; }
 }
 @media (max-width:373px) { .sidebar .brand strong { display:none; } }
+.source-dialog .source-form :is(p,label,input) { font-size:13px; }
+.source-input-row input { min-height:39px; }
+.source-dialog .source-form .source-actions { margin-top:15px; }

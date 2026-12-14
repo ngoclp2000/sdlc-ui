@@ -1,6 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Check, FolderOpen, Terminal, X } from 'lucide-react';
 
+import { localRequest } from './api';
+
+const webSource = {
+  apply: (folder) => localRequest('source', { action: 'apply', folder }),
+  reset: () => localRequest('source', { action: 'reset' }),
+};
+
 const sourceLabels = {
   home: 'Mặc định',
   environment: 'CLAUDE_CONFIG_DIR',
@@ -16,14 +23,14 @@ export function SourcePath({ source, onOpen }) {
     </div>
     <span className="source-origin">{sourceLabels[source.origin]}</span>
     {onOpen && <button type="button" className="button secondary" onClick={onOpen}>
-      {window.orbitSource ? 'Đổi thư mục' : 'Nguồn dữ liệu'}
+      Đổi thư mục
     </button>}
   </div>;
 }
 
-export default function SourceDialog({ close, demoOnly, demo, choose, currentSource, onChanged }) {
+export default function SourceDialog({ close, demoOnly, demo, choose, localWeb, currentSource, onChanged }) {
   const dialog = useRef(null);
-  const bridge = !demoOnly && window.orbitSource;
+  const bridge = !demoOnly && (window.orbitSource || (localWeb && webSource));
   const [folder, setFolder] = useState(currentSource?.configDir || '');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -76,8 +83,8 @@ export default function SourceDialog({ close, demoOnly, demo, choose, currentSou
         setFolder(result.source.configDir);
         setSaved(true);
       }
-    } catch {
-      setError('Không thể đổi thư mục lúc này. Hãy thử lại.');
+    } catch (failure) {
+      setError(failure.message || 'Không thể đổi thư mục lúc này. Hãy thử lại.');
     } finally {
       setBusy('');
     }
@@ -91,7 +98,7 @@ export default function SourceDialog({ close, demoOnly, demo, choose, currentSou
         <h2 id="source-title">Nguồn dữ liệu</h2>
         <button type="button" className="icon-button close" aria-label="Đóng" disabled={Boolean(busy)} onClick={() => dialog.current.close()}><X size={18} /></button>
       </div>
-      {demoOnly ? <p>Bản xem trước dùng transcript mẫu. Orbit Desktop đọc transcript trên máy bạn.</p> : <>
+      {demoOnly ? <p>Bản xem trước không đọc tệp trên máy. Dùng <code>npm run dev</code> và mở <code>http://127.0.0.1:3000</code> trên máy chạy Claude Code để đổi thư mục.</p> : <>
         {currentSource ? <SourcePath source={currentSource} /> : <p>Đang xác định thư mục Claude Code…</p>}
         {bridge ? <form className="source-form" onSubmit={(event) => {
           event.preventDefault();
@@ -101,9 +108,9 @@ export default function SourceDialog({ close, demoOnly, demo, choose, currentSou
           <div className="source-input-row">
             <input id="claude-config-path" value={folder} spellCheck={false} autoComplete="off" disabled={Boolean(busy)}
               aria-describedby="source-help" onChange={(event) => { setFolder(event.target.value); setError(''); setSaved(false); }} />
-            <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => perform('choose')}><FolderOpen size={15} />Duyệt…</button>
+            {bridge.chooseFolder && <button type="button" className="button secondary" disabled={Boolean(busy)} onClick={() => perform('choose')}><FolderOpen size={15} />Duyệt…</button>}
           </div>
-          <p id="source-help">Chọn thư mục cấu hình Claude Code hoặc thư mục <code>projects</code> bên trong.</p>
+          <p id="source-help">{localWeb ? <>Dán đường dẫn đến <code>~/.claude</code> hoặc thư mục <code>projects</code> trên máy chạy Orbit. Áp dụng cho tất cả tab dùng chung máy chủ web này.</> : <>Chọn thư mục cấu hình Claude Code hoặc thư mục <code>projects</code> bên trong.</>}</p>
           {currentSource?.platform === 'win32' && <p className="source-wsl">Với WSL, dán đường dẫn Windows tới thư mục của distro.
             <code>{'\\\\wsl.localhost\\Ubuntu\\home\\ban\\.claude'}</code>
           </p>}
@@ -115,8 +122,8 @@ export default function SourceDialog({ close, demoOnly, demo, choose, currentSou
               disabled={Boolean(busy)} onClick={() => perform('reset')}>Về mặc định</button>}
           </div>
           {error && <p className="source-error" role="alert">{error}</p>}
-          {saved && <p className="source-saved" role="status"><Check size={14} />Đã lưu thư mục quét.</p>}
-        </form> : <p>Để đổi nguồn trong bản web cục bộ, đặt <code>CLAUDE_CONFIG_DIR</code> rồi khởi động lại Orbit.</p>}
+          {saved && <p className="source-saved" role="status"><Check size={14} />Đã lưu thư mục. Orbit đang quét nguồn này.</p>}
+        </form> : <p>Hãy mở Orbit trên localhost để đổi thư mục Claude Code.</p>}
       </>}
       {claude && <section className="source-interactions" aria-label="Đang chờ bạn">
         <h3>Đang chờ bạn</h3>

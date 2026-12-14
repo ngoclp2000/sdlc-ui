@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeFlow } from '../server/sdlc-model.mjs';
-import { activityFor, firstReview, searchItems } from './start-model.js';
+import { activityFor, firstReview, searchItems, quickFlow, promptPreview } from './start-model.js';
 
 const items = ['RC1','RC2'].map((release) => ({
   id: '1234', title: 'Điều chỉnh bộ lọc', module: 'CongViec', release, key: 'CongViec/' + release + '/1234',
@@ -50,4 +50,17 @@ test('Starter is a fresh, valid one-step flow with a required spec and no custom
   assert.equal(flow.steps[0].preflight.spec, 'required');
   assert.match(flow.steps[0].prompt, /{{specPath}}/);
   assert.equal(flow.steps[0].output, 'spec-review.md');
+});
+
+test('quick flow validates a plugin command and previews only inputs known for this checkout', () => {
+  const input = { name: 'Kiểm thử', skill:'/qa:review', prompt:'{{module}} #{{workItem}} {{specPath}} {{testDataPath}} {{reportDir}}', output:'check.md' };
+  const step = quickFlow(input).steps[0];
+  assert.equal(step.skill, 'qa:review');
+  assert.equal(step.preflight.skill, 'required');
+  assert.equal(promptPreview({ specs:'docs', testData:'test' }, items[1], step),
+    'CongViec #1234 docs/CongViec/RC2/1234/spec.md test/CongViec/RC2/1234.json {{reportDir}}');
+  assert.equal(step.prompt, input.prompt);
+  assert.throws(() => quickFlow({ ...input, prompt:'  ' }), /yêu cầu/);
+  assert.throws(() => quickFlow({ ...input, output:'../out.md' }), /Đầu ra/);
+  assert.equal(quickFlow({ ...input, skill:'' }).steps[0].preflight, undefined);
 });

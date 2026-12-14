@@ -1,21 +1,8 @@
 import { defineConfig } from 'vite';
-import { createSessionApi, localJsonHeaders } from './server/api.mjs';
-
-const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
+import { localWeb } from './server/local-web.mjs';
 
 function sessionApi(demoOnly) {
-  const api = createSessionApi({ demoOnly });
-
-  const middleware = async (request, response, next) => {
-    const url = new URL(request.url, 'http://localhost');
-    if (!url.pathname.startsWith('/api/')) return next();
-    const host = (request.headers.host || '').replace(/:\d+$/, '');
-    const result = !demoOnly && (!loopback.has(host) || request.headers['sec-fetch-site'] === 'cross-site')
-      ? { status: 403, body: { error: 'API session chỉ khả dụng trên máy cục bộ.' } }
-      : await api(url, request.method);
-    response.writeHead(result.status, localJsonHeaders);
-    response.end(JSON.stringify(result.body));
-  };
+  const middleware = localWeb({ demoOnly });
   return {
     name: 'orbit-session-api',
     configureServer(server) {

@@ -32,7 +32,7 @@ export const tours = [
     step('tools', '.library-mcp', 'Nhận biết công cụ MCP', 'Đối chiếu danh sách máy chủ MCP với tên công cụ dạng mcp__… trước khi dùng một skill phụ thuộc vào dịch vụ bên ngoài.'),
   ] },
   { id: 'checkout', name: 'Tổng quan checkout', steps: [
-    step('checkout', '.sdlc-header-controls:has([data-tour=checkout])', 'Thêm checkout TFS', 'Trong Luồng SDLC, bấm Chọn checkout và chọn thư mục gốc trên máy. Kiểm tra .specify/specs và .specify/tests/testdata. Thêm URL dự án nếu muốn mở work item trên TFS.'),
+    step('checkout', '.sdlc-header-controls:has([data-tour=checkout])', 'Thêm checkout TFS', 'Dùng Chọn checkout cho dự án đầu tiên hoặc Thêm checkout cho dự án tiếp theo. Chọn thư mục chứa .specify. Mở Tùy chỉnh thư mục và liên kết TFS để đổi đường dẫn.'),
     step('checkout', '.sdlc-overview-filters', 'Tìm trên nhiều checkout', 'Gõ mã work item, module hoặc tên luồng. Nếu hai checkout có cùng mã, lọc theo thư mục trước khi mở.'),
     step('checkout', '[data-queue=active]', 'Xem hàng đợi', 'Chọn work item đang chạy để mở lịch sử. Từ đó bấm Xem trong Factory để theo dõi trạm và agent.'),
     step('checkout', '[data-queue=issues]', 'Xử lý lần chạy lỗi', 'Mở Chạy lại để chọn bắt đầu từ bước lỗi hoặc chạy lại cả luồng. Có thể sửa prompt và skill riêng cho lần thử.'),

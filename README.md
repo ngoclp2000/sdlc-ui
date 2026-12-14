@@ -85,15 +85,17 @@ Chọn checkout và phạm vi theo module, phiên bản. Kiểm tra thử quy t�
 
 ## Chạy thử từ mã nguồn
 
-Dùng Git và Node.js 22.13 trở lên. Chế độ demo chỉ dùng dữ liệu mẫu.
+Dùng Git và Node.js 22.13 trở lên trên máy có Claude Code.
 
 ```sh
 git clone https://github.com/ngoclp2000/sdlc-ui.git
 cd sdlc-ui
 npm ci
-npm run demo
+npm run dev
 ```
 
-Mở [localhost:3000](http://127.0.0.1:3000). Dùng `npm run desktop` để mở Electron và làm việc với dữ liệu thật.
+Mở [localhost:3000](http://127.0.0.1:3000). Trong **Nguồn dữ liệu**, dán đường dẫn Claude Code để đổi nơi quét session và skill. Mở **Luồng SDLC → Chọn checkout** để đọc tài liệu và so sánh kết quả trên web cục bộ.
+
+Dùng `npm run desktop` để thiết kế, chạy và hẹn giờ luồng. Chế độ `npm run demo` chỉ dùng dữ liệu mẫu, không đọc tệp trên máy.
 
 [Đóng góp](CONTRIBUTING.md) · [Báo lỗi](https://github.com/ngoclp2000/sdlc-ui/issues/new/choose) · [Hướng dẫn đầy đủ](docs/guide.md) · [Lịch sử từ v0.1.0](CHANGELOG.md)
