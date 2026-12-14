@@ -534,7 +534,7 @@ function App() {
         </> : overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
           {workspace === 'release-notes' ? <Suspense fallback={<p>Đang mở Release Notes…</p>}><ReleaseNotes onChoose={showWorkspace}/></Suspense>
-            : workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live} sample={live.demoOnly ? { ...sample, usage: demoUsage } : null}
+            : workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live} sample={{ ...sample, usage: demoUsage }}
               limits={warningSettings.limits} openSession={choose} /></Suspense> : workspace ? <WorkspaceTools active={workspace} onChoose={showWorkspace} open={choose} catalog={live} demo={sample}
             recording={demoRecording} settings={warningSettings} updates={updates} previewInbox={previewInbox} setPreviewInbox={setPreviewInbox} /> :
             <Overview catalog={live} demo={sample} demoUsage={demoUsage} warningSettings={warningSettings} open={choose} reload={() => setRefresh(refresh + 1)}

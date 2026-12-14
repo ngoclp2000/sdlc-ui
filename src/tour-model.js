@@ -124,12 +124,17 @@ export const tours = [
 ];
 
 export const localSteps = [
+  step('local', '.launch-progress', 'Bắt đầu một lượt chạy', 'Chọn work item và luồng rồi kiểm tra trước khi chạy. Bấm vào bước có dấu tích để đổi lựa chọn.'),
+  step('local', '.launch-search', 'Tìm việc trong dự án', 'Gõ mã, tên, module hoặc phiên bản. Công việc có thể chạy hiện trước. Mục đang bận mở lượt chạy trong Cockpit.'),
+  step('local', '.launch-steps', 'Đọc trước khi chạy', 'Mở từng bước để đọc prompt và xem đầu ra. Chọn Tùy chỉnh để sửa trong Factory hoặc kiểm tra với Preflight. Chỉ khi xác nhận thì lượt chạy mới bắt đầu.'),
+  step('local', '.launch-activity', 'Theo dõi dự án hiện tại', 'Mở yêu cầu duyệt, lỗi, lượt chạy hoặc lịch. Chọn Tổng quan checkout ở đầu trang để xem tất cả dự án.'),
+  step('local', '.launch-tools', 'Mở công cụ dự án', 'Work items để xem tài liệu hoặc đặt lịch. Factory để thiết kế luồng. Cockpit để theo dõi một công việc.'),
   ...tours.find((tour) => tour.id === 'automation').steps,
   ...tours.find((tour) => tour.id === 'memory').steps,
   step('local', '.pm-picker', 'Chọn kiến thức cho trạm', 'Ghim phiên bản, xem nội dung và kiểm tra phạm vi trước khi lưu. Có thể cập nhật từng ghi chú nếu có bản mới.'),
   step('local', '.pm-capture', 'Lưu kinh nghiệm từ kết quả', 'Rút gọn kết quả, kiểm tra dữ liệu nhạy cảm, chọn phạm vi rồi mới lưu.'),
   ...tours.find((tour) => tour.id === 'release').steps,
-  step('local', '.sdlc-start', 'Kết nối dự án đầu tiên', 'Chọn thư mục gốc chứa .specify trên máy. Bạn có thể thêm nhiều checkout rồi theo dõi chung ở Tổng quan checkout.'),
+  step('local', '.sdlc-start', 'Kết nối dự án đầu tiên', 'Chọn thư mục gốc chứa .specify trên máy hoặc thử với dữ liệu mẫu để làm quen trước khi kết nối.'),
   step('local', '.sdlc-view-tabs', 'Chuyển khu vực SDLC', 'Tổng quan gom việc của mọi checkout. Cockpit theo dõi một work item. Work items mở tài liệu và lịch chạy. Factory dùng để thiết kế luồng hoặc theo dõi từng trạm.'),
   step('local', '[aria-label="Nội dung work item"]', 'Kiểm tra hồ sơ công việc', 'Chọn Tài liệu để đọc spec, Kết quả để so sánh testcase hoặc Lần chạy để xem lịch sử Claude.'),
   step('local', '[aria-label="Điều phối"]', 'Điều phối work item', 'Chọn Luồng chạy để sửa các bước hoặc Lịch chạy để hẹn giờ cho work item này.'),

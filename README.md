@@ -43,6 +43,7 @@ Các liên kết trực tiếp trên dành cho [v0.20.0](https://github.com/ngoc
 | --- | --- |
 | Biết agent đang sửa file nào hoặc cần bạn duyệt gì | [Văn phòng nổi](docs/guide.md#ứng-dụng-desktop) · [Đang chờ bạn](docs/guide.md#đang-chờ-bạn) |
 | Tìm lại phản hồi của Claude và kiểm tra lượng token đã dùng | [Hội thoại](docs/guide.md#theo-dõi-hội-thoại) · [Báo cáo token](docs/guide.md#công-cụ-ở-tổng-quan) |
+| Chọn work item và thử chạy lần đầu | [Bắt đầu luồng SDLC](docs/guide.md#bắt-đầu-luồng-sdlc) |
 | Tạo luồng theo dự án, chọn skill và giữ hoặc làm mới lịch sử chat | [Factory 2.0](docs/guide.md#sdlc-factory-20) · [Project Memory](docs/guide.md#project-memory) |
 | Xác minh điều kiện chạy, so sánh testcase, sửa và kiểm thử lại | [Preflight](docs/guide.md#preflight-check) · [Quality Gate](docs/guide.md#quality-gate-và-duyệt-thủ-công) · [Auto Fix & Verify](docs/guide.md#auto-fix--verify) |
 | Theo dõi nhiều checkout TFS, đặt lịch và kiểm tra trước bàn giao | [Checkout](docs/guide.md#luồng-sdlc-với-checkout-tfs) · [Release Command Center](docs/guide.md#release-command-center) |

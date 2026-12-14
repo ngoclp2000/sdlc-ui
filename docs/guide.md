@@ -134,11 +134,25 @@ Nếu chạy bản web trong WSL, khởi động Orbit trong cùng distro với 
 
 Chạy `npm run demo` để mở dữ liệu mẫu cục bộ. Để chạy bản build với dữ liệu mẫu, dùng `npm run build` rồi `npm run preview:demo`.
 
+## Bắt đầu luồng SDLC
+
+Mở **Luồng SDLC** trên thanh bên. Nếu chưa có checkout, trên [màn kết nối dự án](images/sdlc-welcome.png), chọn **Thử với dữ liệu mẫu** để làm quen. Orbit mô phỏng lượt chạy trong bộ nhớ, không gửi prompt cho Claude hoặc ghi dữ liệu mẫu vào dự án. Chọn **Thoát bản mẫu** để kết nối thư mục thật. Bản web mở sẵn dự án mẫu tại `?workspace=sdlc`.
+
+![Ba bước bắt đầu, hoạt động của dự án mẫu và các công cụ SDLC](images/sdlc-start.png)
+
+1. **Work item** — Kiểm tra đường dẫn dưới tiêu đề. Chọn checkout nếu có nhiều dự án. Tìm mã, module hoặc bản phát hành, ví dụ `CongViec RC5 #1301655` trong bản mẫu. Bấm **Chọn**. Các mục đang bận ở cuối danh sách mở thẳng vào Cockpit.
+2. **Luồng chạy** — Thử **Rà soát đặc tả** nếu có `spec.md`. Luồng mẫu dùng một bước, không yêu cầu skill riêng và xuất `spec-review.md`. Bạn cũng có thể chọn luồng đã lưu hoặc mở Factory để thiết kế.
+3. **Kiểm tra** — Mở từng bước để đọc prompt và tên tệp đầu ra. Bấm **Tùy chỉnh** để sửa hoặc **Kiểm tra trước khi chạy** để mở Preflight. Bạn có thể đóng bảng mà chưa lưu hoặc chạy. Sau khi bạn xác nhận, Orbit lưu bản nháp nếu có, xếp hàng và mở đúng lượt trong Cockpit. Lượt chạy thật sử dụng Claude Code và có thể tiêu tốn token.
+
+Bấm bước có dấu tích để đổi lựa chọn. Mục **Hoạt động dự án** đưa yêu cầu duyệt và lỗi lên trước, sau đó là các lượt đang chạy và lịch sắp tới. Dùng **Tổng quan checkout** nếu cần xem nhiều dự án cùng lúc. Các khu vực chuyên sâu có nút **Bắt đầu** để trở về trang này.
+
 ## Luồng SDLC với checkout TFS
 
 Orbit Desktop lưu checkout, luồng, lịch, lần chạy và lịch sử prompt/skill trong `sdlc.sqlite` ở thư mục dữ liệu của ứng dụng. Khi mở bản 0.8.7 lần đầu, Orbit tự nhập dữ liệu từ `sdlc.json` nếu có và giữ tệp cũ làm bản sao. Sau khi nhập thành công, SQLite tiếp nhận các thay đổi mới.
 
 Mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự án đã tải về máy. Mặc định, Orbit tìm work item trong `.specify/specs/<module>/<release>/<id>` và test data trong `.specify/tests/testdata/<module>/<release>/<id>.json`. Có thể đổi hai đường dẫn tương đối. Các release và work item hiện có được giữ theo cấu trúc thư mục. URL dự án TFS hoặc Azure DevOps cho phép mở trực tiếp work item trong trình duyệt.
+
+Nếu chưa có work item, kiểm tra đường dẫn spec hiển thị, đồng bộ thư mục về máy rồi bấm **Quét lại**. Orbit nhận thư mục mã số ở dạng `<module>/<release>/<id>` hoặc `<module>/<id>`. Dùng **Đổi thư mục spec** nếu dự án lưu spec ở vị trí khác.
 
 - **Tổng quan checkout** gom lần đang chạy hoặc xếp hàng, lỗi hoặc gián đoạn gần nhất của từng luồng, và các lịch đang bật từ tất cả checkout. Tìm theo mã, module hoặc tên luồng, hoặc lọc theo checkout. Bấm vào một mục để mở đúng lần chạy hay lịch. Nếu chạy lại thành công, lỗi trước đó của cùng luồng và work item được gỡ khỏi tổng quan.
 - **Chạy lại** trên thẻ lỗi sẽ xếp hàng ở chính checkout của lần lỗi và dùng bản luồng của lần đó. Bạn có thể chạy cả luồng hoặc bắt đầu ở bước lỗi đầu tiên và dùng lại kết quả những bước đã hoàn tất trước đó. Khi bước đó dùng chế độ giữ lịch sử, Claude Code tạo session riêng từ lịch sử trước. Các báo cáo của lần chạy lại nằm trong thư mục riêng.

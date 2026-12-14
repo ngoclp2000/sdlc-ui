@@ -50,7 +50,41 @@ if (args.join(' ') === 'auth status') {
   const ipc = (action, payload) => page.evaluate(({ action, payload }) => window.orbitSdlc(action, payload), { action, payload });
   const button = (name) => page.getByRole('button', { name, exact: true }).click();
   await page.waitForSelector('.tour-trigger');
-  await ipc('configure', { root: checkout });
+  await button('Luồng SDLC');
+  await button('Thử với dữ liệu mẫu');
+  const search = page.getByRole('searchbox', { name: 'Tìm work item' });
+  await search.fill('dieu chinh #1301655');
+  await page.locator('.launch-row').click();
+  const starter = page.locator('.launch-row').filter({ hasText: 'Rà soát đặc tả' });
+  await starter.click();
+  await button('Luồng chạy');
+  await page.locator('.launch-row').filter({ hasText:'Review spec và testcase' }).click();
+  await button('Work item');
+  assert.equal(await search.inputValue(), 'dieu chinh #1301655');
+  await page.locator('.launch-row').click();
+  await starter.click();
+  await button('Kiểm tra trước khi chạy');
+  await page.locator('.pf-dialog .primary:enabled').click();
+  await page.locator('.cp-heading').getByText(/1301655/).first().waitFor();
+  await button('Thoát bản mẫu');
+  await button('Chọn checkout');
+  assert.equal((await ipc('state')).workspaces.length, 0);
+  assert.equal((await ipc('state')).runs.length, 0);
+  await page.locator('.sdlc-checkout input').first().fill(join(root, 'missing'));
+  await button('Lưu checkout');
+  await page.locator('.sdlc-checkout [role=alert]').waitFor();
+  await page.locator('.sdlc-checkout input').first().fill(checkout);
+  await button('Lưu checkout');
+  await page.locator('.launch-row').click();
+  await starter.click();
+  await button('Kiểm tra trước khi chạy');
+  await page.locator('.pf-dialog').getByText(/Chưa đăng nhập/).first().waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal((await ipc('state')).runs.length, 0);
+  assert.equal((await ipc('state')).flows.length, 0);
+  await button('Tổng quan');
+  console.log('Packaged first launch passed. Sample isolated, checkout connected, blocked Preflight did not run or save.');
+
   await ipc('save', { name: 'Local test', steps: [{
     name: 'Review', skill: '', prompt: 'Review the spec', output: 'review.md', preflight: { spec: 'required', testcase: 'required' },
   }] });
@@ -236,6 +270,21 @@ if (args.join(' ') === 'auth status') {
   await page.locator('.wa-log article .button').click();
   await page.locator('.cp-station').getByText('Test successful').waitFor();
   console.log('Packaged Automation passed. Rule, dry preview, file detection, approval, single prompt, log and Cockpit.');
+  await button('Bắt đầu');
+  await search.fill('1301400');
+  await page.locator('.launch-row').click();
+  await page.locator('.launch-row').filter({ hasText: 'Local test' }).click();
+  await button('Kiểm tra trước khi chạy');
+  await dialog.locator('.pf-verdict').waitFor();
+  assert.equal(await promptCount(), before + 1);
+  await dialog.locator('.primary:enabled').click();
+  await page.waitForSelector('.cp-heading [data-status=passed]');
+  const guided = (await ipc('state')).runs[0];
+  assert.equal(guided.item, work);
+  assert.equal(guided.flow.name, 'Local test');
+  assert.equal(await page.locator('.cp-heading select').inputValue(), guided.id);
+  assert.equal(await promptCount(), before + 2);
+  console.log('Packaged guided launch passed. Confirm once, open the new run in Cockpit.');
   assert.deepEqual(errors, []);
   console.log('Packaged Preflight passed. Logged out, missing input, recheck, explicit run, one prompt, verified Cockpit history, reports, changed input and edit link.');
 } finally {
