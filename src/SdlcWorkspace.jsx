@@ -14,7 +14,6 @@ import SdlcFlow from './SdlcFlow.jsx';
 import SdlcOverview from './SdlcOverview.jsx';
 import SdlcRunHistory from './SdlcRunHistory.jsx';
 import SdlcTestComparison from './SdlcTestComparison.jsx';
-import { demoSdlc } from './sdlc-demo.js';
 import './sdlc.css';
 import { firstReview } from './start-model.js';
 import SdlcStart, { Welcome } from './SdlcStart.jsx';
@@ -28,25 +27,18 @@ const empty = { workspaces: [], flows: [], jobs: [], runs: [], active: '', other
 const icons = { spec: BookOpen, testcase: ClipboardList, data: Braces, plan: FileText, document: FileText, report: FileText, directory: FolderOpen };
 const noteKinds = { spec: 'Spec', testcase: 'Testcase', data: 'Test data', plan: 'Kế hoạch', report: 'Báo cáo' };
 
-// Keep loader identities stable for effects and isolate practice from desktop IPC.
-function makeClient(api) {
-  async function call(action, payload) {
-    const result = await api(action, payload);
-    if (result?.error) throw new Error(result.error);
-    return result;
-  }
-  return {
-    call,
-    scanPreflight: (payload) => call('preflight', payload),
-    loadStepHistory: (flowId, stepId) => call('stepHistory', { flowId, stepId }),
-    loadTestReport: (item, report) => call('testReport', { item, report }),
-    loadTestTraces: (selection) => call('testTraces', selection),
-  };
+async function call(action, payload) {
+  const result = await window.orbitSdlc(action, payload);
+  if (result?.error) throw new Error(result.error);
+  return result;
 }
-const desktopClient = window.orbitSdlc && makeClient(window.orbitSdlc);
-const previewClient = makeClient(demoSdlc);
 
-function CheckoutDialog({ entry, close, save, busy, request, call, error }) {
+const scanPreflight = (payload) => call('preflight', payload);
+const loadStepHistory = (flowId, stepId) => call('stepHistory', { flowId, stepId });
+const loadTestReport = (item, report) => call('testReport', { item, report });
+const loadTestTraces = (selection) => call('testTraces', selection);
+
+function CheckoutDialog({ entry, close, save, busy, request, error }) {
   const panel = useRef(null);
   const [fields, setFields] = useState(() => ({ root: entry?.root || '', specs: entry?.specs || '.specify/specs',
     testData: entry?.testData || '.specify/tests/testdata', tfs: entry?.tfs || '' }));
@@ -57,7 +49,7 @@ function CheckoutDialog({ entry, close, save, busy, request, call, error }) {
       <div className="sdlc-panel-heading"><span className="sdlc-panel-icon"><FolderOpen size={16} /></span><h2 id="sdlc-checkout-title">Kết nối checkout</h2>
         <button className="icon-button" aria-label="Đóng cài đặt checkout" type="button" onClick={() => panel.current.close()}><X size={16} /></button></div>
       <p>Chọn thư mục gốc chứa .specify. Hai đường dẫn bên dưới tính từ thư mục gốc.</p>
-      <label>Thư mục checkout <span className="sdlc-path-field"><input required value={fields.root} placeholder="D:\\SourceCode\\MISA.TaskGov.AI" onChange={(event) => change('root', event.target.value)} />
+      <label>Thư mục checkout <span className="sdlc-path-field"><input required value={fields.root} placeholder="Đường dẫn đến thư mục dự án" onChange={(event) => change('root', event.target.value)} />
         <button type="button" className="button secondary" onClick={() => request(async () => {
           const folder = await call('chooseFolder');
           if (folder) change('root', folder);
@@ -126,23 +118,28 @@ function ArtifactDisplay({ file, open }) {
 }
 
 export default function SdlcWorkspace(props) {
-  const [practice, setPractice] = useState(() => Boolean(desktopClient && window.history.state?.factory?.practice));
-  return <Workspace key={practice ? 'sample' : 'real'} {...props} practice={practice} setPractice={setPractice}/>;
+  if (typeof window.orbitSdlc !== 'function') {
+    return <div className="sdlc" aria-label="Luồng SDLC">
+      <header className="sdlc-header launch-header"><h1>Luồng SDLC</h1></header>
+      <Welcome/>
+    </div>;
+  }
+  return <Workspace {...props}/>;
 }
 
-function Workspace({ catalog, sample, openSession, limits, practice, setPractice }) {
-  const demo = practice || !desktopClient;
-  const { call, scanPreflight, loadStepHistory, loadTestReport, loadTestTraces } = demo ? previewClient : desktopClient;
-  const [restore] = useState(() => window.history.state?.factory);
+function Workspace({ catalog, openSession, limits }) {
+  const [restore] = useState(() => {
+    const saved = window.history.state?.factory;
+    return saved?.practice ? null : saved;
+  });
   const [starter] = useState(firstReview);
   const [initialRun, setInitialRun] = useState(() => restore?.run || new URLSearchParams(window.location.search).get('run'));
   const [state, setState] = useState(empty);
   const [items, setItems] = useState(null);
   const [chosen, setChosen] = useState(restore?.item || '');
   const [screen, setScreen] = useState(() => {
-    if (practice && !restore) return 'start';
     const view = new URLSearchParams(window.location.search).get('view');
-    return ['overview', 'checkout', 'cockpit', 'factory', 'release', 'memory', 'automation'].includes(view) ? view : demo && view === 'preflight' ? 'checkout' : 'start';
+    return ['overview', 'checkout', 'cockpit', 'factory', 'release', 'memory', 'automation'].includes(view) ? view : 'start';
   });
   const start = screen === 'start';
   const releaseMemory = useRef({});
@@ -292,7 +289,7 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
     });
   }
   useEffect(() => {
-    if (!ready || practice) return;
+    if (!ready) return;
     const url = new URL(window.location.href);
     const target = url.searchParams.get('automation');
     if (target) {
@@ -383,7 +380,7 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
   }
   const draft = { workspace: state.active, item: chosen, flow: effectiveFlow };
   const run = async (edit, preview = false) => {
-    const label = dirty ? (demo ? 'Lưu và chạy thử' : 'Lưu và chạy') : demo ? 'Chạy thử' : 'Chạy luồng';
+    const label = dirty ? 'Lưu và chạy' : 'Chạy luồng';
     if (!await review({ payload: draft, edit, label: preview ? null : label,
       context: (dirty ? 'Bản nháp' : 'Luồng đã lưu') + (preview ? ' · Chỉ kiểm tra' : ' · Chạy thủ công'),
       note: preview ? 'Kiểm tra không lưu thay đổi và không chạy luồng. Chọn số bước để sửa điều kiện.' : undefined })) return;
@@ -393,7 +390,7 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
       await refreshState();
       if (!factory) {
         setTab('runs');
-        setMessage(demo ? 'Đang mô phỏng.' : 'Đã xếp hàng chạy cho #' + item.id + '.');
+        setMessage('Đã xếp hàng chạy cho #' + item.id + '.');
       }
       return id;
     });
@@ -469,7 +466,7 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
     };
     if (!await review({ payload, edit, context: 'Luồng đã lưu · ' + saved.name,
       note: preview ? 'Kiểm tra môi trường hiện tại. Kết quả đã lưu của lần chạy cũ được giữ nguyên. Bấm số bước để sửa điều kiện.' : undefined,
-      label: preview ? null : demo ? 'Chạy thử' : 'Chạy luồng' })) return false;
+      label: preview ? null : 'Chạy luồng' })) return false;
     return request(async () => {
       const { id } = await call('run', { workspace: state.active, item: chosen, flowId: saved.id });
       pickRun(id);
@@ -491,20 +488,11 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
     }
   }
   const refreshItems = () => { setError(''); setRefresh((value) => value + 1); };
-  function exitPractice() {
-    if (restore?.practice) {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('run');
-      url.searchParams.delete('view');
-      window.history.replaceState(null, '', url);
-    }
-    setPractice(false);
-  }
-  const observer = { catalog: practice ? { ready: false, sessions: [] } : catalog, sample: demo ? sample : null, limits, open: (run, index, id, agent, end, phase) => {
+  const observer = { catalog, limits, open: (run, index, id, agent, end, phase) => {
     const url = new URL(window.location.href);
     url.searchParams.set('view', screen);
     url.searchParams.set('run', run.id);
-    window.history.replaceState({ factory: { practice, run: run.id, item: run.item, index, flow, agent, screen, phase } }, '', url);
+    window.history.replaceState({ factory: { run: run.id, item: run.item, index, flow, agent, screen, phase } }, '', url);
     openSession(id, { agent, at: end, warning: !end });
   } };
 
@@ -517,30 +505,28 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
         <h1>{automation ? 'Workflow Automation' : memory ? 'Project Memory' : release ? 'Release Command Center' : cockpit ? 'Work Item Cockpit' : factory ? 'SDLC Factory 2.0' : 'Luồng SDLC'}</h1>{!cockpit && <p>{automation ? 'Kích hoạt luồng Factory theo sự kiện và theo dõi từng lượt xử lý.' : memory ? 'Lưu kiến thức của checkout và chọn phiên bản dùng trong từng trạm Factory.' : release ? 'Kiểm tra điều kiện bàn giao và chạy luồng theo phiên bản trong checkout.' : factory ? 'Thiết kế dây chuyền cho dự án và theo dõi từng work item qua các trạm.' :
           'Tra cứu tài liệu, kiểm thử và lần chạy Claude Code theo work item.'}</p>}</div>}
       <div className="sdlc-header-controls">
-        {demo && <span className="sdlc-demo">Dữ liệu mẫu</span>}
-        {practice && <button className="button secondary" onClick={exitPractice}>Thoát bản mẫu</button>}
         {screen !== 'overview' && entry && state.workspaces.length > 1 && <select aria-label="Chọn checkout" value={state.active} disabled={busy} onChange={(event) => {
           if (edited && !window.confirm('Bỏ thay đổi chưa lưu và chuyển checkout?')) return;
           const id = event.target.value;
           void request(() => openCheckout('select', id));
         }}>{state.workspaces.map((row) => <option key={row.id} value={row.id} title={row.root}>{state.workspaces.some((other) => other.name === row.name && other.id !== row.id) ? row.root : row.name}</option>)}</select>}
         {screen !== 'overview' && entry && <button type="button" className="icon-button" title="Làm mới work items" aria-label="Làm mới work items" onClick={refreshItems}><RefreshCw size={16} /></button>}
-        {!demo && screen !== 'overview' && entry && <button type="button" className="button secondary" disabled={busy} onClick={() => { setError(''); setSetup('edit'); }}><Settings2 size={15} /> Sửa đường dẫn</button>}
+        {screen !== 'overview' && entry && <button type="button" className="button secondary" disabled={busy} onClick={() => { setError(''); setSetup('edit'); }}><Settings2 size={15} /> Sửa đường dẫn</button>}
         {start && entry && <button className="button secondary" disabled={busy} onClick={() => switchScreen('overview')}><LayoutGrid size={15}/>Tổng quan checkout</button>}
-        {!demo && entry && <button data-tour="checkout" type="button" className="button secondary" disabled={busy} onClick={() => { setError(''); setSetup('add'); }}><FolderOpen size={15} /> Chọn checkout</button>}
+        {entry && <button data-tour="checkout" type="button" className="button secondary" disabled={busy} onClick={() => { setError(''); setSetup('add'); }}><FolderOpen size={15} /> Chọn checkout</button>}
       </div>
     </header>
     {error && !setup && <p className="sdlc-feedback" role="alert">{error}</p>}
     {message && <p className="sdlc-feedback success" role="status">{message}</p>}
-    {check && <PreflightDialog action={check} scan={scanPreflight} demo={demo}
+    {check && <PreflightDialog action={check} scan={scanPreflight}
       close={(confirmed = false) => { setCheck(null); check.resolve(confirmed); }} />}
-    {setup && <CheckoutDialog call={call} error={error} entry={setup === 'edit' ? entry : null} close={() => { setSetup(''); setError(''); }} request={request} busy={busy}
+    {setup && <CheckoutDialog error={error} entry={setup === 'edit' ? entry : null} close={() => { setSetup(''); setError(''); }} request={request} busy={busy}
       save={(fields) => {
         if (edited && !window.confirm('Bỏ thay đổi chưa lưu và lưu checkout?')) return;
         return request(async () => { await openCheckout('configure', fields); setSetup(''); });
       }} />}
     {entry ? <>
-      {start ? <SdlcStart key={state.active} {...{ state, entry, items, chosen, demo, busy }}
+      {start ? <SdlcStart key={state.active} {...{ state, entry, items, chosen, busy }}
         flow={effectiveFlow} starter={starter} draft={edited ? flow : null} loadingError={error}
         selectItem={(key) => { changeItem(key); setRightTab('flow'); }}
         selectFlow={(next) => {
@@ -570,20 +556,20 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
           if (row.workspace !== state.active && edited && !window.confirm('Bỏ thay đổi chưa lưu và chuyển checkout?')) return;
           void openActivity(row, type === 'run' ? 'cockpit' : type);
         }} busy={busy} retryOptions={(id) => call('retryOptions', id)} retry={retry} /></div>
-    </> : ready ? <Welcome busy={busy} connect={() => { setError(''); setSetup('add'); }} tryDemo={() => setPractice(true)}/> :
+    </> : ready ? <Welcome busy={busy} connect={() => { setError(''); setSetup('add'); }}/> :
       <p role="status" className="sdlc-muted">Đang mở hồ sơ SDLC…</p>}
-    {entry && automation && items && <WorkflowAutomation key={state.active + (eventFocus || '')} {...{ state, items, review, demo, refresh }}
+    {entry && automation && items && <WorkflowAutomation key={state.active + (eventFocus || '')} {...{ state, items, review, refresh }}
       focus={eventFocus} api={call} factory={() => switchScreen('factory')}
       open={(item,id) => openActivity({ workspace: state.active, item, id }, 'cockpit')} />}
     {entry && memory && items && <ProjectMemory state={state} items={items} design={() => switchScreen('factory')}
       openSource={(source) => request(() => openCheckout('state', source.item,
         { item: source.item, id: source.runId, index: source.index, type: 'cockpit' }))} />}
-    {entry && release && items && <ReleaseCenter key={state.active} {...{ entry, items, state, demo, refresh, refreshState, stop }}
+    {entry && release && items && <ReleaseCenter key={state.active} {...{ entry, items, state, refresh, refreshState, stop }}
       memory={releaseMemory} api={call} factory={() => switchScreen('factory')}
       open={(row) => openActivity({ workspace: state.active, item: row.key, id: row.archived ? undefined : row.run?.id }, 'cockpit')} />}
     {entry && cockpit && (items && item ?
       <WorkItemCockpit key={state.active + ':' + chosen} item={{ ...item, key: chosen }} available={Boolean(availableItem)}
-        {...{ items, picked, state, busy, demo, observer, restore: focus?.type === 'cockpit' && focus.index != null ? { run: focus.id, index: focus.index } : restore, refresh, changeItem, WorkTree, ArtifactDisplay,
+        {...{ items, picked, state, busy, observer, restore: focus?.type === 'cockpit' && focus.index != null ? { run: focus.id, index: focus.index } : restore, refresh, changeItem, WorkTree, ArtifactDisplay,
           stop, decide, retry, inspectJob, startSaved }} api={call} pick={pickRun} go={navigateFromCockpit} /> :
       <p className="sdlc-muted">{items?.length === 0 ? 'Chưa có work item trong thư mục spec.' : 'Đang mở work item…'}</p>)}
     {entry && factory && (items && skills ? <SdlcFactory startDesign={designMemory} key={state.active} items={items} item={item}
@@ -593,7 +579,7 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
       }}
       initialRun={picked} restore={restore} observer={observer} onPick={(id) => { setFocus(null); setInitialRun(id); }}
       canRun={Boolean(availableItem)} hasDraft={Boolean(flow)} changeItem={changeItem} runs={runList} queue={queue} flow={effectiveFlow} flows={state.flows}
-      {...{ setFlow, skills, busy, demo, history, save, run, stop, decide, dirty }}
+      {...{ setFlow, skills, busy, history, save, run, stop, decide, dirty }}
       openRun={(row) => openActivity(row, 'run')}
       report={(path) => {
         reportTarget.current = path;
@@ -610,7 +596,7 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
               {item.title && <p>{item.title}</p>}
               <div className="sdlc-file-index">
                 {['spec', 'testcase', 'data'].map((kind) => <span key={kind} data-available={listing?.documents.some((file) => file.kind === kind) || undefined}>{noteKinds[kind]}</span>)}
-                {!demo && availableItem && <button className="sdlc-link-button" type="button" onClick={() => request(() => call('openFolder', { item: chosen }))}>Mở thư mục <ArrowUpRight size={12} /></button>}
+                {availableItem && <button className="sdlc-link-button" type="button" onClick={() => request(() => call('openFolder', { item: chosen }))}>Mở thư mục <ArrowUpRight size={12} /></button>}
               </div>
             </header>
             {items && !availableItem && <p className="sdlc-empty">Không còn thấy thư mục work item trong checkout này.</p>}
@@ -636,7 +622,7 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
                 <button type="button" aria-pressed={!comparing} onClick={() => setCompareItem('')}>Báo cáo</button>
                 <button type="button" aria-pressed={comparing} onClick={() => setCompareItem(compareKey)}>So sánh testcase</button>
               </div>}
-              {comparing ? (listing ? <SdlcTestComparison key={compareKey} item={chosen} reports={testReports} demo={demo}
+              {comparing ? (listing ? <SdlcTestComparison key={compareKey} item={chosen} reports={testReports}
                 loadReport={loadTestReport} loadTraces={loadTestTraces}
                 openTrace={(selection) => request(() => call('openTestTrace', selection))} /> :
                 <p className="sdlc-empty">Đang đọc thư mục…</p>) : <>
@@ -648,7 +634,7 @@ function Workspace({ catalog, sample, openSession, limits, practice, setPractice
               })}</div>
               {!visible.length && (!items || availableItem) && <p className="sdlc-empty">{listing ? 'Chưa có tệp trong mục này.' : 'Đang đọc thư mục…'}</p>}
               {artifact && visible.some(({ path }) => path === artifact.path) && <ArtifactDisplay file={artifact}
-                open={demo ? null : () => request(() => call('openFolder', { item: chosen, path: artifact.path }))} />}
+                open={() => request(() => call('openFolder', { item: chosen, path: artifact.path }))} />}
               </>}
             </>}
           </> : <p className="sdlc-empty">Chọn một work item để xem tài liệu và lần chạy.</p>}

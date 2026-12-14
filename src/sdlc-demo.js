@@ -1,18 +1,15 @@
-import { automationBoard, automationSummary, detect, dispatch, finishTriggers, invalidate, normalizeRule,
-  ruleDefaults, syncEvents, triggers } from '../server/automation-model.mjs';
-import { changeMemory, resolveMemory } from '../server/project-memory.mjs';
-import { releaseRuns, busyItem } from '../server/release-model.mjs';
-import { fixReview, needsFix, phases, fixDelta } from '../server/auto-fix.mjs';
-import { blockReason, checkResult, checksFor, occupancy, preflightReport } from '../server/preflight.mjs';
-import { decideGate, evaluateGate } from '../server/quality-gate.mjs';
-import { editPreset, visiblePresets } from '../server/factory-presets.mjs';
-import { routeAfter } from '../server/factory-routes.mjs';
-import { checkoutOverview, defaultStep, normalizeFlow, promoteRetryInput, retryOverride, stepForRun } from '../server/sdlc-model.mjs';
+// Read-only fixtures for the opt-in guided tours. The workspace uses the desktop bridge.
+import { automationBoard, automationSummary, detect, ruleDefaults, syncEvents } from '../server/automation-model.mjs';
+import { releaseRuns } from '../server/release-model.mjs';
+import { fixReview } from '../server/auto-fix.mjs';
+import { checkResult, checksFor, occupancy, preflightReport } from '../server/preflight.mjs';
+import { evaluateGate } from '../server/quality-gate.mjs';
+import { visiblePresets } from '../server/factory-presets.mjs';
+import { checkoutOverview, defaultStep, stepForRun } from '../server/sdlc-model.mjs';
 import { readPlaywrightCases, summarizeCases } from '../server/sdlc-test-results.mjs';
-import { recordEditorChanges, recordStepInput, restoreStepInput, stepInputHistory } from '../server/sdlc-history.mjs';
 import { qualityFlow, repairFlow, specKitFlow } from './factory-model.js';
 
-export const initialFlow = {
+const initialFlow = {
   name: 'Review spec và testcase',
   steps: [
     { ...defaultStep, name: 'Rà soát spec', skill: 'review-spec' },
@@ -35,14 +32,6 @@ const items = [
   ['Dashboard', 'RC5', '1301810', 'Thống kê tiến độ xử lý'],
   ['QLTruyenThong', 'RC5', '1301853', 'Lưu lịch sử biên tập'],
 ].map(([module, release, id, title]) => ({ module, release, id, title, key: [module, release, id].join('/') }));
-const specs = {
-  'spec.md': '# Luồng xuất bản\n\nNgười dùng có quyền biên tập có thể lưu bản nháp và gửi nội dung đi duyệt.\n\n## Tiêu chí nghiệm thu\n\n- AC-01. Lưu bản nháp khi đủ trường bắt buộc.\n- AC-02. Hiển thị nhóm duyệt hiện tại.\n- AC-03. Giữ bản nháp khi thao tác gửi thất bại.',
-  'testcase.md': '# Testcase\n\n| ID | Kịch bản | Kết quả mong đợi |\n| --- | --- | --- |\n| TC-01 | Lưu bản nháp hợp lệ | Hiện thông báo thành công |\n| TC-02 | Bỏ trống tiêu đề | Hiện lỗi ngay tại trường |\n| TC-03 | Gửi nội dung đi duyệt | Trạng thái chuyển sang Đang duyệt |',
-  'plan.md': '# Kế hoạch\n\n1. Rà soát nhóm quyền.\n2. Hoàn thiện quy tắc hiển thị.\n3. Chạy bộ testcase xuất bản.',
-  'tasks.md': '# Công việc\n\n- [x] Bổ sung kiểm thử lưu nháp\n- [ ] Kiểm thử gửi lại sau lỗi',
-  'research.md': '# Nghiên cứu\n\nĐối chiếu luồng biên tập và trạng thái sau khi gửi.',
-  'implement.report.md': '# Báo cáo triển khai\n\nĐã đối chiếu tiêu chí nghiệm thu với các testcase. Còn một kịch bản gửi lại cần chạy.',
-};
 const makeId = () => crypto.randomUUID();
 const initial = { id: 'demo-review', workspace: 'demo', ...initialFlow,
   steps: initialFlow.steps.map((step, index) => ({ ...step, id: 'demo-step-' + index })) };
@@ -81,7 +70,7 @@ const exampleNotes = [
     { title, body, kind, module, revision: i ? 1 : 2, at: now - (i + 1) * 7200000 }],
 }));
 savedReview.steps[1].memory = [{ id: 'publish', revision: 1 }];
-let data = {
+const data = {
   memories: exampleNotes, memoryVersion: 0, automations: [], automationEvents: [], automationVersion: 0,
   presets: [],
   active: 'demo', workspaces: [
@@ -153,16 +142,6 @@ function state(item) {
 }
 
 const demoAgents = ['code-reviewer', 'qa-analyst'];
-function demoRetry(payload) {
-  const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload.runId);
-  if (!issue || issue.retryPending) throw new Error('Luồng đã có lần chạy mới.');
-  const original = data.runs.find(({ id }) => id === issue.id);
-  const index = issue.retryStep?.index;
-  const from = payload.mode === 'step' ? index : 0;
-  const override = retryOverride(original.flow.steps[index], index, payload.edit);
-  return { ...original, retry: { of: issue.id, mode: payload.mode, from, ...(override && { override }) } };
-}
-
 function demoCheck(task, schedule = false, from = task.retry?.from ?? 0, single = false) {
   const checkout = data.workspaces.find((row) => row.id === task.workspace);
   const steps = task.flow.steps.map((_, i) => stepForRun(task, i));
@@ -186,55 +165,6 @@ function demoCheck(task, schedule = false, from = task.retry?.from ?? 0, single 
     }
   }
   return preflightReport(task, checkout.name, checks, Date.now(), from);
-}
-
-function simulate(record, previous = [], retry) {
-  const run = { ...record, retry, status: 'running', createdAt: Date.now(), start: Date.now(), source: 'manual', steps: previous };
-  data.runs.unshift(run);
-  advance(run);
-  return { id: run.id };
-}
-
-function advance(run, index = run.steps.length) {
-  if (index == null || index >= run.flow.steps.length) {
-    run.end = Date.now();
-    run.status = run.steps.some((row) => row.status === 'failed') ? 'failed' : 'passed';
-    finishTriggers(data, run, Date.now(), makeId, demoEnqueue);
-    data.automationVersion++;
-    return;
-  }
-  run.status = 'running';
-  const step = stepForRun(run, index);
-  const current = { name: step.name, skill: step.skill, history: step.history, status: 'running', start: Date.now() };
-  const check = demoCheck(run, false, index, Boolean(run.preflight));
-  if (!run.preflight) run.preflight = check;
-  else current.preflight = check;
-  run.steps.push(current);
-  if (check.blocked) {
-    run.error = blockReason(check);
-    run.status = 'failed';
-    run.end = Date.now();
-    Object.assign(current, { status: 'failed', result: run.error, preflight: check, end: run.end });
-    return;
-  }
-  const resolved = resolveMemory(data.memories.filter((n) => n.workspace === run.workspace), step, run.item);
-  if (resolved.entries.length) current.memory = resolved.entries;
-  setTimeout(() => {
-    if (run.status !== 'running') return;
-    Object.assign(current, { status: 'passed', tokens: 12840, result: 'Kết quả mẫu của bước ' + step.name + '.', end: Date.now() });
-    if (step.gate) {
-      current.gate = evaluateGate(step.gate, { metrics: step.gate.report ? metrics : undefined, tokens: 12840 }, makeId());
-      if (needsFix(step.gate, current.gate)) {
-        beginDemoFix(run, current, step);
-        return;
-      }
-      current.status = current.gate.status;
-      if (current.status === 'waiting') { run.status = 'waiting'; return; }
-    }
-    const { target, skipped } = routeAfter(run.flow.steps, run.steps.length - 1, current.status);
-    run.steps.push(...skipped);
-    advance(run, target);
-  }, 2100);
 }
 
 function artifacts(key) {
@@ -287,73 +217,13 @@ function beginDemoFix(run, record, step) {
   const initialFile = demoReport(run, step.gate.report, demoTestCases({ item: run.item, report: path }));
   record.gate.reportFile = initialFile;
   record.gate.repair = { rounds: [], tokens: 0, elapsed: 0, baseline: metrics, initialFile, initialTokens: record.tokens };
-  nextDemoRound(run, record, step);
-}
-
-function nextDemoRound(run, record, step) {
-  const { gate } = record;
-  const { repair } = gate;
-  const config = step.gate.autoFix;
-  const number = repair.rounds.length + 1;
-  if (needsFix(step.gate, gate) && number <= config.rounds) {
-    if (config.approval && !repair.authorization) {
-      record.gate = fixReview(gate, makeId());
-      record.status = run.status = 'waiting';
-      return;
-    }
-    const round = { number, before: gate.metrics, beforeFile: gate.reportFile, decision: repair.authorization, phases: [] };
-    delete repair.authorization;
-    repair.rounds.push(round);
-    record.status = run.status = gate.status = 'running';
-    delete record.end;
-    const simulatePhase = (i) => {
-      const key = Object.keys(phases)[i];
-      const phase = { key, skill: config[key], start: Date.now(), status: 'running' };
-      round.phases.push(phase);
-      setTimeout(() => {
-        if (run.status !== 'running') return;
-        const tokens = [2150, 3680, 1320][i];
-        Object.assign(phase, { status: 'passed', end: Date.now(), tokens, result: [
-          'Đã đối chiếu điều kiện gửi duyệt và cách lưu nội dung khi có lỗi.',
-          'Đã sửa xử lý trạng thái bài viết và khôi phục dữ liệu bản nháp.',
-          'Đã chạy lại Playwright trên dữ liệu mô phỏng.',
-        ][i] });
-        record.tokens += tokens;
-        gate.tokens = record.tokens;
-        repair.tokens += tokens;
-        repair.elapsed += phase.end - phase.start;
-        if (repair.tokens > config.tokens || (step.gate.maxTokens != null && record.tokens > step.gate.maxTokens)) {
-          repair.stop = 'Vượt ngân sách token.';
-          record.gate = { ...gate, status: 'failed', invalid: true, reasons: [repair.stop] };
-        } else if (i < 2) return simulatePhase(i + 1);
-        else {
-          const before = demoReports.get(round.beforeFile).cases;
-          const after = before.map((row) => row.status === 'failed' ?
-            { ...row, status: 'passed', errors: [], traces: [] } : row);
-          const reportFile = demoReport(run, 'orbit-fix-' + number + '-demo.json', after);
-          const next = { ...metrics, passed: 4, failed: 0 };
-          Object.assign(round, { after: next, reportFile, ...fixDelta(before, after) });
-          record.gate = { ...evaluateGate(step.gate, { metrics: next, reportFile, tokens: record.tokens }, makeId()), repair };
-          record.result = 'Đã sửa TC-02 và TC-04. Còn một ca bỏ qua.';
-        }
-        record.end = Date.now();
-        nextDemoRound(run, record, step);
-      }, 2300);
-    };
-    simulatePhase(0);
-    return;
-  }
-  record.status = gate.status;
-  if (record.status === 'waiting') { run.status = 'waiting'; return; }
-  const { target, skipped } = routeAfter(run.flow.steps, run.steps.length - 1, record.status);
-  run.steps.push(...skipped);
-  advance(run, target);
+  record.gate = fixReview(record.gate, makeId());
 }
 
 const fixExample = { id: 'demo-fix', workspace: 'demo', item: items[6].key, flow: fixFlow, status: 'waiting',
   createdAt: now - 150000, start: now - 150000, source: 'manual', steps: fixFlow.steps.slice(0, 4).map((step, index) =>
     ({ ...step, status: 'passed', start: now - 150000 + index * 30000, end: now - 120000 + index * 30000, tokens: 3200 })) };
-const fixStep = { name: 'Kiểm thử', start: now - 30000, end: now - 10000, tokens: 12840,
+const fixStep = { name: 'Kiểm thử', status: 'waiting', start: now - 30000, end: now - 10000, tokens: 12840,
   result: 'TC-02 chưa chuyển sang Đang duyệt. TC-04 mất nội dung khi gửi lại.',
   gate: evaluateGate(fixFlow.steps[4].gate, { metrics, tokens: 12840 }, 'demo-fix') };
 fixExample.steps.push(fixStep);
@@ -374,65 +244,6 @@ function releaseFile(key) {
     summary: report && { ...summarizeCases(demoTestCases({ item: key, report })), detailed: true } };
 }
 
-let preview;
-function demoBatch({ token, items }) {
-  if (preview?.token !== token || preview.flow.workspace !== data.active) throw new Error('Kiểm tra lại trước khi chạy.');
-  const flow = preview.flow;
-  preview = null;
-  const queue = items.map((item) => ({ item, id: makeId(), workspace: data.active, flow, status: 'queued',
-    source: 'manual', createdAt: Date.now(), steps: [] }));
-  data.runs.unshift(...queue);
-  function next() {
-    const run = queue.shift();
-    if (!run) return;
-    if (run.status === 'queued') advance(run);
-    const timer = setInterval(() => {
-      if (run.status !== 'running') { clearInterval(timer); next(); }
-    }, 300);
-  }
-  const result = queue.map(({ item, id }) => ({ item, id }));
-  next();
-  return result;
-}
-
-function demoEnqueue(task) {
-  const result = simulate({ ...task, id: makeId() });
-  data.runs.find((r) => r.id === result.id).source = 'automation';
-  return result.id;
-}
-
-function demoAutomation(action, payload) {
-  if (payload.workspace !== data.active) throw new Error('Checkout đã thay đổi.');
-  syncEvents(data);
-  if (action === 'automationBoard') return structuredClone(automationBoard(data, data.active));
-  const event = data.automationEvents.find((e) => e.workspace === data.active && e.id === payload.eventId && e.status === 'pending');
-  const rule = data.automations.find((r) => r.workspace === data.active && r.id === (event?.ruleId || payload.id));
-  const flows = data.flows.filter((f) => f.workspace === data.active);
-  if (action === 'preflight' && rule) return demoCheck({ workspace: data.active, flow: rule.flow, item: event?.item || payload.item });
-  data.automationVersion++;
-  if (action === 'saveAutomation') {
-    const fields = normalizeRule(payload, flows);
-    const saved = { ...fields, workspace: data.active, id: rule?.id || makeId(), revision: makeId(), updated: Date.now(),
-      enabled: false, flow: structuredClone(flows.find((f) => f.id === fields.flowId)) };
-    if (rule) invalidate(data, rule, 'Quy tắc đã thay đổi.');
-    data.automations = [saved, ...data.automations.filter((r) => r !== rule)];
-    return { id: saved.id };
-  }
-  if (action === 'scanAutomation') return true;
-  if (!rule) throw new Error('Không tìm thấy quy tắc.');
-  if (action === 'setAutomation') {
-    invalidate(data, rule, 'Quy tắc đã tạm dừng hoặc bị xóa.');
-    if (payload.action === 'delete') data.automations = data.automations.filter((r) => r !== rule);
-    else Object.assign(rule, { enabled: payload.action === 'enable', revision: makeId(), lastScan: Date.now() });
-  } else if (action === 'simulateAutomation') {
-    detect(data, rule, { item: payload.item, detail: triggers[rule.trigger] + ' · Sự kiện mẫu' }, Date.now(), makeId, demoEnqueue);
-  } else if (action === 'decideAutomation' && event) {
-    if (payload.approved) dispatch(data, rule, event, Date.now(), demoEnqueue);
-    else Object.assign(event, { status: 'rejected', reason: 'Bạn đã từ chối.' });
-  }
-  return true;
-}
-
 data.automations = [
   ['spec', 'Rà soát khi đổi đặc tả', savedReview, 'review', 'QLTruyenThong'],
   ['created', 'Khởi tạo hồ sơ công việc', factory, 'review', ''],
@@ -444,124 +255,11 @@ data.automations = [
   ...(i === 3 && { sourceId: factory.id, sourceName: factory.name }),
 }));
 for (const [index, item, detail] of [[1, 1, 'Đã phát hiện thư mục mới'], [2, 5, '2 ca lỗi · results.json'], [0, 9, 'Nội dung spec.md đã thay đổi']]) {
-  detect(data, data.automations[index], { item: items[item].key, detail }, now - (index + 1) * 90000, makeId, demoEnqueue);
+  detect(data, data.automations[index], { item: items[item].key, detail }, now - (index + 1) * 90000, makeId);
 }
 
-// Capture examples before the interactive demo can change its active checkout or runs.
 const files = artifacts(items[0].key);
 export const tourExample = {
   ...state(), items, automation: automationBoard(data, 'demo'), memories: structuredClone(exampleNotes), releaseFiles: items.map((r) => releaseFile(r.key)), skills: demoSkills, files,
   cases: files.reports.filter((file) => file.group).map(({ path }) => demoTestCases({ item: items[0].key, report: path })),
 };
-
-export async function demoSdlc(action, payload) {
-  if (action === 'state') return state(payload);
-  if (action === 'automationBoard' || action.endsWith('Automation')) return demoAutomation(action, payload);
-  if (action === 'preflight' && payload.automation) return demoAutomation(action, payload.automation);
-  if (['memories','saveMemory','archiveMemory'].includes(action)) {
-    if (payload.workspace !== data.active) throw new Error('Checkout đã thay đổi.');
-    const notes = data.memories.filter((n) => n.workspace === data.active);
-    if (action === 'memories') return structuredClone(notes);
-    const note = changeMemory(notes, data.runs, action, payload, makeId, Date.now());
-    data.memories = [note, ...data.memories.filter((n) => n.id !== note.id)];
-    data.memoryVersion++;
-    return { id: note.id };
-  }
-  if (['savePreset', 'pinPreset', 'removePreset'].includes(action)) return editPreset(data, action, payload, makeId);
-  if (action === 'select') { data.active = payload; return state(); }
-  if (action === 'release') return payload.items.map(releaseFile);
-  if (action === 'previewBatch') {
-    const flow = data.flows.find((f) => f.id === payload.flowId && f.workspace === data.active);
-    const reports = payload.items.map((item) => {
-      const report = demoCheck({ item, flow, workspace: data.active });
-      if (data.runs.some((r) => r.workspace === data.active && r.item === item && busyItem(r))) report.blocked = true;
-      return report;
-    });
-    preview = { flow, reports, token: makeId() };
-    return preview;
-  }
-  if (action === 'runBatch') return demoBatch(payload);
-  if (action === 'items') return checkoutItems();
-  if (action === 'artifacts') return artifacts(payload);
-  if (action === 'testSummary') return { ...summarizeCases(demoTestCases(payload)), detailed: true };
-  if (action === 'testReport') return demoTestCases(payload).map(({ traces, ...entry }) => ({ ...entry, hasTrace: traces.length > 0 }));
-  if (action === 'testTraces') {
-    const entry = demoTestCases(payload).find(({ id }) => id === payload.caseId);
-    return entry?.traces.map(({ attempt }, index) => ({ index, attempt, name: 'trace.zip' })) || [];
-  }
-  if (action === 'agents') return demoAgents;
-  if (action === 'preflight') {
-    const task = payload.runId ? demoRetry(payload) : payload.jobId ? data.jobs.find((row) => row.id === payload.jobId) :
-      { workspace: data.active, item: payload.item, flow: normalizeFlow(payload.flow) };
-    if (!task) throw new Error('Không tìm thấy lịch đã chọn.');
-    return demoCheck(task, Boolean(payload.schedule || payload.jobId));
-  }
-  if (action === 'skills') return demoSkills;
-  if (action === 'retryOptions') {
-    const issue = checkoutOverview(data.runs, []).issues.find(({ id }) => id === payload);
-    if (!issue?.retryStep) return { error: 'Không tìm thấy bước lỗi để sửa.' };
-    const original = data.runs.find(({ id }) => id === issue.id);
-    const { prompt, skill } = original.flow.steps[issue.retryStep.index];
-    return { prompt, skill, skills: demoSkills };
-  }
-  if (action === 'read') {
-    const listing = artifacts(payload.item);
-    const file = [...listing.documents, ...listing.reports].find((row) => row.path === payload.path);
-    if (!file) throw new Error('Không tìm thấy tệp của work item này.');
-    const cases = file.kind === 'report' && file.name.endsWith('.json') ? demoTestCases({ ...payload, report: file.path }) : null;
-    const results = cases && { metrics: summarizeCases(cases).metrics,
-      failures: cases.filter((row) => row.status === 'failed').map((row) => ({ name: row.title, detail: row.errors[0] })) };
-    return { ...file, text: specs[file.name] || JSON.stringify(results?.metrics || { workItem: payload.item.split('/').at(-1), dataset: 'publish-fixture' }, null, 2), results };
-  }
-  if (action === 'save') {
-    const old = data.flows.find((row) => row.id === payload.id && row.workspace === data.active);
-    const normalized = normalizeFlow(payload);
-    const flow = { ...normalized, workspace: data.active, id: payload.id || makeId(),
-      steps: normalized.steps.map((step, i) => ({ ...step, id: payload.steps[i].id || makeId() })) };
-    recordEditorChanges(data, old, flow, makeId, Date.now());
-    data.flows = old ? data.flows.map((row) => row === old ? flow : row) : [...data.flows, flow];
-    return flow;
-  }
-  if (action === 'promoteRetry') {
-    const run = data.runs.find((row) => row.id === payload.runId && row.workspace === data.active);
-    const index = data.flows.findIndex((row) => row.id === run?.flow.id && row.workspace === run?.workspace);
-    const previous = data.flows[index];
-    const updated = promoteRetryInput(run, previous, payload.field, payload.expected);
-    const origin = { kind: 'retry', runId: run.id, item: run.item, at: run.createdAt };
-    recordStepInput(data, updated.flow, updated.flow.steps[updated.index], payload.field, previous.steps[updated.index][payload.field] ?? '',
-      origin, makeId(), Date.now());
-    data.flows[index] = updated.flow;
-    return updated;
-  }
-  if (action === 'stepHistory') return structuredClone(stepInputHistory(data, payload));
-  if (action === 'restoreStep') return restoreStepInput(data, payload, makeId(), Date.now());
-  if (action === 'retry') {
-    const { workspace, item, flow, steps, retry } = demoRetry(payload);
-    return simulate({ id: crypto.randomUUID(), workspace, item, flow },
-      steps.slice(0, retry.from).map((step) => step.status === 'skipped' ? step : { ...step, reused: true }), retry);
-  }
-  if (action === 'run' || action === 'schedule') {
-    const flow = data.flows.find((row) => row.id === payload.flowId);
-    const record = { id: crypto.randomUUID(), workspace: data.active, item: payload.item, flow };
-    if (action === 'schedule') {
-      data.jobs.unshift({ ...record, enabled: true, nextAt: payload.schedule.at, frequency: payload.schedule.frequency, zone: payload.schedule.zone });
-    } else return simulate(record);
-    return { id: record.id };
-  }
-  if (action === 'removeSchedule') data.jobs = data.jobs.filter((entry) => entry.id !== payload);
-  if (action === 'decide') {
-    const run = data.runs.find((row) => row.id === payload.runId && row.workspace === data.active);
-    decideGate(run, payload, Date.now());
-    if (run.steps[run.continueAt]?.gate?.repair?.authorization) {
-      nextDemoRound(run, run.steps[run.continueAt], run.flow.steps[run.continueAt]);
-    } else advance(run, run.continueAt);
-    return true;
-  }
-  if (action === 'stop') {
-    const run = data.runs.find((entry) => entry.id === payload);
-    run.status = 'stopped';
-    run.end = Date.now();
-    for (const step of run.steps) if (['running', 'waiting'].includes(step.status)) step.status = 'stopped';
-  }
-  return state();
-}

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, ArrowLeft, ArrowRight, ArrowUpRight, BookMarked, BookOpen, CalendarClock, Check, CheckCheck,
-  ChevronRight, CircleAlert, CirclePlay, FileText, FolderOpen, GitBranch, LayoutDashboard, ListChecks, Pencil,
+  ChevronRight, CircleAlert, Download, FileText, FolderOpen, GitBranch, LayoutDashboard, ListChecks, Pencil,
   Rocket, Search, ShieldCheck, Workflow, Zap } from 'lucide-react';
 import { runLabels } from '../server/sdlc-model.mjs';
 import { activityFor, searchItems } from './start-model';
@@ -16,41 +16,45 @@ const destinations = [
   ['release', 'Release', 'Kiểm tra trước khi bàn giao', Rocket],
 ];
 
-export function Welcome({ connect, tryDemo, busy }) {
+export function Welcome({ connect, busy }) {
   return <section className="sdlc-start launch-welcome" aria-label="Kết nối dự án">
     <div className="launch-intro">
       <div className="launch-feature"><WorkshopScene/></div>
-      <div>
+      {connect ? <div>
         <h2>Kết nối dự án đầu tiên</h2>
-        <p>Chọn thư mục dự án đã tải về máy. Orbit tìm work item trong thư mục spec để bạn chọn việc và chạy luồng với Claude Code.</p>
+        <p>Chọn thư mục dự án trên máy để Orbit tìm work item, tài liệu và kết quả kiểm thử của bạn.</p>
         <div className="launch-buttons">
           <button className="button primary" disabled={busy} data-tour="checkout" onClick={connect}><FolderOpen size={16}/>Chọn checkout</button>
-          <button className="button secondary" disabled={busy} onClick={tryDemo}><CirclePlay size={16}/>Thử với dữ liệu mẫu</button>
         </div>
-        <small>Bản mẫu mô phỏng toàn bộ lượt chạy, không cần đăng nhập Claude.</small>
-      </div>
+      </div> : <div>
+        <h2>Mở dự án trong Orbit Desktop</h2>
+        <p>Trình duyệt không kết nối với checkout trên máy. Trong Orbit Desktop, mở <strong>Luồng SDLC → Chọn checkout</strong> để bắt đầu.</p>
+        <div className="launch-buttons">
+          <a className="button primary" href="https://github.com/ngoclp2000/sdlc-ui/releases/latest" target="_blank" rel="noreferrer"><Download size={16}/>Tải Orbit Desktop</a>
+        </div>
+        <small>Windows · macOS · Linux</small>
+      </div>}
     </div>
     <div className="launch-example">
       <h3>Nên chọn thư mục nào?</h3>
-      <p>Ví dụ, nếu spec nằm trong dự án MyProject, hãy chọn thư mục gốc bên dưới.</p>
+      <p>Chọn thư mục gốc của dự án đã tải về máy, nơi chứa <code>.specify</code>.</p>
       <div className="launch-tree">
-        <strong><FolderOpen size={16}/> MyProject <small>Chọn thư mục này</small></strong>
-        <code>└─ .specify</code><code>   └─ specs</code><code>      └─ Dashboard / RC5 / 1301382</code>
-        <code>         └─ spec.md</code>
+        <strong><FolderOpen size={16}/> Thư mục dự án <small>Chọn ở đây</small></strong>
+        <code>└─ .specify</code><code>   ├─ specs</code><code>   └─ tests</code><code>      └─ testdata</code>
       </div>
-      <p>Dự án dùng cấu trúc khác? Bạn có thể đổi đường dẫn spec và test data khi kết nối.</p>
+      <p>Bạn có thể đổi đường dẫn spec và test data khi kết nối.</p>
     </div>
   </section>;
 }
 
-function NoItems({ entry, refresh, edit, demo }) {
+function NoItems({ entry, refresh, edit }) {
   return <div className="launch-blank">
     <FolderOpen size={22}/><h3>Chưa tìm thấy work item</h3>
     <p>Orbit đang tìm trong <code>{entry.specs}</code>. Mỗi work item cần một thư mục có tên là mã số.</p>
-    <code>{entry.specs}/Dashboard/RC5/1301382/spec.md</code>
+    <code>{entry.specs}/&lt;module&gt;/&lt;phiên bản&gt;/&lt;mã work item&gt;/spec.md</code>
     <p>Đồng bộ checkout về máy, sau đó quét lại hoặc chọn đường dẫn khác.</p>
     <div className="launch-buttons"><button className="button primary" onClick={refresh}>Quét lại</button>
-      {!demo && <button className="button secondary" onClick={edit}>Đổi thư mục spec</button>}</div>
+      <button className="button secondary" onClick={edit}>Đổi thư mục spec</button></div>
   </div>;
 }
 
@@ -123,19 +127,19 @@ function FlowList({ flows, pick, design, busy, draft, starter }) {
   if (!options.some((flow) => flow.name === starter.name)) options.splice(draft ? 1 : 0, 0, starter);
   return <>
     <div className="launch-list">
-      {options.map((row) => <button className="launch-row" disabled={busy} key={row === draft ? 'draft' : row.id || 'sample'} onClick={() => pick(row)}>
+      {options.map((row) => <button className="launch-row" disabled={busy} key={row === draft ? 'draft' : row.id || 'starter'} onClick={() => pick(row)}>
         {row === starter ? <BookOpen size={17}/> : <Workflow size={17}/>}
         <span><strong>{row.name || 'Chưa đặt tên'}</strong>
           <small>{row === starter ? 'Đọc spec.md và tóm tắt tiêu chí nghiệm thu' : row.steps.map((s) => s.name).join(' → ')}</small>
         </span>
-        <em>{row === draft ? 'Bản nháp' : row === starter ? 'Mẫu có sẵn' : row.steps.length + ' bước'}</em><ChevronRight size={16}/>
+        <em>{row === draft ? 'Bản nháp' : row.steps.length + ' bước'}</em><ChevronRight size={16}/>
       </button>)}
     </div>
     <button className="launch-link launch-more" disabled={busy} onClick={design}><Pencil size={14}/>Thiết kế luồng trong Factory</button>
   </>;
 }
 
-function Summary({ flow, busy, edit, check, demo, active, open }) {
+function Summary({ flow, busy, edit, check, active, open }) {
   return <>
     <div className="launch-steps">
       {flow.steps.map((step,index) => <details key={index} open={flow.steps.length === 1}>
@@ -145,8 +149,7 @@ function Summary({ flow, busy, edit, check, demo, active, open }) {
       </details>)}
     </div>
     {active ? <button className="button secondary" onClick={() => open(active, 'cockpit')}>Work item đang bận · Mở Cockpit</button> :
-      <><p className="launch-note">{demo ? 'Mô phỏng bằng dữ liệu mẫu. Không gọi Claude hay ghi tệp.' :
-        'Preflight kiểm tra điều kiện trước. Sau khi bạn xác nhận, Orbit sẽ chạy Claude Code và có thể tiêu tốn token.'}</p>
+      <><p className="launch-note">Preflight kiểm tra điều kiện trước. Sau khi bạn xác nhận, Orbit sẽ chạy Claude Code và có thể tiêu tốn token.</p>
       <div className="launch-buttons">
         <button className="button primary" disabled={busy} onClick={check}><ListChecks size={16}/>Kiểm tra trước khi chạy<ArrowRight size={15}/></button>
         <button className="button secondary" disabled={busy} onClick={edit}><Pencil size={14}/>Tùy chỉnh</button>
@@ -154,7 +157,7 @@ function Summary({ flow, busy, edit, check, demo, active, open }) {
   </>;
 }
 
-export default function SdlcStart({ state, items, entry, chosen, flow, draft, starter, selectItem, selectFlow, busy, demo, open,
+export default function SdlcStart({ state, items, entry, chosen, flow, draft, starter, selectItem, selectFlow, busy, open,
   check, go, automation, refresh, edit, loadingError }) {
   const [step, setStep] = useState(0);
   const [query, search] = useState('');
@@ -179,12 +182,12 @@ export default function SdlcStart({ state, items, entry, chosen, flow, draft, st
             <ArrowLeft size={14}/> {selected.key}</button>}
           <h2 tabIndex={-1} ref={heading}>{['Chọn work item', 'Chọn luồng cho #' + selected?.id, flow.name][stage]}</h2>
           {!items && !loadingError ? <p role="status" className="launch-hint">Đang đọc thư mục spec…</p> :
-            !items?.length ? <NoItems {...{entry, refresh, edit, demo}}/> :
+            !items?.length ? <NoItems {...{entry, refresh, edit}}/> :
             stage === 0 ? <><p>Chọn công việc để bắt đầu. Mở Cockpit để theo dõi công việc đang chạy.</p>
               <ItemList {...{items, activity, open, busy, query, search}} select={(item) => { selectItem(item.key); setStep(1); }}/></> :
-            stage === 1 ? <><p>{state.flows.length ? 'Chọn luồng để xem từng bước, prompt và tệp đầu ra.' : 'Thử mẫu một bước dưới đây hoặc tự thiết kế luồng.'}</p>
+            stage === 1 ? <><p>{state.flows.length ? 'Chọn luồng để xem từng bước, prompt và tệp đầu ra.' : 'Chọn Rà soát đặc tả để đọc spec.md hoặc tự thiết kế luồng.'}</p>
               <FlowList flows={state.flows} {...{busy, draft, starter}} pick={(row) => { if (selectFlow(row)) setStep(2); }} design={() => go('factory', true)}/></> :
-            <Summary {...{flow, busy, check, demo, open}} active={activity.occupied.get(chosen)} edit={() => go('factory', true)}/>}
+            <Summary {...{flow, busy, check, open}} active={activity.occupied.get(chosen)} edit={() => go('factory', true)}/>}
         </div>
       </section>
       <ActivityList {...{activity, open, automation, busy}}/>

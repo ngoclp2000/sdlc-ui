@@ -51,22 +51,11 @@ if (args.join(' ') === 'auth status') {
   const button = (name) => page.getByRole('button', { name, exact: true }).click();
   await page.waitForSelector('.tour-trigger');
   await button('Luồng SDLC');
-  await button('Thử với dữ liệu mẫu');
+  await page.locator('.launch-welcome').waitFor();
+  assert.equal(await page.locator('.launch-welcome button').count(), 1);
+  assert.doesNotMatch(await page.locator('.sdlc').innerText(), /dữ liệu mẫu|bản mẫu|MISA|1301382/i);
   const search = page.getByRole('searchbox', { name: 'Tìm work item' });
-  await search.fill('dieu chinh #1301655');
-  await page.locator('.launch-row').click();
   const starter = page.locator('.launch-row').filter({ hasText: 'Rà soát đặc tả' });
-  await starter.click();
-  await button('Luồng chạy');
-  await page.locator('.launch-row').filter({ hasText:'Review spec và testcase' }).click();
-  await button('Work item');
-  assert.equal(await search.inputValue(), 'dieu chinh #1301655');
-  await page.locator('.launch-row').click();
-  await starter.click();
-  await button('Kiểm tra trước khi chạy');
-  await page.locator('.pf-dialog .primary:enabled').click();
-  await page.locator('.cp-heading').getByText(/1301655/).first().waitFor();
-  await button('Thoát bản mẫu');
   await button('Chọn checkout');
   assert.equal((await ipc('state')).workspaces.length, 0);
   assert.equal((await ipc('state')).runs.length, 0);
@@ -75,6 +64,15 @@ if (args.join(' ') === 'auth status') {
   await page.locator('.sdlc-checkout [role=alert]').waitFor();
   await page.locator('.sdlc-checkout input').first().fill(checkout);
   await button('Lưu checkout');
+  await page.locator('.launch-row').waitFor();
+  assert.equal(await page.locator('.launch-row').count(), 1);
+  assert.match(await page.locator('.launch-row').innerText(), /1301382/);
+  await search.fill('RC5 #1301382');
+  await page.locator('.launch-row').click();
+  await starter.click();
+  await button('Luồng chạy');
+  await button('Work item');
+  assert.equal(await search.inputValue(), 'RC5 #1301382');
   await page.locator('.launch-row').click();
   await starter.click();
   await button('Kiểm tra trước khi chạy');
@@ -83,7 +81,7 @@ if (args.join(' ') === 'auth status') {
   assert.equal((await ipc('state')).runs.length, 0);
   assert.equal((await ipc('state')).flows.length, 0);
   await button('Tổng quan');
-  console.log('Packaged first launch passed. Sample isolated, checkout connected, blocked Preflight did not run or save.');
+  console.log('Packaged first launch passed. No sample project, checkout connected, blocked Preflight did not run or save.');
 
   await ipc('save', { name: 'Local test', steps: [{
     name: 'Review', skill: '', prompt: 'Review the spec', output: 'review.md', preflight: { spec: 'required', testcase: 'required' },

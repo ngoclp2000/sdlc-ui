@@ -134,7 +134,7 @@ export const localSteps = [
   step('local', '.pm-picker', 'Chọn kiến thức cho trạm', 'Ghim phiên bản, xem nội dung và kiểm tra phạm vi trước khi lưu. Có thể cập nhật từng ghi chú nếu có bản mới.'),
   step('local', '.pm-capture', 'Lưu kinh nghiệm từ kết quả', 'Rút gọn kết quả, kiểm tra dữ liệu nhạy cảm, chọn phạm vi rồi mới lưu.'),
   ...tours.find((tour) => tour.id === 'release').steps,
-  step('local', '.sdlc-start', 'Kết nối dự án đầu tiên', 'Chọn thư mục gốc chứa .specify trên máy hoặc thử với dữ liệu mẫu để làm quen trước khi kết nối.'),
+  step('local', '.sdlc-start', 'Kết nối dự án đầu tiên', 'Trong Orbit Desktop, bấm Chọn checkout và chọn thư mục gốc chứa .specify trên máy.'),
   step('local', '.sdlc-view-tabs', 'Chuyển khu vực SDLC', 'Tổng quan gom việc của mọi checkout. Cockpit theo dõi một work item. Work items mở tài liệu và lịch chạy. Factory dùng để thiết kế luồng hoặc theo dõi từng trạm.'),
   step('local', '[aria-label="Nội dung work item"]', 'Kiểm tra hồ sơ công việc', 'Chọn Tài liệu để đọc spec, Kết quả để so sánh testcase hoặc Lần chạy để xem lịch sử Claude.'),
   step('local', '[aria-label="Điều phối"]', 'Điều phối work item', 'Chọn Luồng chạy để sửa các bước hoặc Lịch chạy để hẹn giờ cho work item này.'),

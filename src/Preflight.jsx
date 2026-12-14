@@ -78,7 +78,7 @@ export function PreflightHistory({ report }) {
   </details>;
 }
 
-export function PreflightDialog({ scan, action, close, demo }) {
+export function PreflightDialog({ scan, action, close }) {
   const panel = useRef(null);
   const [report, setReport] = useState(null);
   const [filter, setFilter] = useState('');
@@ -107,7 +107,7 @@ export function PreflightDialog({ scan, action, close, demo }) {
 
   return <dialog ref={panel} className="dialog pf-dialog" aria-labelledby="pf-title" onCancel={() => close()}>
     <header><span className="sdlc-panel-icon"><ListChecks size={18} /></span>
-      <div><h2 id="pf-title">Preflight Check</h2><p>{action.context}{demo && ' · Dữ liệu mẫu'}</p></div>
+      <div><h2 id="pf-title">Preflight Check</h2><p>{action.context}</p></div>
       <button type="button" className="icon-button" aria-label="Đóng Preflight" onClick={() => close()}><X size={18} /></button>
     </header>
     {loading ? <p role="status" className="pf-loading">Đang kiểm tra môi trường và đầu vào…</p> :

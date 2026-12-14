@@ -76,14 +76,6 @@ export default function SdlcFlow({ tab, setTab, flow, setFlow, flows, skills, bu
   const [opened, setOpened] = useState(initialStep);
   useEffect(() => { if (initialStep >= 0) revealStep(initialStep); }, [initialStep]);
   const edit = (index) => { setOpened(index); revealStep(index); };
-  useEffect(() => {
-    if (!item || !run || window.orbitSdlc) return;
-    const url = new URL(window.location.href);
-    if (url.searchParams.get('view') !== 'preflight') return;
-    url.searchParams.delete('view');
-    window.history.replaceState(window.history.state, '', url);
-    void run(edit, true);
-  }, [item]);
   const [at, setAt] = useState('');
   const [frequency, setFrequency] = useState('once');
   const target = useRef(null);

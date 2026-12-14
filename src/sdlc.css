@@ -5,7 +5,7 @@
 .sdlc-header p,.sdlc-context { color:var(--sdlc-muted); font-size:12px; }
 .sdlc-context,.sdlc-header-controls,.sdlc-primary-actions,.sdlc-panel-heading,.sdlc-item-path { display:flex; align-items:center; gap:8px; }
 .sdlc-header-controls { flex-wrap:wrap; justify-content:flex-end; }
-.sdlc-demo,.sdlc-total { padding:3px 7px; background:var(--sdlc-chip); color:var(--sdlc-muted); border-radius:5px; font-size:10px; white-space:nowrap; }
+.sdlc-total { padding:3px 7px; background:var(--sdlc-chip); color:var(--sdlc-muted); border-radius:5px; font-size:10px; white-space:nowrap; }
 .sdlc-grid { display:grid; grid-template-columns:minmax(157px,.71fr) minmax(0,1.82fr) minmax(270px,1.15fr); gap:12px; align-items:start; }
 .sdlc .panel { min-width:0; border-color:var(--sdlc-edge); background:var(--sdlc-panel); overflow:hidden; }
 .sdlc-panel-heading { padding:12px; border-bottom:1px solid var(--sdlc-edge); }

@@ -136,12 +136,12 @@ Chạy `npm run demo` để mở dữ liệu mẫu cục bộ. Để chạy bả
 
 ## Bắt đầu luồng SDLC
 
-Mở **Luồng SDLC** trên thanh bên. Nếu chưa có checkout, trên [màn kết nối dự án](images/sdlc-welcome.png), chọn **Thử với dữ liệu mẫu** để làm quen. Orbit mô phỏng lượt chạy trong bộ nhớ, không gửi prompt cho Claude hoặc ghi dữ liệu mẫu vào dự án. Chọn **Thoát bản mẫu** để kết nối thư mục thật. Bản web mở sẵn dự án mẫu tại `?workspace=sdlc`.
+Trong **Orbit Desktop**, mở **Luồng SDLC → Chọn checkout** và chọn thư mục gốc của dự án trên máy. Nếu bạn đã kết nối dự án, Orbit mở danh sách work item của checkout đang chọn. [Bản web](images/sdlc-start.png) chỉ hướng dẫn cách mở dự án trong ứng dụng desktop.
 
-![Ba bước bắt đầu, hoạt động của dự án mẫu và các công cụ SDLC](images/sdlc-start.png)
+![Kết nối thư mục dự án trong Orbit Desktop](images/sdlc-welcome.png)
 
-1. **Work item** — Kiểm tra đường dẫn dưới tiêu đề. Chọn checkout nếu có nhiều dự án. Tìm mã, module hoặc bản phát hành, ví dụ `CongViec RC5 #1301655` trong bản mẫu. Bấm **Chọn**. Các mục đang bận ở cuối danh sách mở thẳng vào Cockpit.
-2. **Luồng chạy** — Thử **Rà soát đặc tả** nếu có `spec.md`. Luồng mẫu dùng một bước, không yêu cầu skill riêng và xuất `spec-review.md`. Bạn cũng có thể chọn luồng đã lưu hoặc mở Factory để thiết kế.
+1. **Work item** — Kiểm tra đường dẫn dưới tiêu đề. Đổi checkout nếu có nhiều dự án. Tìm mã, module hoặc bản phát hành rồi bấm **Chọn**. Các mục đang bận mở thẳng vào Cockpit.
+2. **Luồng chạy** — Chọn luồng đã lưu hoặc mở Factory để thiết kế. Nếu có `spec.md`, bạn có thể dùng **Rà soát đặc tả**. Luồng một bước này đọc spec của work item bạn chọn và xuất `spec-review.md`.
 3. **Kiểm tra** — Mở từng bước để đọc prompt và tên tệp đầu ra. Bấm **Tùy chỉnh** để sửa hoặc **Kiểm tra trước khi chạy** để mở Preflight. Bạn có thể đóng bảng mà chưa lưu hoặc chạy. Sau khi bạn xác nhận, Orbit lưu bản nháp nếu có, xếp hàng và mở đúng lượt trong Cockpit. Lượt chạy thật sử dụng Claude Code và có thể tiêu tốn token.
 
 Bấm bước có dấu tích để đổi lựa chọn. Mục **Hoạt động dự án** đưa yêu cầu duyệt và lỗi lên trước, sau đó là các lượt đang chạy và lịch sắp tới. Dùng **Tổng quan checkout** nếu cần xem nhiều dự án cùng lúc. Các khu vực chuyên sâu có nút **Bắt đầu** để trở về trang này.
@@ -190,11 +190,11 @@ Trong **Luồng SDLC → Automation**, mỗi checkout có bộ quy tắc riêng.
 - Quy tắc ghim bản sao cấu hình luồng đích lúc lưu. Khi sửa luồng trong Factory, mở quy tắc và lưu lại để cập nhật. Sửa, tạm dừng hoặc xóa quy tắc làm hết hiệu lực các yêu cầu chưa duyệt. Các lượt đã xếp hàng vẫn tiếp tục. Dùng **Dừng** ở lần chạy tương ứng nếu cần.
 - SQLite lưu quy tắc, mốc theo dõi và nhật ký qua lần mở lại ứng dụng. Mỗi checkout giữ tối đa 100 yêu cầu đang chờ cùng 200 sự kiện đã kết thúc, bên cạnh các lượt đang xử lý. Khi mở lại, Orbit đối chiếu trạng thái tệp hiện có với mốc đã lưu nên có thể bỏ lỡ các thay đổi trung gian trong lúc tắt máy.
 
-Dùng `?workspace=sdlc&view=automation` trên bản demo và bấm **Tạo sự kiện mẫu** để thử. Mở `?tour=automation` để xem hướng dẫn sáu bước. Demo dùng dữ liệu giả lập trong bộ nhớ.
+Mở `?tour=automation` để xem hướng dẫn sáu bước.
 
 ### Project Memory
 
-Mở **Luồng SDLC → Memory** trong checkout đang làm việc. Thử dữ liệu mẫu ở `?workspace=sdlc&view=memory` hoặc mở `?tour=memory` để xem hướng dẫn.
+Mở **Luồng SDLC → Memory** trong checkout đang làm việc. Mở `?tour=memory` để xem hướng dẫn.
 
 1. Bấm **Thêm ghi chú** để lưu kiến trúc, quy tắc nghiệp vụ, quy ước, lỗi từng gặp hoặc kinh nghiệm. Chọn toàn checkout hoặc một module. Phạm vi module dùng tên thư mục chính xác và áp dụng cho mọi phiên bản của module đó.
 2. Từ **Cockpit** hoặc **Factory → Theo dõi**, chọn trạm rồi bấm **Lưu vào Memory**. Orbit mở kết quả đã ghi nhận để bạn rút gọn, bỏ dữ liệu nhạy cảm và chọn phạm vi. Bấm liên kết trong ghi chú để quay lại trạm gốc nếu lần chạy vẫn còn trong lịch sử.
@@ -203,11 +203,11 @@ Mở **Luồng SDLC → Memory** trong checkout đang làm việc. Thử dữ li
 5. Sửa ghi chú tạo phiên bản mới. Luồng, lịch và lần chạy lại giữ phiên bản đã ghim. Chọn **Cập nhật lên v…** ở từng trạm và lưu luồng để đổi bản. Muốn cập nhật lịch cũ, hãy đặt lại lịch. Trong Memory, chọn bản cũ rồi bấm **Khôi phục bản này** để tạo bản mới từ nội dung đó.
 6. **Lưu trữ** ẩn ghi chú khỏi danh sách chọn. Trạm cần ghi chú đã lưu trữ sẽ bị chặn ở Preflight khi kiểm tra, kể cả lịch tự chạy. Với nhánh chỉ chạy khi lỗi, Orbit kiểm tra lại khi vào trạm. Khôi phục ghi chú hoặc bỏ chọn ở trạm để tiếp tục. Thao tác lưu trữ không xóa nội dung cũ hay dừng CLI đã chạy.
 
-Dữ liệu nằm trong bảng `project_memory` của SQLite cục bộ. Orbit phân tách theo checkout và bỏ liên kết Memory khi lưu mẫu dùng chung. Chỉ các ghi chú được chọn mới được ghép vào yêu cầu gửi Claude. Không lưu mật khẩu, khóa API hoặc thông tin khách hàng. Bản web dùng dữ liệu mô phỏng và mất thay đổi khi tải lại trang.
+Dữ liệu nằm trong bảng `project_memory` của SQLite cục bộ. Orbit phân tách theo checkout và bỏ liên kết Memory khi lưu mẫu dùng chung. Chỉ các ghi chú được chọn mới được ghép vào yêu cầu gửi Claude. Không lưu mật khẩu, khóa API hoặc thông tin khách hàng.
 
 ### Release Command Center
 
-Mở **Luồng SDLC → Release**, chọn checkout, phiên bản và module. Màn hình lấy dữ liệu từ thư mục đã đồng bộ trên máy. Sau khi cập nhật source hoặc báo cáo bên ngoài Orbit, bấm **Làm mới work items**. Bản mẫu ở `?workspace=sdlc&view=release`, hướng dẫn ở `?tour=release`.
+Mở **Luồng SDLC → Release**, chọn checkout, phiên bản và module. Màn hình lấy dữ liệu từ thư mục đã đồng bộ trên máy. Sau khi cập nhật source hoặc báo cáo bên ngoài Orbit, bấm **Làm mới work items**. Mở `?tour=release` để xem hướng dẫn.
 
 - Bấm một nhóm trạng thái để lọc, bấm lại để bỏ lọc. Số đếm phía trên tính theo phiên bản và module. Ô tìm kiếm thu hẹp bảng theo mã, module hoặc tiêu đề. Bấm tên work item để xem lý do, nguồn báo cáo, lịch kế tiếp và liên kết TFS nếu đã cấu hình. Mũi tên cuối dòng mở Cockpit.
 - **Sẵn sàng** cần spec.md và testcase.md có nội dung, bằng chứng triển khai, kết quả kiểm thử hợp lệ với 0 ca lỗi và ít nhất 95% ca đạt. Tổng số ca gồm cả flaky và bỏ qua. Chọn **Tiêu chí** để thay đổi ngưỡng cho bảng và CSV trong phiên xem. Quality Gate của luồng giữ nguyên.
@@ -218,7 +218,7 @@ Mở **Luồng SDLC → Release**, chọn checkout, phiên bản và module. Mà
 
 ### Work Item Cockpit
 
-Trong **Luồng SDLC**, bấm một lần chạy ở **Tổng quan checkout** hoặc chọn **Work items → Mở Cockpit**. Bấm mã work item để tìm theo module, bản phát hành hoặc mã. Chế độ tự động ưu tiên lần đang chạy, chờ duyệt, xếp hàng rồi mới tới lần gần nhất. Chọn một dòng lịch sử để giữ nguyên lần đó khi có dữ liệu mới. Bản mẫu có tại `?workspace=sdlc&view=cockpit&run=current-review` và tour tại `?tour=cockpit`.
+Trong **Luồng SDLC**, bấm một lần chạy ở **Tổng quan checkout** hoặc chọn **Work items → Mở Cockpit**. Bấm mã work item để tìm theo module, bản phát hành hoặc mã. Chế độ tự động ưu tiên lần đang chạy, chờ duyệt, xếp hàng rồi mới tới lần gần nhất. Chọn một dòng lịch sử để giữ nguyên lần đó khi có dữ liệu mới. Mở `?tour=cockpit` để xem hướng dẫn.
 
 - Bấm trạm để xem prompt, phản hồi, bàn giao và agent do Claude ghi nhận trong khoảng thời gian của trạm. **Mở session** hoặc **Phát lại** đi tới agent đã chọn. **Về Cockpit** trở về lần chạy vừa xem.
 - Thời gian tính từ lúc bắt đầu, gồm cả lúc chờ duyệt. Token tính cả đầu vào, đầu ra và cache. Trạm đang chạy dùng số tạm tính từ transcript. Khi hoàn tất, Orbit dùng số CLI trả về. Từ 0.15.0, mọi trạm đều lưu số này nếu có. Lần chạy cũ thiếu số liệu sẽ có nhãn báo thiếu. Trạm dùng lại từ lần trước không bị tính hai lần.
@@ -249,8 +249,6 @@ Orbit tìm `playwright.config.*` trong thư mục gốc, `tests`, `.specify/test
 - Khi tới lượt, sau khi duyệt Quality Gate và trước mỗi trạm, Orbit kiểm tra lại các điều kiện liên quan. Nếu bị chặn, Orbit dừng trước khi gửi prompt của bước đó. Các bước đã chạy vẫn giữ kết quả.
 - Luồng đang chạy hoặc xếp hàng trên cùng work item chặn lượt trùng. Luồng chờ duyệt chỉ gây cảnh báo. Nếu một lịch hằng ngày còn lượt trước đang chờ duyệt, Orbit giữ lượt đó và bỏ qua kỳ trùng.
 - Mỗi lịch giữ bản cấu hình lúc đặt. Lượt bị chặn xuất hiện trong **Tổng quan checkout**, có thông báo desktop nếu hệ điều hành cho phép và không tự thử lại ngay. Lịch hằng ngày vẫn chạy vào kỳ tiếp theo. Mở **Lần chạy → Preflight** để xem kết quả lưu trong SQLite.
-
-Bản web mẫu dùng `?workspace=sdlc&view=preflight` để xem ví dụ work item đang bận. Bản này dùng dữ liệu mô phỏng và không truy cập máy của bạn.
 
 ### SDLC Factory 2.0
 
@@ -284,7 +282,7 @@ Trong **Factory → Thiết kế**, bật **Quality Gate** ở trạm cần ki�
 
 #### Auto Fix & Verify
 
-Mở **Factory → Thiết kế → Thư viện → Auto Fix & Verify → Tạo luồng** hoặc bật **Quality Gate → Kiểm tra Playwright → Auto Fix & Verify** ở trạm kiểm thử. Lưu luồng sau khi cấu hình. Tính năng này mặc định tắt với luồng cũ. Bản mẫu tại `?workspace=sdlc&view=cockpit&run=demo-fix` cho phép thử duyệt, theo dõi ba pha và xem thay đổi. Mở `?tour=repair` để xem hướng dẫn.
+Mở **Factory → Thiết kế → Thư viện → Auto Fix & Verify → Tạo luồng** hoặc bật **Quality Gate → Kiểm tra Playwright → Auto Fix & Verify** ở trạm kiểm thử. Lưu luồng sau khi cấu hình. Tính năng này mặc định tắt với luồng cũ. Mở `?tour=repair` để xem hướng dẫn.
 
 1. Orbit yêu cầu báo cáo Playwright mới. Chỉ khi có ca lỗi và kết quả dưới ngưỡng thì vòng sửa mới được kích hoạt. Lỗi CLI, thiếu báo cáo hoặc chỉ có ca bỏ qua không kích hoạt sửa mã.
 2. Mặc định Orbit chờ **Duyệt vòng sửa** trước mỗi vòng. Kiểm tra checkout, ca lỗi và skill, rồi ghi chỉ dẫn nếu cần. **Không sửa** đi theo nhánh lỗi đã cấu hình. **Dừng** kết thúc lần chạy. Vòng chờ duyệt được lưu trong SQLite, giữ chỗ cho work item này và nhường hàng đợi cho việc khác. Khi duyệt, Orbit kiểm tra lại điều kiện trước khi tiếp tục.

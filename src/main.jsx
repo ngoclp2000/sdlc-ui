@@ -299,6 +299,7 @@ function App() {
   const [replaying, setReplaying] = useState(() => target.at !== null && Boolean(chosen));
   const library = target.library;
   const workspace = target.workspace;
+  const webSdlc = workspace === 'sdlc' && typeof window.orbitSdlc !== 'function';
   const updates = useUpdateState();
   const attentionQuery = chosen || library || (workspace && workspace !== 'alerts') ? '' : '?' + new URLSearchParams({ attention: '1', usageAlerts: JSON.stringify(warningSettings) });
   const live = useSessions(chosen, refresh, filter, replaying, library, attentionQuery);
@@ -354,14 +355,14 @@ function App() {
   }, [chosen]);
   const demoFinished = demoStep === demoLength;
   useEffect(() => {
-    if ((!demo && !(live.demoOnly && workspace === 'sdlc')) || !demoPlaying || demoFinished || replaying || library) return;
+    if (!demo || !demoPlaying || demoFinished || replaying || library) return;
     const timer = setTimeout(() => {
       const time = Date.now();
       setSample((previous) => advanceDemo(previous, demoStep, time));
       setDemoStep(demoStep + 1);
     }, 5_200);
     return () => clearTimeout(timer);
-  }, [demo, demoPlaying, demoFinished, demoStep, replaying, library, live.demoOnly, workspace]);
+  }, [demo, demoPlaying, demoFinished, demoStep, replaying, library]);
   const toggleDemo = () => {
     if (demoFinished) {
       setSample(createDemo(sampleSize));
@@ -509,10 +510,10 @@ function App() {
         <button className={'nav-item notes-nav' + (workspace === 'release-notes' ? ' active' : '')} title="Release Notes"
           onClick={() => showWorkspace('release-notes')}><NotebookText size={17}/><span>Release Notes</span></button>
       </nav>
-      <div className="sidebar-bottom">
+      {!(webSdlc && live.demoOnly) && <div className="sidebar-bottom">
         <span className="connector-icon"><Code2 size={16} /></span>
         <span><strong>Claude Code</strong><small><i className={'state-dot ' + (demo ? 'demo' : live.ready && !live.error ? 'active' : 'idle')} />{demo ? 'Dữ liệu mẫu' : 'Nguồn cục bộ'}</small></span>
-      </div>
+      </div>}
     </aside>
 
     <div className="workspace">
@@ -522,8 +523,8 @@ function App() {
           <TourLauncher Inspector={Inspector} Timeline={Timeline} />
           {['available', 'downloaded'].includes(updates?.status) && <button className="button secondary update-indicator" type="button"
             onClick={() => showWorkspace('updates')}><i className="state-dot active" />Có bản Orbit mới</button>}
-          <span className={'connection' + (demo || replaying ? ' demo' : '')}><i />{replaying ? 'Đang phát lại' : demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>
-          {!demo && !replaying && <button type="button" className="icon-button refresh" title="Làm mới session" aria-label="Làm mới session" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
+          {webSdlc ? <span className="connection demo">Bản web</span> : <span className={'connection' + (demo || replaying ? ' demo' : '')}><i />{replaying ? 'Đang phát lại' : demo ? 'Mô phỏng' : live.error ? 'Mất kết nối' : live.ready ? 'Kết nối cục bộ' : 'Đang kết nối'}</span>}
+          {!webSdlc && !demo && !replaying && <button type="button" className="icon-button refresh" title="Làm mới session" aria-label="Làm mới session" onClick={() => setRefresh(refresh + 1)}><RefreshCw size={16} /></button>}
         </div>
       </header>
       <main className="content" id="session" tabIndex={-1}>
@@ -534,7 +535,7 @@ function App() {
         </> : overview ? <>
           {live.error && <div className="notice" role="status"><CircleAlert size={17} />{live.error}</div>}
           {workspace === 'release-notes' ? <Suspense fallback={<p>Đang mở Release Notes…</p>}><ReleaseNotes onChoose={showWorkspace}/></Suspense>
-            : workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live} sample={{ ...sample, usage: demoUsage }}
+            : workspace === 'sdlc' ? <Suspense fallback={<p>Đang mở Luồng SDLC…</p>}><SdlcWorkspace catalog={live}
               limits={warningSettings.limits} openSession={choose} /></Suspense> : workspace ? <WorkspaceTools active={workspace} onChoose={showWorkspace} open={choose} catalog={live} demo={sample}
             recording={demoRecording} settings={warningSettings} updates={updates} previewInbox={previewInbox} setPreviewInbox={setPreviewInbox} /> :
             <Overview catalog={live} demo={sample} demoUsage={demoUsage} warningSettings={warningSettings} open={choose} reload={() => setRefresh(refresh + 1)}
