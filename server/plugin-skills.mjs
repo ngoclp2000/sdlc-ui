@@ -14,9 +14,37 @@ function inside(parent, child) {
   return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
 }
 
+// SDLC stores a canonical checkout, whereas Claude can record an alias
+// (e.g. /var on macOS or a Windows short path). Resolve each distinct root once.
+// Old transcript directories may no longer exist, so retain a lexical fallback.
+async function matchingProjects(registry, cwd, configDir) {
+  const matches = new Map();
+  const parents = new Set();
+  if (!cwd) return { matches, parents };
+  const projects = new Set();
+  for (const entries of Object.values(registry)) {
+    for (const entry of paths(entries)) {
+      if (entry?.projectPath) projects.add(entry.projectPath);
+    }
+  }
+  if (!projects.size) return { matches, parents };
+  const canonical = await realpath(cwd).catch(() => null);
+  for (const value of projects) {
+    const root = workspacePath(value, configDir);
+    if (!root) continue;
+    const actual = canonical && await realpath(root).catch(() => null);
+    const project = actual || root;
+    const current = actual ? canonical : cwd;
+    if (!inside(project, current)) continue;
+    matches.set(value, project);
+    if (path.relative(project, current)) parents.add(project);
+  }
+  return { matches, parents };
+}
+
 // Only consider the installed version for this checkout. The cache also holds
 // old versions and uninstalled plugins, and is not an inventory.
-function installations(registry, enabled, configDir, cwd, pluginDir) {
+function installations(registry, enabled, configDir, matches, pluginDir) {
   const found = [];
   for (const [id, records] of Object.entries(registry)) {
     const [name, market, ...extra] = id.split('@');
@@ -27,10 +55,8 @@ function installations(registry, enabled, configDir, cwd, pluginDir) {
       const scope = entry.scope ?? 'user'; // v1 stored one object per id
       const priority = ['user', 'project', 'local', 'managed'].indexOf(scope);
       if (priority < 0) continue;
-      const project = workspacePath(entry.projectPath, configDir);
-      if (scope === 'project' || scope === 'local' || entry.projectPath) {
-        if (!cwd || !project || !inside(project, cwd)) continue;
-      }
+      const project = matches.get(entry.projectPath);
+      if (!project && (scope === 'project' || scope === 'local' || entry.projectPath)) continue;
       candidates.push({ entry, scope, priority, specificity: project?.length || 0 });
     }
     candidates.sort((a, b) => b.priority - a.priority || b.specificity - a.specificity ||
@@ -140,17 +166,7 @@ export async function pluginSkills({ configDir, cwd, settings, folders, warnings
   } catch {
     warnings.push('Không đọc được installed_plugins.json của Claude Code.');
   }
-  // The last cwd in a transcript can be a subfolder of the registered checkout.
-  // Read parent settings only for an install whose projectPath contains this cwd.
-  const parents = new Set();
-  if (cwd) {
-    for (const entries of Object.values(registry)) {
-      for (const entry of paths(entries)) {
-        const root = workspacePath(entry?.projectPath, configDir);
-        if (root && path.relative(root, cwd) && inside(root, cwd)) parents.add(root);
-      }
-    }
-  }
+  const { matches, parents } = await matchingProjects(registry, cwd, configDir);
   const [personal, shared, local] = settings;
   const team = [], privateSettings = [];
   for (const root of [...parents].sort((a, b) => a.length - b.length)) {
@@ -166,7 +182,7 @@ export async function pluginSkills({ configDir, cwd, settings, folders, warnings
       if (typeof value === 'boolean') enabled[id] = value;
     }
   }
-  const installed = installations(registry, enabled, configDir, cwd, pluginDir);
+  const installed = installations(registry, enabled, configDir, matches, pluginDir);
   const missing = Object.keys(enabled).filter((id) => enabled[id] && /^[\w.-]+@[\w.-]+$/.test(id) &&
     !/@(skills-dir|inline|synced)$/.test(id) && !installed.some((entry) => entry.id === id));
   if (missing.length) warnings.push('Chưa tìm thấy bản cài plugin cho phạm vi này · ' + missing.join(', ') + '. Kiểm tra /plugin trong Claude Code.');

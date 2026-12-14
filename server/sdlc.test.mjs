@@ -1780,11 +1780,14 @@ test('plugin picker, retry and mandatory Preflight use only skills enabled in th
   const config = path.join(temporary, 'claude');
   const installPath = path.join(config, 'plugins', 'cache', 'team', 'qa', '2.1');
   const projectConfig = path.join(root, '.claude');
+  // Claude may record an alias, while the SDLC service stores the real path.
+  const projectPath = path.join(temporary, 'checkout-alias');
+  await symlink(root, projectPath, process.platform === 'win32' ? 'junction' : 'dir');
   await mkdir(path.join(installPath, 'skills', 'review'), { recursive: true });
   await mkdir(projectConfig);
   await writeFile(path.join(installPath, 'skills', 'review', 'SKILL.md'), 'Private instruction');
   await writeFile(path.join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({
-    version: 2, plugins: { 'qa@team': [{ scope: 'project', projectPath: root, installPath }] },
+    version: 2, plugins: { 'qa@team': [{ scope: 'project', projectPath, installPath }] },
   }));
   const enable = (status) => writeFile(path.join(projectConfig, 'settings.local.json'), JSON.stringify({
     enabledPlugins: { 'qa@team': status }, skillOverrides: { 'qa:review': 'on', 'missing:stale': 'on' },
