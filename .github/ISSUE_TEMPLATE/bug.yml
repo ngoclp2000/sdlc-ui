@@ -1,0 +1,42 @@
+name: Báo lỗi
+description: Mô tả sự cố trong ứng dụng Orbit SDLC
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: Đây là issue công khai. Vui lòng dùng dữ liệu mẫu và che thông tin cá nhân, tên dự án, token và nội dung hội thoại.
+  - type: input
+    id: version
+    attributes:
+      label: Phiên bản Orbit
+      placeholder: v0.20.0
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Môi trường
+      options:
+        - Windows
+        - Windows với WSL
+        - macOS Apple Silicon
+        - macOS Intel
+        - Linux
+        - Trình duyệt
+        - Khác
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Các bước tái hiện
+      description: Bạn đang ở màn hình nào và thực hiện những thao tác gì? Có xảy ra khi dùng dữ liệu mẫu không?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Kết quả thực tế và mong đợi
+      description: Có thể đính kèm ảnh chụp đã che thông tin riêng tư.
+    validations:
+      required: true
